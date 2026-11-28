@@ -79,7 +79,7 @@
   "cli.help.status": "Mostrar el resultado de la última actualización.",
   "cli.help.history": "Listar ejecuciones o consultar una detallada.",
   "cli.help.host": "Actualizar el host Proxmox VE.",
-  "cli.help.list": "Listar los LXC seleccionados en ejecución.",
+  "cli.help.list": "Listar los LXC seleccionados.",
   "cli.help.lxc": "Actualizar LXC explícitos; iniciar temporalmente los detenidos.",
   "cli.help.lxc_all": "Actualizar los LXC seleccionados sin actualizar el host.",
   "cli.help.all": "Actualizar el host y después los LXC seleccionados.",

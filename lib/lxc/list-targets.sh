@@ -1,5 +1,5 @@
 #!/bin/bash
-# Description: Lists the automatic local LXC update scope: currently running non-template containers when UPDATE_RUNNING_LXC is enabled.
+# Description: Lists the automatic local LXC update scope, optionally including stopped non-template containers.
 
 set -u
 
@@ -14,8 +14,8 @@ fail() {
   exit 1
 }
 
-[[ $# -eq 2 || $# -eq 3 ]] || fail "usage: list-targets.sh UPDATE_RUNNING_LXC EXCLUDE [SCHEDULED_UPDATE_LXC]"
-update_running="$1"
+[[ $# -eq 2 || $# -eq 3 ]] || fail "usage: list-targets.sh UPDATE_STOPPED_LXC EXCLUDE [SCHEDULED_UPDATE_LXC]"
+update_stopped="$1"
 exclusions="$2"
 scheduled_scope=false
 scheduled_allowlist=""
@@ -30,12 +30,15 @@ exclude_helper="$script_dir/exclusions.sh"
 # shellcheck source=/dev/null
 source "$exclude_helper" || fail "could not load LXC exclusion helper"
 
-case "$update_running" in
+case "$update_stopped" in
   true|false) ;;
-  *) fail "UPDATE_RUNNING_LXC must be true or false" ;;
+  *) fail "UPDATE_STOPPED_LXC must be true or false" ;;
 esac
 
-[[ "$update_running" == true ]] || exit 0
+# An empty scheduled allowlist must never widen into automatic guest selection.
+if [[ "$scheduled_scope" == true && -z "$scheduled_allowlist" ]]; then
+  exit 0
+fi
 
 run_id="${FORGE_RUN_ID:-}"
 [[ -n "$run_id" ]] || fail "Forge run identifier is unavailable"
@@ -64,11 +67,11 @@ for config_file in "${config_files[@]}"; do
     continue
   fi
 
-  [[ "$state" == stopped ]] && continue
+  [[ "$state" == stopped && "$update_stopped" != true ]] && continue
   lxc_is_excluded "$vmid" "$name" "$exclusions" && continue
   if [[ "$scheduled_scope" == true ]]; then
     lxc_is_scheduled "$vmid" "$scheduled_allowlist" || continue
   fi
 
-  printf 'type=lxc vmid=%s name=%s state=running template=false\n' "$vmid" "$name"
+  printf 'type=lxc vmid=%s name=%s state=%s template=false\n' "$vmid" "$name" "$state"
 done

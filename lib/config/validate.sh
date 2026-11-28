@@ -14,7 +14,7 @@ CONFIG_REQUIRED_KEYS=(
   UPDATE_HOST
   CHECK_FORGE_UPDATES_BEFORE_UPDATE
   PERSISTENT_UPDATE_SESSION
-  UPDATE_RUNNING_LXC
+  UPDATE_STOPPED_LXC
   SCHEDULED_UPDATE_HOST
   SCHEDULED_UPDATE_LXC
   EMAIL_NOTIFICATIONS
@@ -43,7 +43,7 @@ CONFIG_BOOLEAN_KEYS=(
   UPDATE_HOST
   CHECK_FORGE_UPDATES_BEFORE_UPDATE
   PERSISTENT_UPDATE_SESSION
-  UPDATE_RUNNING_LXC
+  UPDATE_STOPPED_LXC
   SCHEDULED_UPDATE_HOST
   EMAIL_NOTIFICATIONS
   UPDATE_LXC_OS
@@ -175,6 +175,10 @@ config_validate() {
   fi
 
   for key in "${!SEEN[@]}"; do
+    if [[ "$key" == UPDATE_RUNNING_LXC ]]; then
+      config_validate_fail "UPDATE_RUNNING_LXC was removed; remove it from forge.conf and review UPDATE_STOPPED_LXC (running LXCs are always eligible for automatic selection)"
+      return 1
+    fi
     config_is_known_key "$key" || {
       config_validate_fail "unknown configuration key '$key'"
       return 1

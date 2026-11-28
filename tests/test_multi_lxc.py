@@ -17,7 +17,8 @@ class ExplicitMultiLxcTests(unittest.TestCase):
 
     def invoke_selected(self, ids, **overrides):
         self.calls_file.unlink(missing_ok=True)
-        env = {**self.env, **{key: str(value) for key, value in overrides.items()}}
+        env = {**self.env, "FORGE_TEST_EXPLICIT_INVENTORY": "true",
+               **{key: str(value) for key, value in overrides.items()}}
         result = subprocess.run(
             ["bash", str(self.root / "lib/workflows/update-all.sh"), "selected", *ids],
             cwd=self.root, env=env, capture_output=True, text=True, check=False,
@@ -75,9 +76,9 @@ class ExplicitMultiLxcTests(unittest.TestCase):
         self.assertEqual(rows["111"]["status"], "OK")
         self.assertEqual(rows["115"]["reason"], "not_selected")
 
-    def test_selection_ignores_automatic_exclusions_and_disabled_scope(self):
+    def test_selection_ignores_automatic_exclusions_and_stopped_policy(self):
         result, calls = self.invoke_selected(
-            ["111", "100"], FORGE_TEST_RUNNING_LXC="false",
+            ["111", "100"], FORGE_TEST_UPDATE_STOPPED_LXC="false",
             FORGE_TEST_EXCLUDE="100,111", FORGE_TEST_EXPLICIT_INVENTORY="true",
         )
         self.assertEqual(result.returncode, 0, result.stderr)

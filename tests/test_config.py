@@ -19,6 +19,7 @@ source "$1/lib/config/get.sh" || exit 1
 config_get_files "$2" "$3" || exit 1
 printf 'CREATE_BACKUP_BEFORE_LXC_UPDATE=%s\n' "${CONFIG[CREATE_BACKUP_BEFORE_LXC_UPDATE]}"
 printf 'UPDATE_HOST=%s\n' "${CONFIG[UPDATE_HOST]}"
+printf 'UPDATE_STOPPED_LXC=%s\n' "${CONFIG[UPDATE_STOPPED_LXC]}"
 printf 'EMAIL_NOTIFICATIONS=%s\n' "${CONFIG[EMAIL_NOTIFICATIONS]}"
 printf 'NOTIFY_MANUAL=%s\n' "${CONFIG[NOTIFY_MANUAL]}"
 printf 'NOTIFY_SCHEDULED=%s\n' "${CONFIG[NOTIFY_SCHEDULED]}"
@@ -234,6 +235,14 @@ class ConfigurationTests(unittest.TestCase):
 
     def test_unknown_key_rejected(self):
         self.assert_invalid("UNSUPPORTED_OPTION=true\n", "unknown configuration key")
+
+    def test_stopped_lxc_policy_and_obsolete_setting(self):
+        self.assertIn("UPDATE_STOPPED_LXC=false\n", self.load().stdout)
+        result = self.load("UPDATE_STOPPED_LXC=true\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("UPDATE_STOPPED_LXC=true\n", result.stdout)
+        self.assert_invalid("UPDATE_STOPPED_LXC=yes\n", "UPDATE_STOPPED_LXC must be true or false")
+        self.assert_invalid("UPDATE_RUNNING_LXC=true\n", "UPDATE_RUNNING_LXC was removed")
 
     def test_obsolete_snapshot_fallback_setting_is_rejected(self):
         self.assert_invalid(

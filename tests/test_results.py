@@ -22,10 +22,10 @@ import sys
 kind = sys.argv[1]
 args = sys.argv[2:]
 if kind == "inventory":
-    expected = [os.environ["FORGE_TEST_RUNNING_LXC"], os.environ["FORGE_TEST_EXCLUDE"]]
+    expected = [os.environ["FORGE_TEST_UPDATE_STOPPED_LXC"], os.environ["FORGE_TEST_EXCLUDE"]]
     if len(args) == 3:
         authorized = os.environ["FORGE_TEST_SCHEDULED_LXC"]
-        expected = ["true" if authorized else "false", expected[1], authorized]
+        expected = [expected[0], expected[1], authorized]
     elif os.environ.get("FORGE_TEST_EXPLICIT_INVENTORY") == "true":
         expected = ["true", ""]
     if args != expected:
@@ -40,14 +40,12 @@ if kind == "inventory":
         name = f"guest{vmid}"
         if vmid in templates:
             policy = "template"
-        elif vmid in stopped:
+        elif vmid in stopped and args[0] != "true":
             policy = "stopped"
         elif vmid in excluded or name in excluded:
             policy = "excluded"
         elif authorized is not None and vmid not in authorized:
             policy = "scheduled_not_authorized"
-        elif args[0] == "false":
-            policy = "running_lxc_disabled"
         else:
             policy = "eligible"
         state = "stopped" if vmid in stopped else "running"
@@ -59,25 +57,29 @@ with Path(os.environ["FORGE_TEST_CALLS"]).open("a") as log:
                           "backup_only": os.environ.get("FORGE_LXC_BACKUP_PREFLIGHT_OK", "")}) + "\n")
 
 if kind == "list":
-    expected = [os.environ["FORGE_TEST_RUNNING_LXC"], os.environ["FORGE_TEST_EXCLUDE"]]
+    expected = [os.environ["FORGE_TEST_UPDATE_STOPPED_LXC"], os.environ["FORGE_TEST_EXCLUDE"]]
     if len(args) == 3:
         authorized = os.environ["FORGE_TEST_SCHEDULED_LXC"]
-        expected = ["true" if authorized else "false", expected[1], authorized]
+        expected = [expected[0], expected[1], authorized]
     if args != expected:
         sys.exit("unexpected selection policy")
-    if args[0] == "true":
-        if os.environ.get("FORGE_TEST_MALFORMED_TARGET") == "true":
-            print("type=lxc name=missing_id state=running template=false")
-        else:
-            exclusions = {value.strip() for value in args[1].split(",") if value.strip()}
-            scheduled = ({x.strip() for x in args[2].split(",") if x.strip()}
-                         if len(args) == 3 else None)
-            for vmid in filter(None, os.environ["FORGE_TEST_VMIDS"].split(",")):
-                if vmid in exclusions or f"guest{vmid}" in exclusions:
-                    continue
-                if scheduled is not None and vmid not in scheduled:
-                    continue
-                print(f"type=lxc vmid={vmid} name=guest{vmid} state=running template=false")
+    if os.environ.get("FORGE_TEST_MALFORMED_TARGET") == "true":
+        print("type=lxc name=missing_id state=running template=false")
+    else:
+        exclusions = {value.strip() for value in args[1].split(",") if value.strip()}
+        scheduled = ({x.strip() for x in args[2].split(",") if x.strip()}
+                     if len(args) == 3 else None)
+        stopped = set(filter(None, os.environ.get("FORGE_TEST_STOPPED_VMIDS", "").split(",")))
+        templates = set(filter(None, os.environ.get("FORGE_TEST_TEMPLATE_VMIDS", "").split(",")))
+        for vmid in filter(None, os.environ["FORGE_TEST_VMIDS"].split(",")):
+            if vmid in templates or (vmid in stopped and args[0] != "true"):
+                continue
+            if vmid in exclusions or f"guest{vmid}" in exclusions:
+                continue
+            if scheduled is not None and vmid not in scheduled:
+                continue
+            state = "stopped" if vmid in stopped else "running"
+            print(f"type=lxc vmid={vmid} name=guest{vmid} state={state} template=false")
 elif kind == "space":
     if len(args) != 2 or args[1] != "1024":
         sys.exit("unexpected space threshold")
@@ -168,7 +170,7 @@ class ResultAggregationTests(unittest.TestCase):
                     'config_get() {\n'
                     '  declare -gA CONFIG=(\n'
                     '    [UPDATE_HOST]="$FORGE_TEST_UPDATE_HOST"\n'
-                    '    [UPDATE_RUNNING_LXC]="$FORGE_TEST_RUNNING_LXC"\n'
+                    '    [UPDATE_STOPPED_LXC]="$FORGE_TEST_UPDATE_STOPPED_LXC"\n'
                     '    [SCHEDULED_UPDATE_HOST]="${FORGE_TEST_SCHEDULED_HOST:-false}"\n'
                     '    [SCHEDULED_UPDATE_LXC]="${FORGE_TEST_SCHEDULED_LXC:-}"\n'
                     '    [EMAIL_NOTIFICATIONS]="${FORGE_TEST_EMAIL_NOTIFICATIONS:-false}"\n'
@@ -197,7 +199,7 @@ class ResultAggregationTests(unittest.TestCase):
             "FORGE_TEST_HELPER": str(helper),
             "FORGE_TEST_CALLS": str(self.calls_file),
             "FORGE_TEST_UPDATE_HOST": "true",
-            "FORGE_TEST_RUNNING_LXC": "true",
+            "FORGE_TEST_UPDATE_STOPPED_LXC": "false",
             "FORGE_TEST_EMAIL_NOTIFICATIONS": "false",
             "FORGE_TEST_NOTIFY_MANUAL": "errors",
             "FORGE_TEST_NOTIFY_SCHEDULED": "all",
@@ -278,8 +280,8 @@ class ResultAggregationTests(unittest.TestCase):
             ("all", {"FORGE_TEST_LXC_CODES": json.dumps({"111": 42})}, 1, 4, 1),
             ("all", {"FORGE_TEST_HOST_CODE": "42"}, 42, 4, 1),
             ("all", {"FORGE_TEST_CONFLICT": "true"}, 1, 4, 0),
-            ("all", {"FORGE_TEST_RUNNING_LXC": "false"}, 0, 4, 0),
-            ("all", {"FORGE_TEST_RUNNING_LXC": "false",
+            ("all", {"FORGE_TEST_STOPPED_VMIDS": "100,111,115"}, 0, 4, 0),
+            ("all", {"FORGE_TEST_STOPPED_VMIDS": "100,111,115",
                      "FORGE_TEST_UPDATE_HOST": "false"}, 0, 4, 0),
             ("all", {"FORGE_TEST_EXCLUDE": "111,115"}, 0, 4, 0),
             ("lxc", {"FORGE_TEST_VMIDS": "",
@@ -536,7 +538,7 @@ class ResultAggregationTests(unittest.TestCase):
 
     def test_f221_all_skipped_have_unattempted_apt_counts(self):
         result, calls = self.invoke(
-            "all", FORGE_TEST_RUNNING_LXC="false", FORGE_TEST_UPDATE_HOST="false",
+            "all", FORGE_TEST_STOPPED_VMIDS="100,111,115", FORGE_TEST_UPDATE_HOST="false",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         rows = self.inventory(result)
@@ -599,9 +601,9 @@ class ResultAggregationTests(unittest.TestCase):
         self.assertTrue(all(r["reason"] == "preflight_blocked" for r in rows))
         self.assertNotIn("host", [c["kind"] for c in calls])
 
-    def test_f220_disabled_running_scope_and_host_disabled(self):
+    def test_f220_all_stopped_and_host_disabled(self):
         result, calls = self.invoke(
-            "all", FORGE_TEST_RUNNING_LXC="false", FORGE_TEST_UPDATE_HOST="false"
+            "all", FORGE_TEST_STOPPED_VMIDS="100,111,115", FORGE_TEST_UPDATE_HOST="false"
         )
         self.assertEqual(result.returncode, 0)
         rows = self.inventory(result)
@@ -609,7 +611,7 @@ class ResultAggregationTests(unittest.TestCase):
         self.assertEqual(rows[0]["reason"], "host_disabled")
         self.assertEqual([r["status"] for r in rows[1:]],
                          ["SKIPPED", "SKIPPED", "SKIPPED"])
-        self.assertTrue(all(r["reason"] == "running_lxc_disabled" for r in rows[1:]))
+        self.assertTrue(all(r["reason"] == "stopped" for r in rows[1:]))
         self.assertNotIn("host", [c["kind"] for c in calls])
 
     def test_f220_selection_disagreement_fails_before_mutation(self):
@@ -636,7 +638,7 @@ class ResultAggregationTests(unittest.TestCase):
         result, calls = self.invoke()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assert_calls(calls, [
-            ("list", ["true", ""]),
+            ("list", ["false", ""]),
             ("space", ["100", "1024"]),
             ("space", ["111", "1024"]),
             ("space", ["115", "1024"]),
@@ -690,7 +692,7 @@ class ResultAggregationTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 42)
         self.assert_calls(calls, [
-            ("list", ["true", ""]),
+            ("list", ["false", ""]),
             ("space", ["100", "1024"]),
             ("space", ["111", "1024"]),
             ("space", ["115", "1024"]),
@@ -724,9 +726,9 @@ class ResultAggregationTests(unittest.TestCase):
         self.assertIn("result_global status=PARTIAL", result.stdout)
         self.assertIn("lxc_succeeded=2 lxc_failed=1", result.stdout)
 
-    def test_host_failure_with_disabled_lxc_scope_still_fails(self):
+    def test_host_failure_with_only_stopped_guests_still_fails(self):
         result, calls = self.invoke(
-            "all", FORGE_TEST_HOST_CODE="42", FORGE_TEST_RUNNING_LXC="false",
+            "all", FORGE_TEST_HOST_CODE="42", FORGE_TEST_STOPPED_VMIDS="100,111,115",
         )
         self.assertEqual(result.returncode, 42)
         self.assertNotIn("lxc", [c["kind"] for c in calls])
@@ -787,21 +789,34 @@ class ResultAggregationTests(unittest.TestCase):
     def test_no_running_guests_still_reports_success(self):
         result, calls = self.invoke(FORGE_TEST_VMIDS="")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assert_calls(calls, [("list", ["true", ""]), ("preflight", [])])
+        self.assert_calls(calls, [("list", ["false", ""]), ("preflight", [])])
         self.assertIn("update_all=success mode=lxc", result.stdout)
         self.assertIn("total=0 succeeded=0 failed=0", result.stdout)
 
-    def test_disabled_running_lxc_scope_does_not_run_guests(self):
+    def test_stopped_lxc_disabled_does_not_run_stopped_guests(self):
         result, calls = self.invoke(
-            "all", FORGE_TEST_RUNNING_LXC="false"
+            "all", FORGE_TEST_STOPPED_VMIDS="100,111,115"
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assert_calls(calls, [
             ("list", ["false", ""]), ("preflight", []), ("host", [])
         ])
-        self.assertIn("update_all_stage=skipped stage=lxc reason=running_lxc_disabled",
+        self.assertIn("update_all_stage=success stage=lxc total=0 succeeded=0 failed=0",
                       result.stdout)
-        self.assertIn("Forge update summary: host SUCCESS; LXC updates skipped (disabled); overall SUCCESS.", result.stdout)
+        self.assertIn("Forge update summary: host SUCCESS; 0 LXCs selected, 0 succeeded, 0 failed; overall SUCCESS.", result.stdout)
+
+    def test_enabled_stopped_guests_join_automatic_scope_without_early_pct_exec(self):
+        result, calls = self.invoke(
+            "all", FORGE_TEST_UPDATE_STOPPED_LXC="true",
+            FORGE_TEST_STOPPED_VMIDS="111", FORGE_TEST_EXCLUDE="115",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for kind in ("space", "memory"):
+            self.assertEqual([c["args"][0] for c in calls if c["kind"] == kind], ["100"])
+        self.assertEqual([c["args"] for c in calls if c["kind"] == "preflight"],
+                         [["100", "111"]])
+        self.assertEqual([c["args"] for c in calls if c["kind"] == "lxc"],
+                         [["100", "scope"], ["111", "scope"]])
 
     def test_disabled_host_while_running_guests_enabled(self):
         result, calls = self.invoke(
@@ -831,7 +846,7 @@ class ResultAggregationTests(unittest.TestCase):
         result, calls = self.invoke("all", FORGE_TEST_EXCLUDE="111,115")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([(c["kind"], c["args"]) for c in calls], [
-            ("list", ["true", "111,115"]),
+            ("list", ["false", "111,115"]),
             ("space", ["100", "1024"]),
             ("memory", ["100", "128"]),
             ("preflight", ["100"]),
@@ -855,8 +870,8 @@ class ResultAggregationTests(unittest.TestCase):
         self.assertEqual([c["kind"] for c in calls], ["list", "preflight", "host"])
         self.assertIn("lxc_targets=0", result.stdout)
 
-    def test_exclusion_has_no_effect_when_scope_disabled(self):
-        result, calls = self.invoke("all", FORGE_TEST_RUNNING_LXC="false",
+    def test_exclusion_does_not_enable_stopped_guests(self):
+        result, calls = self.invoke("all", FORGE_TEST_STOPPED_VMIDS="100,111,115",
                                     FORGE_TEST_EXCLUDE="111")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([c["kind"] for c in calls], ["list", "preflight", "host"])

@@ -25,7 +25,7 @@ Partial, prefix and fuzzy matching are deliberately forbidden. An unknown target
 
 ## `forge validate-config`
 
-Loads `forge.conf.default`, then optional local `forge.conf`, validates the merged result, and checks backup-policy and persistent-snapshot compatibility for running LXCs selected by `UPDATE_RUNNING_LXC`. It reports all detected conflicts and performs no updates. LXC recovery uses same-run `vzdump` backups; existing persistent snapshots that would make a forced restore unsafe block eligible updates.
+Loads `forge.conf.default`, then optional local `forge.conf`, validates the merged result, and checks backup-policy and persistent-snapshot compatibility for eligible LXCs selected under `UPDATE_STOPPED_LXC` and `EXCLUDE`. It reports all detected conflicts and performs no updates. LXC recovery uses same-run `vzdump` backups; existing persistent snapshots that would make a forced restore unsafe block eligible updates.
 
 ## `forge show-config`
 
@@ -113,27 +113,27 @@ Runs the protected local Proxmox host update when `UPDATE_HOST=true`. Host rollb
 
 ## `forge lxc list-targets`
 
-Lists the automatic LXC scope controlled by `UPDATE_RUNNING_LXC`: currently running non-template containers only, excluding those specified in `EXCLUDE`. When this setting is `false`, the list is empty. Stopped containers are never selected automatically.
+Lists running non-template containers and, when `UPDATE_STOPPED_LXC=true`, stopped non-template containers, excluding those specified in `EXCLUDE`. Listing does not start guests.
 
 ## `forge lxc update TARGET [TARGET...]`
 
-One `TARGET` runs the existing protected single-LXC transaction. Two or more exact VMIDs/hostnames update those specific guests **sequentially, in argument order**, with one combined summary and final-results table. Forge resolves every target and rejects missing, ambiguous, template, duplicate or mixed `all` targets before starting updates; an invalid selection never updates only a subset. Multiple targets ignore `UPDATE_RUNNING_LXC` and `EXCLUDE`, just like a single explicit `TARGET`; stopped guests are allowed. Running guests receive preflight root-space, memory and backup-recovery checks for the entire selected set before any update; stopped guests cannot be probed using `pct exec` until they start, so their resource checks run in the existing per-LXC requirements phase after temporary startup. Recovery-policy conflicts block the entire selection. If one guest update fails, Forge attempts its existing same-run recovery and continues to the next, reporting a nonzero global command exit code.
+One `TARGET` runs the existing protected single-LXC transaction. Two or more exact VMIDs/hostnames update those specific guests **sequentially, in argument order**, with one combined summary and final-results table. Forge resolves every target and rejects missing, ambiguous, template, duplicate or mixed `all` targets before starting updates; an invalid selection never updates only a subset. Multiple targets ignore `UPDATE_STOPPED_LXC` and `EXCLUDE`, just like a single explicit `TARGET`; stopped guests are allowed. Running guests receive preflight root-space, memory and backup-recovery checks for the entire selected set before any update; stopped guests cannot be probed using `pct exec` until they start, so their resource checks run in the existing per-LXC requirements phase after temporary startup. Recovery-policy conflicts block the entire selection. If one guest update fails, Forge attempts its existing same-run recovery and continues to the next, reporting a nonzero global command exit code.
 
-For any explicitly selected stopped LXC, Forge starts it temporarily, waits up to 30 seconds for a minimal `pct exec` readiness probe, performs the update, and returns it to stopped state afterwards. Guests already running do not use this startup-readiness phase.
+For any selected stopped LXC, Forge starts it temporarily, waits up to 30 seconds for a minimal `pct exec` readiness probe, performs the update, and returns it to stopped state afterwards. Guests already running do not use this startup-readiness phase.
 
 ## `forge lxc update all`
 
-Updates the LXC targets selected by `forge lxc list-targets` serially, without updating the Proxmox host. Respects `UPDATE_RUNNING_LXC`. Automatic updates never start stopped containers.
+Updates the LXC targets selected by `forge lxc list-targets` serially, without updating the Proxmox host. Respects `UPDATE_STOPPED_LXC`. Eligible stopped guests are temporarily started and returned to stopped state.
 
 ## `forge update all`
 
-Validates configuration and freezes the currently running LXC VMID scope when `UPDATE_RUNNING_LXC=true`, updates the Proxmox host first if `UPDATE_HOST=true`, then updates those VMIDs serially. Automatic updates require a running LXC and never start a stopped container.
+Validates configuration and freezes the currently running LXC VMID scope when `UPDATE_RUNNING_LXC=true`, updates the Proxmox host first if `UPDATE_HOST=true`, then updates those VMIDs serially. Selected stopped LXCs are temporarily started and returned to their original state.
 
 Successful host/LXC updates include `reboot_required=yes|no|unknown` in structured results and logs. Forge does not automatically reboot hosts or restart guests. The host check covers the Debian marker and newer installed Proxmox kernels.
 
 Both bulk commands apply `EXCLUDE` by exact VMID or hostname during automatic selection, before any preflight, backup or guest update. The Proxmox host is not affected by `EXCLUDE`.
 
-Both bulk commands check the entire selected running-LXC scope for free root filesystem space, available memory and recovery conflicts **before starting the host or any guest update**. If any LXC conflicts, the whole operation aborts before mutation. LXC recovery always uses an approved same-run `vzdump` backup, not a persistent `Update_*` snapshot.
+Both bulk commands check selected running LXCs for free root filesystem space and available memory, and the entire selected scope for recovery conflicts **before starting the host or any guest update**. If any LXC conflicts, the whole operation aborts before mutation. Selected stopped LXCs receive their space and memory checks after startup. LXC recovery always uses an approved same-run `vzdump` backup, not a persistent `Update_*` snapshot.
 
 In either bulk command, any failed LXC is recorded as failed regardless of its exit code. Forge attempts eligible guest recovery and continues with later LXC targets. In `forge update all`, a host failure is preserved but the already-preflight-approved LXC targets are still processed; the combined command remains failed.
 

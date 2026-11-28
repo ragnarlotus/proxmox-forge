@@ -23,9 +23,10 @@ The local administrator may set, for example, `SCHEDULED_UPDATE_LXC="107,112"`
 to authorize those **exact VMIDs**, but this is only an example, not a
 recommendation to update those services unattended. Names and wildcards are
 not accepted; duplicate or invalid IDs fail validation. A configured VMID
-that no longer exists blocks the whole run before mutations. Running,
-non-template guests only; `EXCLUDE` still takes precedence. Manual
-`UPDATE_HOST` and `UPDATE_RUNNING_LXC` do not widen the scheduled scope.
+that no longer exists blocks the whole run before mutations. Non-template guests only; `EXCLUDE` still takes precedence.
+`UPDATE_STOPPED_LXC=false` (default) excludes stopped guests; `true` permits
+only authorized stopped guests to start temporarily and return to stopped
+state. `UPDATE_HOST` does not widen the scheduled scope.
 `SCHEDULED_UPDATE_HOST=true` explicitly authorizes a Proxmox host update;
 host rollback is unsupported and no reboot is automatic.
 

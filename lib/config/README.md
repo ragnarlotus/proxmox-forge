@@ -40,13 +40,20 @@ Because `forge.conf` is Git-ignored, normal `git pull --ff-only` updates do not 
 
 ## Current configuration keys
 
+`UPDATE_RUNNING_LXC` has been removed. If it was set in local `forge.conf`,
+remove that override before using this release. The default
+`UPDATE_STOPPED_LXC=false` preserves automatic running-only selection.
+An old `UPDATE_RUNNING_LXC=false` override is not equivalent to the new
+setting: review automatic selection explicitly before running updates.
+Forge rejects the obsolete key rather than silently widening the scope.
+
 LXC requirements checks are mandatory before backup or mutation.
 `forge validate-config` checks backup-policy and backup-only recovery
-compatibility for the running LXCs in automatic scope. With automatic
+compatibility for the LXCs selected in automatic scope. With automatic
 recovery enabled, selected guests retaining persistent snapshots block
 updates because `pct restore --force` could destroy those snapshots. Forge
 never removes them. Bulk and explicit LXC updates perform the same check;
-stopped LXCs are checked only when explicitly selected. Backup creation is
+stopped LXCs are checked when explicitly selected or included by `UPDATE_STOPPED_LXC=true`. Backup creation is
 required before LXC mutation even if automatic rollback is disabled.
 `validate-config` is read-only.
 
@@ -61,8 +68,8 @@ required before LXC mutation even if automatic rollback is disabled.
 | `EMAIL_NOTIFICATIONS` | Boolean; default `false` | Master switch for Proxmox root-mail notifications, independent of manual/scheduled policies. |
 | `NOTIFY_MANUAL` | `none`, `errors` or `all`; default `errors` | Notifications for manual host, LXC and bulk updates. `errors` mails only `FAILED`/`PARTIAL`; `all` also mails `SUCCESS` (including all-skipped/no-selected); `none` disables. |
 | `NOTIFY_SCHEDULED` | `none`, `errors` or `all`; default `all` | Same policy for `forge update scheduled`. Requires `EMAIL_NOTIFICATIONS=true` and an independently authorized scheduled update; never enables a timer or target selection. |
-| `UPDATE_RUNNING_LXC` | Boolean: `true` or `false` | Include currently running LXCs in `forge lxc list-targets`, `forge lxc update all` and `forge update all`. It does not restrict `forge lxc update TARGET`. |
-| `EXCLUDE` | Empty string or comma-separated VMIDs/exact LXC names | Remove matching running LXCs from automatic listing and both bulk update commands **before** preflight, backup or update. Case-sensitive; no partial or wildcard matching. Does not affect explicit `forge lxc update TARGET` or host updates. Entries for stopped or absent LXCs are inactive. Example: `EXCLUDE="108,share"`. |
+| `UPDATE_STOPPED_LXC` | Boolean, default `false` | Also include stopped LXCs in automatic and authorized scheduled updates. Running eligible LXCs are always included in automatic selection. Explicit CLI targets ignore this setting. |
+| `EXCLUDE` | Empty string or comma-separated VMIDs/exact LXC names | Remove matching LXCs from automatic listing and both bulk update commands **before** preflight, backup or update. Case-sensitive; no partial or wildcard matching. Does not affect explicit `forge lxc update TARGET` or host updates. Entries for absent LXCs are inactive. Example: `EXCLUDE="108,share"`. |
 | `UPDATE_LXC_OS` | Boolean: `true` or `false` | Run the LXC OS/package-manager stage. |
 | `UPDATE_LXC_APPLICATION` | Boolean: `true` or `false` | Run the detected Community Scripts application updater. |
 | `RUN_CUSTOM_SCRIPTS` | Boolean: `true` or `false` | Run local `scripts.d/<VMID>/*.sh` scripts. |
