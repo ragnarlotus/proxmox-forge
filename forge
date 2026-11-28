@@ -3,7 +3,7 @@
 
 set -u
 # Never inherit an external path as the authoritative log for a new run.
-unset FORGE_RUN_LOG FORGE_SCHEDULED_MODE
+unset FORGE_RUN_LOG FORGE_SCHEDULED_MODE FORGE_RESOURCE_PLAN_READY
 
 fail() {
   printf 'ERROR: %s\n' "$*" >&2
@@ -130,6 +130,21 @@ if (( $? != 0 )); then
   fi
   exit 1
 fi
+
+# A persistent LXC worker consumes the previous launcher's plan exactly once.
+# Read it under the newly acquired lock, before replacing run metadata.
+handoff_config="" handoff_plan="" handoff_valid=false
+if [[ "${FORGE_PERSISTENT_INNER:-}" == 1 && -n "${FORGE_RESOURCE_HANDOFF:-}" ]]; then
+  if grep -Fq "/system.slice/$FORGE_PERSISTENT_UNIT" "/proc/$BASHPID/cgroup" &&
+     grep -Fxq $'meta\trun_id\t'"$FORGE_RESOURCE_HANDOFF" "$LOCK_FILE" &&
+     grep -Fxq $'meta\tcommand\t'"$*" "$LOCK_FILE" &&
+     grep -Fxq $'meta\tresource_plan_complete\ttrue' "$LOCK_FILE"; then
+    handoff_config="$(grep '^config' "$LOCK_FILE")"
+    handoff_plan="$(awk -F '\t' '$1=="plan" || ($1=="meta" && $2=="resource_plan_complete")' "$LOCK_FILE")"
+    handoff_valid=true
+  fi
+fi
+unset FORGE_RESOURCE_HANDOFF
 
 cleanup_run_state() {
   local exit_code=$? finished_epoch="" duration_seconds=""
@@ -299,6 +314,113 @@ case "${1:-}:${2:-}" in
     ;;
 esac
 
+# Check the exact LXC scope before any mutation; config values were already validated.
+check_lxc_conflicts() {
+  [[ -r "$LXC_CONFLICTS_SCRIPT" ]] || fail "LXC conflict checker is not readable"
+  bash "$LXC_CONFLICTS_SCRIPT" "$@" || \
+    fail "LXC protection conflicts detected; no updates started"
+  export FORGE_LXC_BACKUP_PREFLIGHT_OK=true
+}
+
+# Obtain authorization for the complete LXC scope before any update or
+# persistent worker is launched. The guarded lock file is also the single
+# use handoff; a changed configuration/scope or lost handoff fails closed.
+declare -a prepared_ids=()
+prepare_lxc_resource_plan() {
+  local target record vmid records line plan="" mode=manual
+  local -a selection_args=("${CONFIG[UPDATE_STOPPED_LXC]}" "${CONFIG[EXCLUDE]}")
+  local -A seen=()
+  case "${1:-}:${2:-}" in
+    lxc:update)
+      [[ $# -ge 3 ]] || fail "usage: forge lxc update TARGET [TARGET...]|all"
+      ensure_lxc_environment
+      if [[ "$3" == all ]]; then
+        [[ $# -eq 3 ]] || fail "'all' cannot be combined with explicit LXC targets"
+      else
+        for target in "${@:3}"; do
+          [[ "$target" != all ]] || fail "'all' cannot be combined with explicit LXC targets"
+          record="$(bash "$LXC_GET_TARGET_SCRIPT" "$target")" ||
+            fail "could not resolve LXC target '$target'; no updates started"
+          [[ "$record" =~ (^|[[:space:]])vmid=([1-9][0-9]*) ]] || fail "invalid LXC target record"
+          vmid="${BASH_REMATCH[2]}"
+          [[ "$record" =~ (^|[[:space:]])template=false($|[[:space:]]) ]] ||
+            fail "LXC $vmid is a template and cannot be updated"
+          [[ -z "${seen[$vmid]+x}" ]] || fail "LXC $vmid was selected more than once; no updates started"
+          seen[$vmid]=true
+          prepared_ids+=("$vmid")
+        done
+      fi
+      ;;
+    update:all)
+      [[ $# -eq 2 ]] || fail "usage: forge update all|scheduled"
+      ensure_lxc_environment
+      ;;
+    update:scheduled)
+      [[ $# -eq 2 ]] || fail "usage: forge update all|scheduled"
+      [[ "${CONFIG[SCHEDULED_UPDATE_HOST]}" == true || -n "${CONFIG[SCHEDULED_UPDATE_LXC]}" ]] ||
+        fail "scheduled updates have no authorized targets"
+      mode=unattended
+      if [[ -n "${CONFIG[SCHEDULED_UPDATE_LXC]}" ]]; then
+        ensure_lxc_environment
+        local -a authorized=()
+        IFS=',' read -r -a authorized <<< "${CONFIG[SCHEDULED_UPDATE_LXC]}"
+        for target in "${authorized[@]}"; do
+          target="${target#"${target%%[![:space:]]*}"}"
+          target="${target%"${target##*[![:space:]]}"}"
+          bash "$LXC_GET_TARGET_SCRIPT" "$target" >/dev/null ||
+            fail "authorized scheduled LXC $target does not exist; no updates started"
+        done
+      fi
+      selection_args+=("${CONFIG[SCHEDULED_UPDATE_LXC]}")
+      ;;
+    *) return 0 ;;
+  esac
+  if (( ${#prepared_ids[@]} == 0 )) && [[ "$mode" != unattended || -n "${CONFIG[SCHEDULED_UPDATE_LXC]}" ]]; then
+    records="$(bash "$LXC_LIST_TARGETS_SCRIPT" "${selection_args[@]}")" ||
+      fail "could not select automatic LXCs"
+    while IFS= read -r line; do
+      [[ -n "$line" ]] || continue
+      [[ "$line" =~ (^|[[:space:]])vmid=([1-9][0-9]*) ]] || fail "invalid LXC target record"
+      vmid="${BASH_REMATCH[2]}"
+      [[ -z "${seen[$vmid]+x}" ]] || fail "duplicate selected LXC $vmid"
+      seen[$vmid]=true
+      prepared_ids+=("$vmid")
+    done <<< "$records"
+  fi
+
+  source "$FORGE_DIR/lib/lxc/resource-decisions.sh" || fail "resource decision helper is unavailable"
+  if [[ "${FORGE_PERSISTENT_INNER:-}" == 1 ]]; then
+    [[ "$handoff_valid" == true && "$handoff_config" == "$(grep '^config' "$LOCK_FILE")" ]] ||
+      fail "missing or stale persistent resource authorization; no updates started"
+    printf '%s\n' "$handoff_plan" >> "$LOCK_FILE" || fail "cannot restore resource authorization"
+  else
+    check_lxc_conflicts "${prepared_ids[@]}"
+    if (( ${#prepared_ids[@]} )); then
+      plan="$(bash "$FORGE_DIR/lib/lxc/resource-plan.sh" "$mode" "${prepared_ids[@]}")" ||
+        fail "resource authorization planning failed; no updates started"
+      while IFS= read -r line; do
+        [[ -n "$line" ]] || fail "empty resource plan record"
+        printf 'plan\t%s\n' "$line" >> "$LOCK_FILE" || fail "cannot record resource authorization"
+      done <<< "$plan"
+    fi
+    printf 'meta\tresource_plan_complete\ttrue\n' >> "$LOCK_FILE" || fail "cannot complete resource authorization"
+  fi
+  forge_resource_load_plan && forge_resource_check_scope "${prepared_ids[@]}" ||
+    fail "resource authorization does not match selected targets; no updates started"
+  if [[ "$mode" == unattended ]]; then
+    for vmid in "${prepared_ids[@]}"; do
+      [[ "${FORGE_PLAN_DECISION[$vmid]}" != approved ]] || fail "unattended resource increase refused"
+    done
+  fi
+  # Revalidate recovery after the persistent lock handoff.
+  if [[ "${FORGE_PERSISTENT_INNER:-}" == 1 ]]; then
+    check_lxc_conflicts "${prepared_ids[@]}"
+  fi
+  export FORGE_RESOURCE_PLAN_READY=true
+}
+
+prepare_lxc_resource_plan "$@"
+
 # F131: only manual updates opt into persistent mode. The actual update,
 # self-update prompt and run log retain their existing behaviour; only the
 # interactive terminal is moved into tmux outside the SSH login scope.
@@ -307,12 +429,18 @@ if [[ "${FORGE_PERSISTENT_INNER:-}" != 1 ]]; then
     host:update|lxc:update|update:all)
       if [[ "${CONFIG[PERSISTENT_UPDATE_SESSION]}" == true ]]; then
         forge_persistent_prepare || exit 1
+      if [[ "${FORGE_RESOURCE_PLAN_READY:-}" == true ]]; then
+        FORGE_RESOURCE_HANDOFF="$run_id"
+      fi
       if ! forge_persistent_spawn "$FORGE_ENTRYPOINT" "$@"; then
         exit 1
       fi
       # The outer CLI must not retain flock while attached, or the tmux
       # worker would be blocked. The real worker takes a fresh flock itself.
-      : > "$LOCK_FILE" || fail "could not release Forge launcher state"
+      # Keep the completed resource plan until its worker consumes it.
+      if [[ "${FORGE_RESOURCE_PLAN_READY:-}" != true ]]; then
+        : > "$LOCK_FILE" || fail "could not release Forge launcher state"
+      fi
       trap - EXIT
       flock -u "$LOCK_FD" || {
         printf 'ERROR: could not hand off the Forge update lock\n' >&2
@@ -399,14 +527,6 @@ run_history() {
   python3 "$HISTORY_SCRIPT" "$mode" "${CONFIG[LOG_DIR]}" "$fqdn" "$@"
 }
 
-# Check the exact LXC scope before any mutation; config values were already validated.
-check_lxc_conflicts() {
-  [[ -r "$LXC_CONFLICTS_SCRIPT" ]] || fail "LXC conflict checker is not readable"
-  bash "$LXC_CONFLICTS_SCRIPT" "$@" || \
-    fail "LXC protection conflicts detected; no updates started"
-  export FORGE_LXC_BACKUP_PREFLIGHT_OK=true
-}
-
 # validate-config reports conflicts for the automatic LXC scope.
 check_automatic_lxc_conflicts() {
   local records line
@@ -470,34 +590,10 @@ main() {
             run_update_all lxc
           elif [[ $# -eq 3 ]]; then
             [[ -r "$LXC_UPDATE_SCRIPT" ]] || fail "LXC update workflow is not readable: $LXC_UPDATE_SCRIPT"
-            ensure_lxc_environment
-            target_record="$(bash "$LXC_GET_TARGET_SCRIPT" "$3")" || fail "could not resolve LXC target"
-            [[ "$target_record" =~ (^|[[:space:]])vmid=([0-9]+) ]] || fail "invalid target record"
-            check_lxc_conflicts "${BASH_REMATCH[2]}"
-            run_with_progress lxc "$3" bash "$LXC_UPDATE_SCRIPT" "$3"
+            run_with_progress lxc "$3" bash "$LXC_UPDATE_SCRIPT" "${prepared_ids[0]}"
           else
-            # F247: resolve the entire explicit set before any mutation. Keep
-            # single-target and automatic 'all' semantics unchanged.
             [[ -r "$UPDATE_ALL_SCRIPT" ]] || fail "update coordinator is not readable: $UPDATE_ALL_SCRIPT"
-            ensure_lxc_environment
-            local target vmid
-            local -a selected_ids=()
-            local -A seen_ids=()
-            for target in "${@:3}"; do
-              [[ "$target" != all ]] || fail "'all' cannot be combined with explicit LXC targets"
-              target_record="$(bash "$LXC_GET_TARGET_SCRIPT" "$target")" ||
-                fail "could not resolve LXC target '$target'; no updates started"
-              [[ "$target_record" =~ (^|[[:space:]])vmid=([0-9]+) ]] ||
-                fail "invalid target record for '$target'"
-              vmid="${BASH_REMATCH[2]}"
-              [[ "$target_record" =~ (^|[[:space:]])template=false($|[[:space:]]) ]] ||
-                fail "LXC $vmid is a template and cannot be updated"
-              [[ -z "${seen_ids[$vmid]+x}" ]] ||
-                fail "LXC $vmid was selected more than once; no updates started"
-              seen_ids[$vmid]=true
-              selected_ids+=("$vmid")
-            done
-            run_with_progress bulk selected bash "$UPDATE_ALL_SCRIPT" selected "${selected_ids[@]}"
+            run_with_progress bulk selected bash "$UPDATE_ALL_SCRIPT" selected "${prepared_ids[@]}"
           fi
           ;;
         *)
