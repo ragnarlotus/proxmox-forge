@@ -144,3 +144,7 @@ F222: a read-only version probe detects Community Scripts identity from the inst
 F223: `app_repository` on the final LXC `result_target` record is the independently verified official source-code repository (or `-`). It derives from the already-identified Community Scripts slug even when the installed version cannot be measured; the repository is not the installation script URL. This informational field never invokes an updater or performs a network query.
 
 F224: each individual LXC emits a human-actionable, percent-escaped `result_detail` alongside `failed_stage` and `recovery` in its final authoritative `result_target`. The detail preserves the primary stage and exit code, optionally an explicit sanitized error from that same stage, secondary recovery outcome and actual nonfatal warnings. When nested in bulk, it is transferred through a private temporary file and printed only by the bulk coordinator. It does not alter update, rollback or exit semantics.
+
+### Resource requirement comparison
+
+`resource-requirements.sh VMID` compares official Community Scripts defaults with current `pct config --current 1` CPU, RAM and rootfs capacity (not free space or additional mount points). It returns one validated `resources=sufficient|insufficient` record on success, exit 2 for an inspected non-Community Scripts updater and exit 1 on detection/configuration errors. It is read-only and internal; authorization and application of permanent changes are not yet connected to updates. The guest must be running for discovery.
