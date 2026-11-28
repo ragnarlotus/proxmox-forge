@@ -2,6 +2,8 @@
 """Exercise public CLI authorization and single-use persistent handoff."""
 import os
 import pty
+import select
+import time
 import shutil
 import subprocess
 import tempfile
@@ -73,6 +75,9 @@ done
         write("lib/config/conflicts.sh", r'''printf 'conflicts:%s\n' "$*" >> "$TEST_CALLS"''')
         write("lib/lxc/resource-requirements.sh", r'''
 printf 'probe:%s\n' "$1" >> "$TEST_CALLS"
+if [[ -n "${TEST_PROBE_GATE:-}" ]]; then
+  while [[ ! -e "$TEST_PROBE_GATE" ]]; do sleep 0.05; done
+fi
 if [[ "$1" == 100 ]]; then
   printf 'resources=insufficient vmid=100 current_cores=1 required_cores=2 current_memory_mb=2048 required_memory_mb=4096 current_disk=6G current_disk_bytes=6442450944 required_disk_gib=8\n'
 else
@@ -147,6 +152,35 @@ fi
     def events(self):
         return self.calls.read_text().splitlines() if self.calls.exists() else []
 
+    def test_preflight_is_visible_before_slow_probe_finishes(self):
+        gate = self.root / "probe-gate"
+        env = {**self.env, "TEST_PROBE_GATE": str(gate)}
+        cmd = ["bash", str(self.cli), "update", "all"]
+        with subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+            seen = bytearray()
+            try:
+                deadline = time.monotonic() + 10
+                marker = b"[1/2] Checking resource requirements: LXC 100 (guest100)"
+                while marker not in seen and time.monotonic() < deadline:
+                    ready, _, _ = select.select([proc.stderr], [], [], 0.1)
+                    if ready:
+                        data = os.read(proc.stderr.fileno(), 65536)
+                        if not data:
+                            break
+                        seen.extend(data)
+                self.assertIn(b"Preflight checks", seen)
+                self.assertIn(b"Selecting LXC targets", seen)
+                self.assertIn(b"Checking recovery protection", seen)
+                self.assertIn(marker, seen)
+                self.assertIsNone(proc.poll())
+                self.assertFalse(any(event.startswith("workflow:") for event in self.events()))
+            finally:
+                gate.touch()
+                stdout, stderr = proc.communicate(timeout=30)
+            self.assertEqual(proc.returncode, 0, (seen + stderr).decode())
+            self.assertIn(b"[2/2] Checking resource requirements: LXC 111 (guest111)", seen + stderr)
+
     def test_manual_batch_plans_before_workflow(self):
         result = self.invoke("lxc", "update", "guest100", "111", answers="y\n")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -180,6 +214,7 @@ fi
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.events().count("probe:100"), 1)
         self.assertEqual(self.events().count("probe:111"), 1)
+        self.assertNotIn("Checking resource requirements:", result.stderr)
         self.assertEqual(self.events()[-4:], ["conflicts:100 111", "workflow:all",
                                               "decision:100:approved", "decision:111:ready"])
         self.assertEqual(self.lock.read_text(), "")

@@ -146,6 +146,8 @@ class ResourcePlanTests(unittest.TestCase):
         self.assertEqual([rows[1][key] for key in ("increase_cores", "increase_memory_mb", "increase_disk_gib")],
                          ["0", "0", "0"])
         self.assertEqual(result.stderr.count("Authorize the necessary permanent resource increases?"), 2)
+        for position, vmid in enumerate(("111", "100", "115"), 1):
+            self.assertIn(f"[{position}/3] Checking resource requirements: LXC {vmid} (guest{vmid})", result.stderr)
         self.assert_restored()
         calls = self.calls()
         self.assertLess(calls.index(["pct", "start", "111"]), calls.index(["requirements", "111"]))
@@ -186,6 +188,7 @@ class ResourcePlanTests(unittest.TestCase):
                     result = self.invoke("100", PLAN_DEFICIENT="100", PLAN_RESOURCE_FIELDS=fields)
                     self.assertEqual(self.decisions(result)[0]["decision"], "skip")
                     lines = result.stderr.splitlines()
+                    self.assertEqual(lines.pop(0), "[1/1] Checking resource requirements: LXC 100 (guest100)")
                     self.assertEqual(lines[0], "LXC 100 (guest100) has insufficient resources")
                     self.assertEqual(lines[1], "")
                     self.assertEqual(lines[2].split(), list(deficit))
@@ -251,6 +254,7 @@ class ResourcePlanTests(unittest.TestCase):
         result = self.invoke("100", answers="sí\n", PLAN_DEFICIENT="100", FORGE_LANGUAGE="es")
         self.assertEqual(self.decisions(result)[0]["decision"], "approved")
         self.assertIn("¿Autorizar los incrementos permanentes", result.stderr)
+        self.assertIn("[1/1] Comprobando requisitos de recursos: LXC 100 (guest100)", result.stderr)
         self.assertIn("Almacenamiento", result.stderr)
         self.assertIn("Actual", result.stderr)
         self.assertIn("Requerido", result.stderr)

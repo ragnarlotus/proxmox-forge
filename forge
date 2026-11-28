@@ -331,6 +331,14 @@ prepare_lxc_resource_plan() {
     lxc:update|update:all|update:scheduled) ;;
     *) return 0 ;;
   esac
+  # Interactive consent belongs to the foreground preflight, not to the
+  # later read-only compact output pipe or a detached persistent worker.
+  if [[ "${FORGE_PERSISTENT_INNER:-}" != 1 ]]; then
+    forge_tr progress.title >&2 || fail "cannot present preflight"
+    forge_tr progress.preflight >&2 || fail "cannot present preflight"
+    printf '\n' >&2
+    forge_tr resource.plan.selecting >&2 || fail "cannot present preflight"
+  fi
   local target record vmid records line plan="" mode=manual
   local -a selection_args=("${CONFIG[UPDATE_STOPPED_LXC]}" "${CONFIG[EXCLUDE]}")
   local -A seen=()
@@ -398,8 +406,10 @@ prepare_lxc_resource_plan() {
       fail "missing or stale persistent resource authorization; no updates started"
     printf '%s\n' "$handoff_plan" >> "$LOCK_FILE" || fail "cannot restore resource authorization"
   else
+    forge_tr resource.plan.recovery >&2 || fail "cannot present preflight"
     check_lxc_conflicts "${prepared_ids[@]}"
     if (( ${#prepared_ids[@]} )); then
+      printf '\n' >&2
       plan="$(bash "$FORGE_DIR/lib/lxc/resource-plan.sh" "$mode" "${prepared_ids[@]}")" ||
         fail "resource authorization planning failed; no updates started"
       while IFS= read -r line; do
