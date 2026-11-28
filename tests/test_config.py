@@ -19,6 +19,7 @@ source "$1/lib/config/get.sh" || exit 1
 config_get_files "$2" "$3" || exit 1
 printf 'CREATE_BACKUP_BEFORE_LXC_UPDATE=%s\n' "${CONFIG[CREATE_BACKUP_BEFORE_LXC_UPDATE]}"
 printf 'UPDATE_HOST=%s\n' "${CONFIG[UPDATE_HOST]}"
+printf 'UPDATE_STOPPED_LXC=%s\n' "${CONFIG[UPDATE_STOPPED_LXC]}"
 printf 'EMAIL_NOTIFICATIONS=%s\n' "${CONFIG[EMAIL_NOTIFICATIONS]}"
 printf 'NOTIFY_MANUAL=%s\n' "${CONFIG[NOTIFY_MANUAL]}"
 printf 'NOTIFY_SCHEDULED=%s\n' "${CONFIG[NOTIFY_SCHEDULED]}"

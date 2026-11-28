@@ -17,7 +17,8 @@ class ExplicitMultiLxcTests(unittest.TestCase):
 
     def invoke_selected(self, ids, **overrides):
         self.calls_file.unlink(missing_ok=True)
-        env = {**self.env, **{key: str(value) for key, value in overrides.items()}}
+        env = {**self.env, "FORGE_TEST_EXPLICIT_INVENTORY": "true",
+               **{key: str(value) for key, value in overrides.items()}}
         result = subprocess.run(
             ["bash", str(self.root / "lib/workflows/update-all.sh"), "selected", *ids],
             cwd=self.root, env=env, capture_output=True, text=True, check=False,
