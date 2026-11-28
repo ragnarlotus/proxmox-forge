@@ -296,6 +296,34 @@ for vmid in "${result_ids[@]}"; do
   fi
 done
 
+# Resource authorization is obtained by the CLI before the persistent
+# session. Check the original scope against its completed plan, then discard
+# only the specifically declined/unknown targets, retaining them in results.
+# Direct isolated workflow invocations use their own fixture configuration;
+# a public CLI run always has a validated runtime config and must have a plan.
+if [[ "${FORGE_RUNTIME_CONFIG_READY:-}" == true || "${FORGE_RESOURCE_PLAN_READY:-}" == true ]]; then
+  [[ "${FORGE_RESOURCE_PLAN_READY:-}" == true ]] || fail "resource authorization missing"
+  source "$lib_dir/lxc/resource-decisions.sh" || fail "resource decision helper is unavailable"
+  forge_resource_load_plan && forge_resource_check_scope "${vmids[@]}" ||
+    fail "resource authorization no longer matches selected targets"
+  declare -a approved_vmids=()
+  for vmid in "${vmids[@]}"; do
+    forge_resource_check_identity "$vmid" "${result_name[$vmid]}" "${result_state[$vmid]}" ||
+      fail "LXC $vmid changed identity or state after resource planning"
+    if [[ "${FORGE_PLAN_DECISION[$vmid]}" == skip ]]; then
+      result_policy[$vmid]="${FORGE_PLAN_REASON[$vmid]}"
+      result_status[$vmid]=SKIPPED
+      result_reason[$vmid]="${FORGE_PLAN_REASON[$vmid]}"
+      result_detail[$vmid]="$(forge_result_encode "$(forge_resource_skip_detail "$vmid")")"
+    else
+      [[ "$mode" != scheduled || "${FORGE_PLAN_DECISION[$vmid]}" != approved ]] ||
+        fail "unattended resource increase refused"
+      approved_vmids+=("$vmid")
+    fi
+  done
+  vmids=("${approved_vmids[@]}")
+fi
+
 # Verify all selected running LXCs before updating the host or any guest.
 for vmid in "${vmids[@]}"; do
   # A stopped LXC cannot answer pct exec until update.sh starts it.
@@ -321,11 +349,13 @@ for vmid in "${vmids[@]}"; do
 done
 
 # Validate backup-only recovery for every selected LXC before mutations.
-bash "$conflicts_script" "${vmids[@]}" || {
-  result_not_run_detail="LXC backup-only recovery protection conflicts detected"
-  fail "LXC protection conflicts detected; no updates started"
-}
-export FORGE_LXC_BACKUP_PREFLIGHT_OK=true
+if [[ "${FORGE_RESOURCE_PLAN_READY:-}" != true || "${FORGE_LXC_BACKUP_PREFLIGHT_OK:-}" != true ]]; then
+  bash "$conflicts_script" "${vmids[@]}" || {
+    result_not_run_detail="LXC backup-only recovery protection conflicts detected"
+    fail "LXC protection conflicts detected; no updates started"
+  }
+  export FORGE_LXC_BACKUP_PREFLIGHT_OK=true
+fi
 
 lxc_targets="${#vmids[@]}"
 host_failure_code=0

@@ -20,7 +20,7 @@ from translate import tr  # noqa: E402
 # completed; recovery-only activities are additional, not planned milestones.
 LXC_PROGRESS_STAGES = frozenset((
     "lifecycle_start", "requirements", "backup", "snapshot",
-    "resource_apply", "os_update", "held_packages", "application_update",
+    "permanent_resources", "resource_apply", "os_update", "held_packages", "application_update",
     "custom_scripts", "resource_restore", "health", "fstrim",
     "reboot_check", "lifecycle_stop",
 ))
@@ -30,7 +30,7 @@ HOST_PROGRESS_STAGES = frozenset((
     "requirements", "backup", "os_update", "held_packages", "health",
 ))
 STAGES = LXC_PROGRESS_STAGES | HOST_PROGRESS_STAGES | frozenset((
-    "recovery", "lifecycle_readiness", "startup", "shutdown",
+    "recovery", "permanent_resource_recovery", "lifecycle_readiness", "startup", "shutdown",
 ))
 
 CONTROL = re.compile(r"\x1b(?:\][^\x07]*(?:\x07|\x1b\\\\)|\[[0-?]*[ -/]*[@-~]|[@-_])")
@@ -203,6 +203,10 @@ class Progress:
             if info.get("attempted") == "true" and info.get("status") in ("OK", "ERROR"):
                 self.finish(key, info["status"], info.get("exit_code"))
                 changed = True
+            # A single refused LXC has completed its decision without an update.
+            if self.mode == "lxc" and info.get("status") == "SKIPPED":
+                self.finish(key, "SKIPPED")
+                changed = True
             if info.get("status") == "ERROR" and info.get("result_detail"):
                 detail = safe_text(unquote(info["result_detail"]), 180)
                 self.notice(f"{self.name(key)}: {detail}")
@@ -281,7 +285,8 @@ class Progress:
         if len(completed) > capacity:
             lines.append(tr("progress.previous", count=len(completed) - capacity))
         for key, (status, duration, code) in completed[-capacity:]:
-            marker = self.colored("✓", "32") if status == "OK" else self.colored("✗", "31")
+            marker = (self.colored("✓", "32") if status == "OK" else
+                      self.colored("–", "33") if status == "SKIPPED" else self.colored("✗", "31"))
             title = safe_text(self.name(key), max(12, width - 24))
             seconds = duration_text(duration)
             suffix = f" (exit {code})" if code and status == "ERROR" else ""

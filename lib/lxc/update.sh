@@ -155,6 +155,27 @@ case "$state" in
 esac
 
 initial_state="$state"
+permanent_limits=()
+permanent_applied=false
+if [[ "${FORGE_RUNTIME_CONFIG_READY:-}" == true || "${FORGE_RESOURCE_PLAN_READY:-}" == true ]]; then
+  [[ "${FORGE_RESOURCE_PLAN_READY:-}" == true ]] || fail "resource authorization missing"
+  source "$script_dir/resource-decisions.sh" || fail "resource decision helper is unavailable"
+  forge_resource_load_plan && forge_resource_check_identity "$vmid" "$name" "$initial_state" ||
+    fail "LXC $vmid changed identity or state after resource planning"
+  if [[ "${FORGE_PLAN_DECISION[$vmid]}" == skip ]]; then
+    detail="$(forge_result_encode "$(forge_resource_skip_detail "$vmid")")"
+    forge_result_print lxc "$vmid" "$name" false false SKIPPED "${FORGE_PLAN_REASON[$vmid]}" \
+      "" "-" "-" "-" "-" "$detail" || fail "cannot report skipped LXC $vmid"
+    forge_result_render "$FORGE_RESULT_LAST_RECORD"
+    exit 0
+  fi
+  if [[ "${FORGE_SCHEDULED_MODE:-}" == scheduled && "${FORGE_PLAN_DECISION[$vmid]}" == approved ]]; then
+    fail "unattended resource increase refused"
+  fi
+  if [[ -n "${FORGE_PLAN_LIMITS[$vmid]:-}" ]]; then
+    read -r -a permanent_limits <<< "${FORGE_PLAN_LIMITS[$vmid]}"
+  fi
+fi
 
 # The CLI/bulk coordinator already checked backup-only recovery safety.
 [[ "${FORGE_LXC_BACKUP_PREFLIGHT_OK:-}" == true ]] || fail "LXC backup-only recovery preflight was not completed"
@@ -323,6 +344,17 @@ run_recovery() {
     result_recovery="failed:$recovery_code"
   else
     result_recovery=success
+    # The backup predates permanent increases. Reapply only the already
+    # authorized limits after a successful restore, never the temporary floor.
+    if [[ "$permanent_applied" == true ]]; then
+      bash "$log_capture_script" "$log_file" permanent_resource_recovery -- \
+        bash "$script_dir/permanent-resources.sh" "$vmid" "${permanent_limits[@]}" "${CONFIG[MIN_MEM_AVAILABLE_MB]:-128}"
+      recovery_code=$?
+      if (( recovery_code != 0 )); then
+        result_recovery="failed:$recovery_code"
+        result_warning+="; authorized permanent resources could not be restored after rollback"
+      fi
+    fi
   fi
 }
 
@@ -489,6 +521,24 @@ if [[ "$mutation_planned" == true ]]; then
   record_skipped_stage snapshot backup_only
 else
   record_skipped_stage snapshot no_mutating_stages
+fi
+
+# Permanent changes are protected by the same-run backup. A partial mutation
+# failure needs recovery; a pure preflight refusal must not restore a guest.
+# The temporary helper subsequently captures these new permanent limits.
+if [[ "$mutation_planned" == true && ${#permanent_limits[@]} -gt 0 ]]; then
+  bash "$log_capture_script" "$log_file" permanent_resources -- \
+    bash "$script_dir/permanent-resources.sh" "$vmid" "${permanent_limits[@]}" "${CONFIG[MIN_MEM_AVAILABLE_MB]:-128}"
+  stage_result=$?
+  if (( stage_result != 0 )); then
+    if (( stage_result == 3 )); then run_recovery permanent_resources "$stage_result"; fi
+    finish_failed permanent_resources "$stage_result"
+  fi
+  if [[ "${FORGE_PLAN_DECISION[$vmid]}" == approved ]]; then
+    permanent_applied=true
+  fi
+else
+  record_skipped_stage permanent_resources no_permanent_resource_adjustments
 fi
 
 # F234: stage-specific resource limits are applied only after the validated

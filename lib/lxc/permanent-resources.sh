@@ -7,7 +7,14 @@ set -u
   exit 1
 }
 bash "$FORGE_RUNTIME_GUARD" || exit 1
-fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+mutation_started=false
+fail() {
+  printf 'ERROR: %s\n' "$*" >&2
+  # The update workflow distinguishes preflight refusal from a potentially
+  # partial mutation, which must be recovered from its same-run backup.
+  if [[ "$mutation_started" == true ]]; then exit 3; fi
+  exit 1
+}
 
 [[ $# -eq 8 ]] ||
   fail "usage: permanent-resources.sh VMID REQUIRED_CORES REQUIRED_RAM_MB REQUIRED_DISK_GIB APPROVED_CORES APPROVED_RAM_MB APPROVED_DISK_GIB MIN_HOST_FREE_MB"
@@ -90,9 +97,10 @@ options=()
 (( set_cores == 0 )) || options+=(--cores "$set_cores")
 (( set_memory == 0 )) || options+=(--memory "$set_memory")
 if (( ${#options[@]} )); then
+  mutation_started=true
   pct set "$vmid" "${options[@]}" </dev/null 200>&- ||
     fail "cannot apply permanent CPU/RAM increases for LXC $vmid"
-  forge_read_resource_config "$vmid" || exit 1
+  forge_read_resource_config "$vmid" || fail "cannot verify updated CPU/RAM for LXC $vmid"
   (( cores >= required_cores && memory >= required_memory )) ||
     fail "permanent CPU/RAM increases could not be verified for LXC $vmid"
 fi
@@ -102,11 +110,12 @@ if (( set_disk > 0 )); then
   [[ "$root_volume" == "$storage:"* ]] ||
     fail "rootfs storage changed during resource adjustment for LXC $vmid"
   if (( disk_bytes < required_bytes )); then
+    mutation_started=true
     pct resize "$vmid" rootfs "${set_disk}G" </dev/null 200>&- ||
       fail "cannot expand LXC $vmid rootfs; inspect configuration and backup before retry"
   fi
 fi
-forge_read_resource_config "$vmid" || exit 1
+forge_read_resource_config "$vmid" || fail "cannot verify permanent resources for LXC $vmid"
 (( cores >= required_cores && memory >= required_memory && disk_bytes >= required_bytes )) ||
   fail "permanent resource increases could not be verified for LXC $vmid"
 printf 'permanent_resources=applied vmid=%s cores=%s memory_mb=%s rootfs=%s\n' \
