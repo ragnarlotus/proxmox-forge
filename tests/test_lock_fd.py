@@ -115,11 +115,11 @@ exit 0
         self.assert_lock_is_released()
 
     def test_custom_script_cannot_pass_lock_to_persistent_guest_process(self):
-        scripts = self.root / "scripts" / "108"
+        scripts = self.root / "hooks" / "108" / "update"
         scripts.mkdir(parents=True)
         (scripts / "custom.sh").write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
         result = self.run_guarded(
-            "lib/lxc/update/custom-scripts.sh", "108", str(scripts.parent),
+            "lib/lxc/update/hooks.sh", "108", str(scripts.parent.parent), "update",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self.calls.read_text().splitlines()), 1)

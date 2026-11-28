@@ -8,7 +8,7 @@ The [feature checklist](FEATURE_CHECKLIST.md) tracks implemented capabilities, a
 
 ## Current capabilities
 
-- **Host and LXC updates:** APT-based operating-system updates, Community Scripts application updaters (`/usr/bin/update`), optional per-LXC custom scripts and `apt-get autoremove`.
+- **Host and LXC updates:** APT-based operating-system updates, Community Scripts application updaters (`/usr/bin/update`), optional per-LXC hooks and `apt-get autoremove`.
 - **Selection and lifecycle:** running LXCs and optionally stopped LXCs in automatic runs; one or several explicit VMIDs/hostnames in a single command (including stopped LXCs with temporary startup and original-state restoration); exclusions and scheduled allowlists.
 - **Backup and recovery:** Proxmox-job-based `vzdump` recovery archives for guests, optional automatic restore after eligible LXC failures, and Forge-created host configuration backups. Host rollback is not supported.
 - **Preflight and verification:** disk/memory checks, backup/restore safety validation, optional temporary CPU/RAM increases for LXC updates, service and functional health checks, reboot-needed detection and LXC `fstrim`.
@@ -44,7 +44,7 @@ proxmox-forge/
 │   ├── ui/                     # Compact live terminal presentation
 │   └── workflows/              # Bulk update orchestration
 ├── health.d/                   # Local per-LXC functional checks
-├── scripts.d/                  # Local per-LXC custom update scripts
+├── hooks.d/                    # Local per-LXC update hooks
 ├── systemd/                    # Optional scheduled update unit/timer
 └── tests/                      # Automated regression tests
 ```
@@ -100,7 +100,7 @@ For commands and output modes, see the [CLI reference](lib/cli/README.md).
 | [Workflows](lib/workflows/README.md) | Full and LXC-only bulk runs and failure handling |
 | [Logging](lib/logging/README.md) | Full logs, retention and console capture |
 | [Optional scheduling](systemd/README.md) | Authorized systemd service and timer |
-| [Custom scripts](scripts.d/README.md) | Per-LXC update scripts |
+| [Hooks](hooks.d/README.md) | Per-LXC pre-update, update and post-update hooks |
 | [Functional health checks](health.d/README.md) | Optional per-LXC service/application verification |
 
 ### Community Scripts resource requirements

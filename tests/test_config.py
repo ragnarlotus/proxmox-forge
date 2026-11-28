@@ -291,8 +291,22 @@ class ConfigurationTests(unittest.TestCase):
                 self.assert_invalid(f"LOG_KEEP={value}\n",
                                     "LOG_KEEP must be a positive integer")
 
+    def test_hook_defaults_and_legacy_configuration_migration(self):
+        result = self.load()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("RUN_HOOKS=true\n", result.stdout)
+        self.assertIn("HOOKS_DIR=/opt/proxmox-forge/hooks.d\n", result.stdout)
+        for key, value in (("RUN_CUSTOM_SCRIPTS", "false"), ("CUSTOM_SCRIPTS_DIR", "/old")):
+            with self.subTest(key=key):
+                self.assert_invalid(f"{key}={value}\n", f"{key} was replaced")
+        self.assert_invalid("RUN_HOOKS=maybe\n", "RUN_HOOKS must be true or false")
+        result = self.load("RUN_HOOKS=false\nHOOKS_DIR=/custom/hooks\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("RUN_HOOKS=false\n", result.stdout)
+        self.assertIn("HOOKS_DIR=/custom/hooks\n", result.stdout)
+
     def test_paths_must_be_absolute(self):
-        for key in ("CUSTOM_SCRIPTS_DIR", "HEALTH_SCRIPTS_DIR", "LOG_DIR"):
+        for key in ("HOOKS_DIR", "HEALTH_SCRIPTS_DIR", "LOG_DIR"):
             with self.subTest(key=key):
                 self.assert_invalid(f'{key}="relative/path"\n',
                                     f"{key} must be an absolute path")

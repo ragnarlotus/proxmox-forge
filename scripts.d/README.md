@@ -1,15 +1,5 @@
-# Forge custom scripts
+# Legacy Forge scripts
 
-Target-specific custom scripts live in this project-root directory under:
+This directory is retained to protect existing host-local scripts during migration. Forge now uses [hooks.d](../hooks.d/README.md).
 
-```text
-scripts.d/<VMID>/
-```
-
-Forge executes only regular files whose names end exactly in `.sh` for one VMID after that LXC's normal OS/application update when `RUN_CUSTOM_SCRIPTS=true`.
-
-Other files are ignored, including editor backup files such as `*.sh~`, Markdown documentation, and any other non-`.sh` content.
-
-These scripts are target-specific extensions; they are not part of Forge's internal `lib/lxc/update/` implementation.
-
-The actual target-specific scripts are local data and are intentionally ignored by Git. Only this README is versioned.
+Do not add new scripts here. Move each existing `<VMID>/*.sh` into the appropriate phase directory in `HOOKS_DIR`. Forge refuses to update affected targets while legacy files remain and hooks are enabled. Backups retain this directory when present.

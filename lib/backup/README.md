@@ -17,7 +17,7 @@ The mandatory base archive paths are:
 /root
 /var/lib/pve-cluster
 /usr/local/bin
-/opt/proxmox-forge/scripts.d/
+/opt/proxmox-forge/hooks.d/
 /opt/proxmox-forge/health.d/
 ```
 
@@ -53,7 +53,7 @@ cd /opt/proxmox-forge
 bash lib/backup/host/restore.sh
 ```
 
-The restore script then guides the remaining PVE recovery process. The **Forge configuration and custom scripts** restore subject copies the saved `forge.conf` (if present in the archive), `scripts.d/` and `health.d/` back into `/opt/proxmox-forge/` after cloning Forge. For path-based restore subjects, the summary marks a subject as skipped when none of its paths exist in the archive, and warns about individual absent paths when at least one path was restored. This is a manual recovery procedure, not automatic host rollback. It is the only `lib/` script intended to be started directly and it participates in the same global Forge execution lock.
+The restore script then guides the remaining PVE recovery process. The **Forge configuration and custom scripts** restore subject copies the saved `forge.conf` (if present in the archive), `hooks.d/`, legacy `scripts.d/` (if present) and `health.d/` back into `/opt/proxmox-forge/` after cloning Forge. For path-based restore subjects, the summary marks a subject as skipped when none of its paths exist in the archive, and warns about individual absent paths when at least one path was restored. This is a manual recovery procedure, not automatic host rollback. It is the only `lib/` script intended to be started directly and it participates in the same global Forge execution lock.
 
 ## LXC recovery policy
 
@@ -114,3 +114,5 @@ These are separate operations:
 - **Forge host configuration backup retention** removes Forge-created host configuration archives older than 14 days.
 
 Running `fstrim` after an update does not delete backup archives and is not a replacement for backup retention.
+
+Legacy `scripts.d/` is included in host backups when present. After restoring an older archive, classify the restored scripts into the new hook phases before updating any affected LXC. If using a non-default `HOOKS_DIR`, include it in `HOST_BACKUP_EXTRA_PATHS`.

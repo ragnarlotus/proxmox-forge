@@ -10,9 +10,11 @@ validate configuration and resolve exact target/current state
 → read-only requirements
 → same-run vzdump recovery backup according to the configured Proxmox job
 → optional temporary update CPU/RAM limits
+→ pre-update hooks
 → OS/package update
 → application update
-→ target-specific custom scripts
+→ update hooks
+→ post-update hooks (only on verified built-in changes)
 → restore original CPU/RAM limits
 → generic health check
 → optional health.d/<VMID>/*.sh functional checks
@@ -89,21 +91,13 @@ This standalone discovery component is not yet wired into update planning or
 resource authorization; existing update and temporary-resource behavior is
 unchanged.
 
-## Custom scripts
+## Hooks
 
-Target-specific extensions live under:
+When `RUN_HOOKS=true`, Forge discovers local regular `.sh` files under `HOOKS_DIR/<VMID>/<phase>/` before backup planning. The phases are `pre-update`, `update`, and `post-update`. Files are executed in lexical order inside the guest via Bash, after the protected same-run backup and permanent/temporary resource setup.
 
-```text
-scripts.d/<VMID>/*.sh
-```
+Pre-update and update hooks run even if both built-in update stages are disabled. Post-update hooks run after update hooks only when package state or an application version actually changed during the built-in stages. Changes caused by hooks themselves do not trigger post-update hooks. Unverifiable built-in changes without any confirmed change fail the target when a post-update hook is configured, invoking the existing recovery policy instead of silently omitting a potentially required hook.
 
-When `RUN_CUSTOM_SCRIPTS=true`, the LXC update workflow checks for eligible scripts before planning the recovery backup. The custom-script executor then selects and runs the scripts at the custom-script stage.
-
-Only regular files ending exactly in `.sh` are executed, in lexical order. Each script is streamed into the target container and run with Bash.
-
-A non-zero custom-script result fails the target and participates in the same recovery semantics as the normal update stages.
-
-The actual target-specific scripts are local data and are intentionally not versioned by this repository.
+A failed hook stops later stages and follows the existing recovery policy. Pre-update or update hooks justify a backup independently; post-update hooks alone do not. Target-specific files are not tracked in Git. See [the hooks guide](../../hooks.d/README.md).
 
 ## Health check
 
@@ -137,7 +131,7 @@ A `fstrim` failure is logged and reported as a **warning**. Forge deliberately d
 
 F220: completed individual LXC runs emit one structured `result_target` record with target and authoritative result. Bulk updates suppress nested guest records; the coordinator emits the consolidated records instead.
 
-F221: pre/post read-only dpkg comparison adds `apt_upgraded=N|-` to the final result. If rollback restores the previous packages, the count becomes `0`. The final guest snapshot precedes returning an updated stopped LXC to its original stopped state. Application/custom-script APT upgrades are included where measurable.
+F221: pre/post read-only dpkg comparison adds `apt_upgraded=N|-` to the final result. If rollback restores the previous packages, the count becomes `0`. The final guest snapshot precedes returning an updated stopped LXC to its original stopped state. Application/hook APT upgrades are included where measurable.
 
 F222: a read-only version probe detects Community Scripts identity from the installed `/usr/bin/update` launcher (without executing it). It first uses supported installed-package/binary probes; for other slugs it reads the standard `/root/.<slug>` installed-release marker used by Community Scripts' `check_for_gh_release`, when present and valid. If neither source exists, a successful updater can provide a version delta only when its captured `application_update` stage explicitly confirms old/new and the exact deployed version (such as Trek). Failed updates/rollback never infer versions from logs; only the final guest state is probed. The final `result_target` contains `app_before` and `app_after` (`-` if unknown). No new network requests or update executions are made.
 

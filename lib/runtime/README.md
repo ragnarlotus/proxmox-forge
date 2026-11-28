@@ -75,7 +75,7 @@ Current implementation deliberately enforces these rules:
 - Forge never performs guest-style rollback on the host;
 - no automatic host reboot is performed;
 - post-update `fstrim` failure is non-destructive and non-rollback-triggering;
-- local configuration and custom scripts are kept outside versioned source state.
+- local configuration and hooks are kept outside versioned source state.
 
 ### Resource authorization handoff
 
