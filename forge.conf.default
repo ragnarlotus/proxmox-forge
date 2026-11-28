@@ -85,10 +85,11 @@ UPDATE_LXC_OS=true
 # is present and supported.
 UPDATE_LXC_APPLICATION=true
 
-# Run Forge-managed custom scripts for the target after its normal update.
-# Custom scripts live in the project-root scripts.d/<VMID>/ directory.
-RUN_CUSTOM_SCRIPTS=true
-CUSTOM_SCRIPTS_DIR="/opt/proxmox-forge/scripts.d"
+# Run local hooks in hooks.d/<VMID>/{pre-update,update,post-update}/.
+# Pre-update and update hooks run for eligible LXCs even without package/app
+# changes; post-update hooks require a confirmed package or application change.
+RUN_HOOKS=true
+HOOKS_DIR="/opt/proxmox-forge/hooks.d"
 
 # F234: opt-in minimum CPU/RAM limits for each LXC update. A nonzero value
 # temporarily increases an explicitly configured Proxmox limit only when lower.
@@ -125,8 +126,9 @@ CREATE_BACKUP_BEFORE_HOST_UPDATE=true
 
 # Additional absolute paths to include in Forge host configuration backups,
 # separated by commas. The built-in paths /etc/, /root, /var/lib/pve-cluster,
-# /usr/local/bin, /opt/proxmox-forge/scripts.d/ and
-# /opt/proxmox-forge/health.d/ are always included.
+# /usr/local/bin, /opt/proxmox-forge/hooks.d/ and
+# /opt/proxmox-forge/health.d/ are always included. Legacy scripts.d/ is
+# included when present so unmigrated local scripts remain recoverable.
 # The optional /opt/proxmox-forge/forge.conf is included when present.
 # Configured extra paths must exist; a missing path makes the host backup fail
 # instead of being skipped silently.

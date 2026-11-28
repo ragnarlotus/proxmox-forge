@@ -57,7 +57,7 @@ recovery_script="$script_dir/recover.sh"
 resource_script="$script_dir/resources.sh"
 os_update_script="$script_dir/update/os.sh"
 application_update_script="$script_dir/update/application.sh"
-custom_scripts_update_script="$script_dir/update/custom-scripts.sh"
+hooks_script="$script_dir/update/hooks.sh"
 fstrim_script="$script_dir/update/fstrim.sh"
 health_script="$script_dir/health.sh"
 held_packages_script="$lib_dir/preflight/held-packages.sh"
@@ -78,7 +78,7 @@ for helper in \
   "$recovery_script" \
   "$os_update_script" \
   "$application_update_script" \
-  "$custom_scripts_update_script" \
+  "$hooks_script" \
   "$fstrim_script" \
   "$health_script" \
   "$held_packages_script" \
@@ -109,6 +109,7 @@ source "$app_results_script" || fail "could not load application version helper"
 # must not conceal the original command failure.
 resource_state_file=""
 resource_cleanup_pending=false
+builtin_probe_dir=""
 forge_lxc_exit_cleanup() {
   local exit_code=$?
   trap - EXIT
@@ -122,6 +123,7 @@ forge_lxc_exit_cleanup() {
   if [[ -n "$resource_state_file" && ! -s "$resource_state_file" ]]; then
     rm -f -- "$resource_state_file"
   fi
+  [[ -z "$builtin_probe_dir" ]] || rm -rf -- "$builtin_probe_dir"
   forge_apt_cleanup
   exit "$exit_code"
 }
@@ -202,7 +204,11 @@ started_at="$(date +%s)" || fail "could not create update start timestamp"
 backup_volume=""
 package_manager=""
 application_updater=""
-custom_scripts_planned=false
+declare -A hook_planned=([pre-update]=false [update]=false [post-update]=false)
+builtin_changed=false
+builtin_unknown=false
+builtin_apt_before=false
+builtin_app_before="-"
 result_warning=""
 result_recovery="-"
 temp_cores="${CONFIG[LXC_UPDATE_TEMP_CORES]:-0}"
@@ -459,22 +465,48 @@ application_updater="${RECORD_FIELDS[application_updater]:-}"
 # updater, with app-specific evidence from installed package/binary metadata.
 forge_app_begin "$vmid" "$application_updater"
 
-# Discover local scripts independently of LXC requirements, before backup planning.
-if [[ "${CONFIG[RUN_CUSTOM_SCRIPTS]}" == true ]] \
-  && [[ -d "${CONFIG[CUSTOM_SCRIPTS_DIR]}/$vmid" ]] \
-  && find "${CONFIG[CUSTOM_SCRIPTS_DIR]}/$vmid" -maxdepth 1 -type f -name '*.sh' -print -quit 2>/dev/null | grep -q .; then
-  custom_scripts_planned=true
+# Freeze the hook phases before backup planning. Only pre-update and update
+# hooks may independently justify a backup; post-update hooks are conditional.
+if [[ "${CONFIG[RUN_HOOKS]}" == true ]]; then
+  for phase in pre-update update post-update; do
+    hook_dir="${CONFIG[HOOKS_DIR]}/$vmid/$phase"
+    if [[ -d "$hook_dir" ]]; then
+      hook_file="$(find "$hook_dir" -maxdepth 1 -type f -name '*.sh' -print -quit)" ||
+        finish_failed requirements 1 "cannot inspect $phase hooks"
+      [[ -z "$hook_file" ]] || hook_planned[$phase]=true
+    fi
+  done
 fi
+
+run_hook_phase() {
+  local phase="$1" stage="$2" rc
+  if [[ "${CONFIG[RUN_HOOKS]}" != true ]]; then
+    record_skipped_stage "$stage" disabled
+  elif [[ "${hook_planned[$phase]}" != true ]]; then
+    record_skipped_stage "$stage" no_scripts
+  else
+    FORGE_APT_ACTIVE=true
+    bash "$log_capture_script" "$log_file" "$stage" -- \
+      bash "$hooks_script" "$vmid" "${CONFIG[HOOKS_DIR]}" "$phase"
+    rc=$?
+    if (( rc != 0 )); then
+      run_recovery "$stage" "$rc"
+      finish_failed "$stage" "$rc"
+    fi
+  fi
+}
 
 application_update_planned=false
 if [[ "${CONFIG[UPDATE_LXC_APPLICATION]}" == true && "$application_updater" != none ]]; then
   application_update_planned=true
 fi
 
+builtin_planned=false
+if [[ "${CONFIG[UPDATE_LXC_OS]}" == true || "$application_update_planned" == true ]]; then
+  builtin_planned=true
+fi
 mutation_planned=false
-if [[ "${CONFIG[UPDATE_LXC_OS]}" == true ]] \
-  || [[ "$application_update_planned" == true ]] \
-  || [[ "$custom_scripts_planned" == true ]]; then
+if [[ "$builtin_planned" == true || "${hook_planned[pre-update]}" == true || "${hook_planned[update]}" == true ]]; then
   mutation_planned=true
 fi
 
@@ -567,6 +599,25 @@ else
   record_skipped_stage resource_apply no_resource_adjustments
 fi
 
+run_hook_phase pre-update hooks_pre_update
+
+# Measure only the built-in package/application stages, not changes caused
+# by pre-update or update hooks. Preserve the separate run-wide result probes.
+if [[ "${hook_planned[post-update]}" == true && "$builtin_planned" == true ]]; then
+  builtin_probe_dir="$(mktemp -d)" || {
+    run_recovery hooks_post_update 1
+    finish_failed hooks_post_update 1 "cannot create built-in update observation"
+  }
+  if forge_apt_snapshot_sorted "$vmid" "$builtin_probe_dir/before"; then
+    builtin_apt_before=true
+  else
+    builtin_unknown=true
+  fi
+  if [[ "$application_update_planned" == true ]]; then
+    builtin_app_before="$(forge_app_begin "$vmid" "$application_updater"; printf '%s\n' "$FORGE_APP_BEFORE")"
+  fi
+fi
+
 if [[ "${CONFIG[UPDATE_LXC_OS]}" == true ]]; then
   FORGE_APT_ACTIVE=true
   bash "$log_capture_script" "$log_file" os_update -- \
@@ -625,20 +676,41 @@ else
   record_skipped_stage application_update disabled
 fi
 
-if [[ "${CONFIG[RUN_CUSTOM_SCRIPTS]}" != true ]]; then
-  record_skipped_stage custom_scripts disabled
-elif [[ "$custom_scripts_planned" != true ]]; then
-  record_skipped_stage custom_scripts no_scripts
-else
-  FORGE_APT_ACTIVE=true
-  bash "$log_capture_script" "$log_file" custom_scripts -- \
-    bash "$custom_scripts_update_script" "$vmid" "${CONFIG[CUSTOM_SCRIPTS_DIR]}"
-  stage_result=$?
-
-  if (( stage_result != 0 )); then
-    run_recovery custom_scripts "$stage_result"
-    finish_failed custom_scripts "$stage_result"
+if [[ "${hook_planned[post-update]}" == true && "$builtin_planned" == true ]]; then
+  if [[ "$builtin_apt_before" == true ]]; then
+    forge_apt_state_changed "$vmid" "$builtin_probe_dir/before" "$builtin_probe_dir/after"
+    case $? in
+      0) builtin_changed=true ;;
+      1) ;;
+      *) builtin_unknown=true ;;
+    esac
   fi
+  if [[ "$application_update_planned" == true ]]; then
+    forge_app_builtin_changed "$vmid" "$builtin_app_before" "$log_file"
+    case $? in
+      0) builtin_changed=true ;;
+      1) ;;
+      *) builtin_unknown=true ;;
+    esac
+  fi
+fi
+
+run_hook_phase update hooks_update
+
+if [[ "${CONFIG[RUN_HOOKS]}" != true ]]; then
+  record_skipped_stage hooks_post_update disabled
+elif [[ "${hook_planned[post-update]}" != true ]]; then
+  record_skipped_stage hooks_post_update no_scripts
+elif [[ "$builtin_changed" == true ]]; then
+  run_hook_phase post-update hooks_post_update
+elif [[ "$builtin_unknown" == true ]]; then
+  # An ambiguous observation cannot safely authorize a post-update hook
+  # or silently omit a potentially required post-update repair.
+  printf 'ERROR: cannot determine whether built-in updates changed LXC %s; post-update hooks not executed\n' "$vmid" >&2
+  run_recovery hooks_post_update 1
+  finish_failed hooks_post_update 1 "built-in update changes could not be verified"
+else
+  record_skipped_stage hooks_post_update no_builtin_changes
 fi
 
 # Verify health at the ORIGINAL resource limits rather than at boosted limits.

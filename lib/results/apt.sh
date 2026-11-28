@@ -20,6 +20,24 @@ forge_apt_snapshot() (
   fi | awk -F '\t' 'NF == 3 && $3 ~ /^ii/ && $1 != "" && $2 != "" { print $1 "\t" $2 }'
 )
 
+# For conditional post-update hooks, compare complete installed package states,
+# including installations/removals/downgrades (not just the upgrade count).
+forge_apt_snapshot_sorted() {
+  local target="$1" path="$2"
+  forge_apt_snapshot "$target" > "$path" && [[ -s "$path" ]] &&
+    LC_ALL=C sort -o "$path" "$path"
+}
+
+# 0 changed, 1 unchanged, 2 unobservable.
+forge_apt_state_changed() {
+  local target="$1" before="$2" after="$3" rc
+  [[ -s "$before" ]] || return 2
+  forge_apt_snapshot_sorted "$target" "$after" || return 2
+  cmp -s "$before" "$after"
+  rc=$?
+  case "$rc" in 0) return 1 ;; 1) return 0 ;; *) return 2 ;; esac
+}
+
 forge_apt_delta() {
   local before="$1" after="$2" changed="$3" old new result count=0
   [[ -s "$before" && -s "$after" ]] || return 1

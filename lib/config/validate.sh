@@ -23,8 +23,8 @@ CONFIG_REQUIRED_KEYS=(
   EXCLUDE
   UPDATE_LXC_OS
   UPDATE_LXC_APPLICATION
-  RUN_CUSTOM_SCRIPTS
-  CUSTOM_SCRIPTS_DIR
+  RUN_HOOKS
+  HOOKS_DIR
   LXC_UPDATE_TEMP_CORES
   LXC_UPDATE_TEMP_MEMORY_MB
   CREATE_BACKUP_BEFORE_HOST_UPDATE
@@ -48,7 +48,7 @@ CONFIG_BOOLEAN_KEYS=(
   EMAIL_NOTIFICATIONS
   UPDATE_LXC_OS
   UPDATE_LXC_APPLICATION
-  RUN_CUSTOM_SCRIPTS
+  RUN_HOOKS
   CREATE_BACKUP_BEFORE_HOST_UPDATE
   CREATE_BACKUP_BEFORE_LXC_UPDATE
   ROLLBACK_ON_FAILURE
@@ -179,6 +179,12 @@ config_validate() {
       config_validate_fail "UPDATE_RUNNING_LXC was removed; remove it from forge.conf and review UPDATE_STOPPED_LXC (running LXCs are always eligible for automatic selection)"
       return 1
     fi
+    case "$key" in
+      RUN_CUSTOM_SCRIPTS|CUSTOM_SCRIPTS_DIR)
+        config_validate_fail "$key was replaced by RUN_HOOKS and HOOKS_DIR; migrate forge.conf and local scripts to hooks.d/<VMID>/<phase>/"
+        return 1
+        ;;
+    esac
     config_is_known_key "$key" || {
       config_validate_fail "unknown configuration key '$key'"
       return 1
@@ -208,8 +214,8 @@ config_validate() {
     esac
   done
 
-  [[ "${CONFIG[CUSTOM_SCRIPTS_DIR]}" == /* ]] || {
-    config_validate_fail "CUSTOM_SCRIPTS_DIR must be an absolute path"
+  [[ "${CONFIG[HOOKS_DIR]}" == /* ]] || {
+    config_validate_fail "HOOKS_DIR must be an absolute path"
     return 1
   }
 
