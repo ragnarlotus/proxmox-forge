@@ -41,9 +41,10 @@ elif kind == "requirements":
         print("bad record")
         sys.exit(0)
     if vmid in os.environ.get("PLAN_DEFICIENT", "").split(","):
-        print(f"resources=insufficient vmid={vmid} current_cores=1 required_cores=2 "
-              "current_memory_mb=2048 required_memory_mb=4096 current_disk=7.5G "
-              "current_disk_bytes=8053063680 required_disk_gib=8")
+        fields = os.environ.get("PLAN_RESOURCE_FIELDS",
+            "current_cores=1 required_cores=2 current_memory_mb=2048 required_memory_mb=4096 "
+            "current_disk=7.5G current_disk_bytes=8053063680 required_disk_gib=8")
+        print(f"resources=insufficient vmid={vmid} {fields}")
     else:
         print(f"resources=sufficient vmid={vmid} current_cores=4 required_cores=2 "
               "current_memory_mb=8192 required_memory_mb=4096 current_disk=12G "
@@ -167,8 +168,44 @@ class ResourcePlanTests(unittest.TestCase):
                          [("skip", "insufficient_resources"), ("ready", "not_community_scripts"),
                           ("ready", "resources_sufficient")])
         self.assertNotIn("Authorize the necessary", result.stderr)
-        self.assertIn("RAM 2048/4096 MiB", result.stderr)
+        self.assertIn("Current   1    2 GB  7.5 GB", result.stderr)
+        self.assertIn("Required  2    4 GB  8 GB", result.stderr)
         self.assert_restored()
+
+    def test_deficit_table_all_resource_combinations(self):
+        from itertools import combinations
+        for count in (1, 2, 3):
+            for deficit in combinations(("CPU", "RAM", "Storage"), count):
+                with self.subTest(deficit=deficit):
+                    cores = 1 if "CPU" in deficit else 4
+                    ram = 2048 if "RAM" in deficit else 8192
+                    disk = 6 if "Storage" in deficit else 12
+                    fields = (f"current_cores={cores} required_cores=2 "
+                              f"current_memory_mb={ram} required_memory_mb=4096 "
+                              f"current_disk={disk}G current_disk_bytes={disk * 1073741824} required_disk_gib=8")
+                    result = self.invoke("100", PLAN_DEFICIENT="100", PLAN_RESOURCE_FIELDS=fields)
+                    self.assertEqual(self.decisions(result)[0]["decision"], "skip")
+                    lines = result.stderr.splitlines()
+                    self.assertEqual(lines[0], "LXC 100 (guest100) has insufficient resources")
+                    self.assertEqual(lines[1], "")
+                    self.assertEqual(lines[2].split(), list(deficit))
+                    current = {"CPU": "1", "RAM": "2 GB", "Storage": "6 GB"}
+                    required = {"CPU": "2", "RAM": "4 GB", "Storage": "8 GB"}
+                    self.assertEqual(lines[3].split(), ("Current " + " ".join(current[k] for k in deficit)).split())
+                    self.assertEqual(lines[4].split(), ("Required " + " ".join(required[k] for k in deficit)).split())
+                    # Each column is aligned in both rows.
+                    for label, value in zip(deficit, (current[k] for k in deficit)):
+                        self.assertEqual(lines[2].index(label), lines[3].index(value, len("Current")))
+                    self.assert_restored()
+
+    def test_sub_gigabyte_ram_and_fractional_storage_remain_exact(self):
+        result = self.invoke("100", PLAN_DEFICIENT="100", PLAN_RESOURCE_FIELDS=
+            "current_cores=2 required_cores=2 current_memory_mb=512 required_memory_mb=1024 "
+            "current_disk=7.5G current_disk_bytes=8053063680 required_disk_gib=8")
+        self.assertEqual(self.decisions(result)[0]["decision"], "skip")
+        self.assertIn("512 MB", result.stderr)
+        self.assertIn("7.5 GB", result.stderr)
+        self.assertNotIn("CPU", result.stderr)
 
     def test_noninteractive_manual_cannot_authorize(self):
         result = self.invoke("100", PLAN_DEFICIENT="100")
@@ -214,6 +251,9 @@ class ResourcePlanTests(unittest.TestCase):
         result = self.invoke("100", answers="sí\n", PLAN_DEFICIENT="100", FORGE_LANGUAGE="es")
         self.assertEqual(self.decisions(result)[0]["decision"], "approved")
         self.assertIn("¿Autorizar los incrementos permanentes", result.stderr)
+        self.assertIn("Almacenamiento", result.stderr)
+        self.assertIn("Actual", result.stderr)
+        self.assertIn("Requerido", result.stderr)
 
 
 if __name__ == "__main__":
