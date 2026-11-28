@@ -474,6 +474,12 @@ case "${1:-}:${2:-}" in
     run_started_epoch="$(date +%s)" || fail "could not measure Forge run start"
     bash "$run_log_write" "$run_log" INFO run_start \
       "run_id=$run_id" "command=$command_name" || fail "could not record Forge run start"
+    if [[ "${FORGE_RESOURCE_PLAN_READY:-}" == true ]]; then
+      for vmid in "${prepared_ids[@]}"; do
+        printf '%s\n' "${FORGE_PLAN_ROWS[$vmid]}" >> "$run_log" ||
+          fail "could not record LXC resource decision"
+      done
+    fi
     ;;
 esac
 

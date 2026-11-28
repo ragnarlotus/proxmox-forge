@@ -66,7 +66,7 @@ Current implementation deliberately enforces these rules:
 - the standalone PVE restore utility is the sole internal exception and acquires the same global lock itself;
 - configuration and the effective LXC VMID scope are frozen before mutation, while each selected LXC's current existence, name, state and template flag are revalidated when its own update begins;
 - LXC templates are never update targets;
-- stopped LXCs are excluded from the bulk-update scope; an explicitly selected stopped LXC is temporarily started, must become reachable through `pct exec` within 30 seconds before requirements begin, and is returned to stopped state afterwards;
+- automatic stopped-LXC selection follows `UPDATE_STOPPED_LXC`; explicitly selected stopped guests are eligible regardless of that setting. A stopped guest is temporarily started for resource inspection, returned to stopped state before consent, and independently started/restored for its actual update;
 - package managers run non-interactively;
 - mutating commands are not repeated merely to capture errors;
 - synchronous `vzdump` completion and the newly created recovery volume are both validated;
@@ -76,3 +76,7 @@ Current implementation deliberately enforces these rules:
 - no automatic host reboot is performed;
 - post-update `fstrim` failure is non-destructive and non-rollback-triggering;
 - local configuration and custom scripts are kept outside versioned source state.
+
+### Resource authorization handoff
+
+Before launching a persistent LXC update, the outer CLI resolves the complete target set, checks recovery conflicts and obtains every resource decision while holding the global lock. The validated plan is stored in that same locked run state. The inner worker accepts it only from the verified independent service, with matching launcher run ID, command, effective configuration and selected VMIDs. Missing, changed or already consumed plans fail closed; no authorization is requested inside tmux. The worker revalidates recovery protection, consumes the plan under the lock and records the decisions in its run log. No reusable approval file or new CLI option is introduced.

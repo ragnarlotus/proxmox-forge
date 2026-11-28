@@ -102,3 +102,7 @@ For commands and output modes, see the [CLI reference](lib/cli/README.md).
 | [Optional scheduling](systemd/README.md) | Authorized systemd service and timer |
 | [Custom scripts](scripts.d/README.md) | Per-LXC update scripts |
 | [Functional health checks](health.d/README.md) | Optional per-LXC service/application verification |
+
+### Community Scripts resource requirements
+
+Forge checks CPU, RAM and total rootfs capacity against the official Community Scripts application defaults for every selected guest. Manual interactive updates ask for consent to necessary permanent increases before any update or persistent session begins (default: no). Scheduled and noninteractive updates skip under-provisioned guests without changing their limits. Refusal or failed official requirement discovery skips that guest; other eligible guests continue. Approved increases are protected by the existing backup/recovery workflow, and the temporary resource settings remain independent acceleration floors. The result table and configured notification policy include the resource-based skip reason and available current/required values.
