@@ -97,5 +97,9 @@
   "cli.run_duration": "Forge run duration: {duration}",
   "cli.config_ok": "Forge configuration OK: defaults={defaults} overrides={overrides}",
   "cli.no_overrides": "none",
-  "email.subject": "[Proxmox Forge] [{mode}] {status} - update results"
+  "email.subject": "[Proxmox Forge] [{mode}] {status} - update results",
+  "resource.plan.inspect_stopped": "Temporarily starting LXC {vmid} ({name}) to inspect resource requirements.",
+  "resource.plan.deficit": "LXC {vmid} ({name}) has insufficient resources. Current / required: CPU {cores}/{required_cores} cores; RAM {memory}/{required_memory} MiB; rootfs {disk}/{required_disk} GiB (required).",
+  "resource.plan.question": "Authorize the necessary permanent resource increases? [y]es/[n]o (default: no):",
+  "resource.plan.invalid": "Please answer y or n."
 }

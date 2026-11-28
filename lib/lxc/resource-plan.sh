@@ -1,0 +1,163 @@
+#!/bin/bash
+# Plan resource decisions for a previously selected, recovery-checked VMID set.
+# No permanent or temporary resource limits are changed by this component.
+# stdout: one machine-readable decision per target; stderr: prompts/diagnostics.
+set -u
+
+[[ -r "${FORGE_RUNTIME_GUARD:-}" ]] || {
+  printf 'ERROR: this Forge component is internal; run it through the forge CLI\n' >&2
+  exit 1
+}
+bash "$FORGE_RUNTIME_GUARD" || exit 1
+
+fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+(( $# >= 2 )) || fail "usage: resource-plan.sh manual|unattended VMID [VMID...]"
+mode="$1"
+shift
+[[ "$mode" == manual || "$mode" == unattended ]] || fail "invalid resource planning mode"
+[[ "${FORGE_LXC_BACKUP_PREFLIGHT_OK:-}" == true ]] ||
+  fail "LXC recovery conflicts must be checked before resource planning"
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
+declare -A names=() initial_states=()
+declare -a ids=("$@")
+for vmid in "${ids[@]}"; do
+  [[ "$vmid" =~ ^[1-9][0-9]*$ ]] || fail "invalid LXC VMID '$vmid'"
+  [[ -z "${names[$vmid]+x}" ]] || fail "duplicate LXC VMID $vmid"
+  record="$(bash "$script_dir/get-target.sh" "$vmid")" ||
+    fail "cannot resolve LXC $vmid before resource planning"
+  pattern="^type=lxc vmid=$vmid name=([A-Za-z0-9][A-Za-z0-9_.-]*) state=(running|stopped) template=false$"
+  [[ "$record" =~ $pattern ]] || fail "invalid or template LXC $vmid"
+  names[$vmid]="${BASH_REMATCH[1]}"
+  initial_states[$vmid]="${BASH_REMATCH[2]}"
+done
+
+tr() { python3 "$script_dir/../i18n/translate.py" "$@"; }
+
+# Keep at most one temporarily started guest running. Restore its state even
+# on an interrupted inspection or a partially successful pct start.
+restore_vmid=""
+restore_guest() {
+  [[ -n "$restore_vmid" ]] || return 0
+  local state
+  state="$(bash "$script_dir/get-state.sh" "$restore_vmid")" || return 1
+  if [[ "$state" == running ]]; then
+    pct shutdown "$restore_vmid" </dev/null 200>&- >&2 || return 1
+    state="$(bash "$script_dir/get-state.sh" "$restore_vmid")" || return 1
+  fi
+  [[ "$state" == stopped ]] || return 1
+  restore_vmid=""
+}
+cleanup() {
+  local rc=$?
+  trap - EXIT HUP INT TERM
+  if ! restore_guest; then
+    printf 'ERROR: could not restore initially stopped LXC %s; resource planning aborted\n' "$restore_vmid" >&2
+    rc=1
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+wait_ready() {
+  local start="$SECONDS"
+  while (( SECONDS - start < 30 )); do
+    if timeout 2 pct exec "$1" -- sh -c ':' </dev/null 200>&- >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+for vmid in "${ids[@]}"; do
+  name="${names[$vmid]}"
+  initial_state="${initial_states[$vmid]}"
+  state="$(bash "$script_dir/get-state.sh" "$vmid")" ||
+    fail "cannot revalidate state of LXC $vmid"
+  [[ "$state" == "$initial_state" ]] ||
+    fail "LXC $vmid changed state before inspection; no update plan created"
+
+  prefix="resource_plan vmid=$vmid name=$name initial_state=$initial_state"
+  if [[ "$initial_state" == stopped ]]; then
+    restore_vmid="$vmid"
+    tr resource.plan.inspect_stopped "vmid=$vmid" "name=$name" >&2 || exit 1
+    if ! pct start "$vmid" </dev/null 200>&- >&2 || ! wait_ready "$vmid"; then
+      restore_guest || fail "cannot restore stopped LXC $vmid after startup failure"
+      printf '%s decision=skip reason=resource_inspection_failed\n' "$prefix"
+      continue
+    fi
+  fi
+
+  record="$(bash "$script_dir/resource-requirements.sh" "$vmid")"
+  rc=$?
+  # Stop before asking for consent; refusal or a slow answer must not leave
+  # an originally stopped guest running.
+  restore_guest || fail "cannot restore stopped LXC $vmid after inspection"
+  if (( rc == 2 )); then
+    printf '%s decision=ready reason=not_community_scripts\n' "$prefix"
+    continue
+  elif (( rc != 0 )); then
+    printf '%s decision=skip reason=resource_inspection_failed\n' "$prefix"
+    continue
+  fi
+
+  # Validate the complete structured response. No eval, no guest-supplied
+  # shell or free-form fields may become part of the approval record.
+  pattern="^resources=(sufficient|insufficient) vmid=$vmid current_cores=([1-9][0-9]{0,6}) required_cores=([1-9][0-9]{0,6}) current_memory_mb=([1-9][0-9]{0,6}) required_memory_mb=([1-9][0-9]{0,6}) current_disk=([0-9]{1,12}([.][0-9]{1,6})?[KMGT]?) current_disk_bytes=([1-9][0-9]{0,17}) required_disk_gib=([1-9][0-9]{0,6})$"
+  if [[ ! "$record" =~ $pattern ]]; then
+    printf 'ERROR: invalid resource requirement record for LXC %s\n' "$vmid" >&2
+    printf '%s decision=skip reason=resource_inspection_failed\n' "$prefix"
+    continue
+  fi
+  status="${BASH_REMATCH[1]}"
+  cores="${BASH_REMATCH[2]}"
+  required_cores="${BASH_REMATCH[3]}"
+  memory="${BASH_REMATCH[4]}"
+  required_memory="${BASH_REMATCH[5]}"
+  disk="${BASH_REMATCH[6]}"
+  disk_bytes="${BASH_REMATCH[8]}"
+  required_disk="${BASH_REMATCH[9]}"
+
+  # Approved values are minimums, never reductions. Zero means unchanged.
+  increase_cores=0 increase_memory=0 increase_disk=0
+  (( cores >= required_cores )) || increase_cores="$required_cores"
+  (( memory >= required_memory )) || increase_memory="$required_memory"
+  (( disk_bytes >= required_disk * 1073741824 )) || increase_disk="$required_disk"
+  computed=sufficient
+  (( increase_cores == 0 && increase_memory == 0 && increase_disk == 0 )) || computed=insufficient
+  if [[ "$computed" != "$status" ]]; then
+    printf 'ERROR: inconsistent resource requirement record for LXC %s\n' "$vmid" >&2
+    printf '%s decision=skip reason=resource_inspection_failed\n' "$prefix"
+    continue
+  fi
+
+  decision=ready reason=resources_sufficient
+  if [[ "$status" == insufficient ]]; then
+    decision=skip reason=insufficient_resources
+    tr resource.plan.deficit "vmid=$vmid" "name=$name" \
+      "cores=$cores" "required_cores=$required_cores" \
+      "memory=$memory" "required_memory=$required_memory" \
+      "disk=$disk" "required_disk=$required_disk" >&2 || exit 1
+    if [[ "$mode" == manual && -t 0 ]]; then
+      while :; do
+        printf '%s ' "$(tr resource.plan.question)" >&2
+        if ! IFS= read -r answer; then
+          printf '\n' >&2
+          break
+        fi
+        case "${answer,,}" in
+          y|yes|s|si|sí) decision=approved; reason=permanent_increase_authorized; break ;;
+          n|no|'') break ;;
+          *) tr resource.plan.invalid >&2 || exit 1 ;;
+        esac
+      done
+    fi
+  fi
+  printf '%s decision=%s reason=%s current_cores=%s required_cores=%s current_memory_mb=%s required_memory_mb=%s current_disk=%s current_disk_bytes=%s required_disk_gib=%s increase_cores=%s increase_memory_mb=%s increase_disk_gib=%s\n' \
+    "$prefix" "$decision" "$reason" "$cores" "$required_cores" "$memory" "$required_memory" "$disk" "$disk_bytes" "$required_disk" \
+    "$increase_cores" "$increase_memory" "$increase_disk"
+done
