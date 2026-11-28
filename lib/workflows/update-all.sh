@@ -1,5 +1,5 @@
 #!/bin/bash
-# Description: Coordinates full (host then LXC) or LXC-only update runs, selecting running guests before mutation and processing selected VMIDs serially.
+# Description: Coordinates full (host then LXC) or LXC-only update runs, freezing eligible guests before mutation and processing selected VMIDs serially.
 
 set -u
 
@@ -79,24 +79,26 @@ source "$config_get_script" || fail "could not load config helpers"
 config_get || fail "could not load effective Forge configuration"
 
 # F121: Scheduled runs have independent positive authorization.
-# Manual UPDATE_HOST/UPDATE_RUNNING_LXC cannot widen the scheduled scope.
-update_running_lxc="${CONFIG[UPDATE_RUNNING_LXC]}"
+# Manual UPDATE_HOST cannot widen the scheduled scope. The stopped-LXC
+# policy applies to both automatic modes; explicit CLI targets override it.
+update_stopped_lxc="${CONFIG[UPDATE_STOPPED_LXC]}"
+lxc_updates_enabled=true
 update_host_enabled="${CONFIG[UPDATE_HOST]}"
-selection_args=("$update_running_lxc" "${CONFIG[EXCLUDE]}")
+selection_args=("$update_stopped_lxc" "${CONFIG[EXCLUDE]}")
 if [[ "$mode" == scheduled ]]; then
   # Mark this run for the shared F237 notification policy, including when
   # the coordinator is invoked without the public CLI in isolated tests.
   export FORGE_SCHEDULED_MODE=scheduled
   update_host_enabled="${CONFIG[SCHEDULED_UPDATE_HOST]}"
-  update_running_lxc=false
-  [[ -z "${CONFIG[SCHEDULED_UPDATE_LXC]}" ]] || update_running_lxc=true
-  if [[ "$update_host_enabled" != true && "$update_running_lxc" != true ]]; then
+  lxc_updates_enabled=false
+  [[ -z "${CONFIG[SCHEDULED_UPDATE_LXC]}" ]] || lxc_updates_enabled=true
+  if [[ "$update_host_enabled" != true && "$lxc_updates_enabled" != true ]]; then
     fail "scheduled updates have no authorized targets; configure SCHEDULED_UPDATE_HOST or SCHEDULED_UPDATE_LXC"
   fi
-  selection_args=("$update_running_lxc" "${CONFIG[EXCLUDE]}" "${CONFIG[SCHEDULED_UPDATE_LXC]}")
+  selection_args=("$update_stopped_lxc" "${CONFIG[EXCLUDE]}" "${CONFIG[SCHEDULED_UPDATE_LXC]}")
 elif [[ "$mode" == selected ]]; then
   # Explicit selections ignore automatic scope/exclusions, like one TARGET.
-  update_running_lxc=true
+  # Include stopped guests in the explicit inventory, regardless of config.
   selection_args=(true "")
 fi
 
@@ -120,7 +122,7 @@ while IFS=$'\t' read -r id name state policy; do
     fail "invalid LXC inventory record"
   [[ -z "${result_name[$id]+x}" ]] || fail "duplicate LXC inventory VMID $id"
   [[ "$state" == running || "$state" == stopped ]] || fail "invalid state for LXC $id"
-  case "$policy" in eligible|template|stopped|excluded|running_lxc_disabled|scheduled_not_authorized) ;; *)
+  case "$policy" in eligible|template|stopped|excluded|scheduled_not_authorized) ;; *)
     fail "invalid LXC inventory policy for $id"
   esac
   result_ids+=("$id")
@@ -169,7 +171,7 @@ if [[ "$mode" == selected ]]; then
 fi
 
 # Reject stale authorized VMIDs before host or guest mutation.
-# Stopped, excluded and template guests exist but are skipped.
+# Excluded and template guests are skipped; stopped guests follow the configured policy.
 if [[ "$mode" == scheduled && -n "${CONFIG[SCHEDULED_UPDATE_LXC]}" ]]; then
   IFS=',' read -r -a authorized_ids <<< "${CONFIG[SCHEDULED_UPDATE_LXC]}"
   for scheduled_id in "${authorized_ids[@]}"; do
@@ -298,7 +300,7 @@ done
 for vmid in "${vmids[@]}"; do
   # A stopped LXC cannot answer pct exec until update.sh starts it.
   # The per-target requirements phase checks its space after startup.
-  if [[ "$mode" == selected && "${result_state[$vmid]}" == stopped ]]; then
+  if [[ "${result_state[$vmid]}" == stopped ]]; then
     continue
   fi
   bash "$root_space_script" "$vmid" "${CONFIG[MIN_ROOT_FREE_MB]}" || {
@@ -309,7 +311,7 @@ done
 
 # Memory preflight for the frozen running LXC scope, before any mutations.
 for vmid in "${vmids[@]}"; do
-  if [[ "$mode" == selected && "${result_state[$vmid]}" == stopped ]]; then
+  if [[ "${result_state[$vmid]}" == stopped ]]; then
     continue
   fi
   bash "$memory_script" "$vmid" "${CONFIG[MIN_MEM_AVAILABLE_MB]}" || {
@@ -333,8 +335,8 @@ if [[ "$mode" != lxc && "$mode" != selected && "$update_host_enabled" == true ]]
   update_host=true
 fi
 
-printf 'update_all=start mode=%s update_host=%s update_running_lxc=%s lxc_targets=%s\n' \
-  "$mode" "$update_host" "${update_running_lxc}" "$lxc_targets"
+printf 'update_all=start mode=%s update_host=%s update_running_lxc=%s update_stopped_lxc=%s lxc_targets=%s\n' \
+  "$mode" "$update_host" "$lxc_updates_enabled" "$update_stopped_lxc" "$lxc_targets"
 
 if [[ "$update_host" == true ]]; then
   printf 'update_all_stage=start stage=host\n'
@@ -369,7 +371,7 @@ if [[ "$update_host" == true ]]; then
     host_failure_code="$host_result"
     # Host and LXC recovery points are independent. The already validated
     # guest scope must continue even when host backup/update fails.
-    if [[ "${update_running_lxc}" == true && "$lxc_targets" -gt 0 ]]; then
+    if [[ "$lxc_updates_enabled" == true && "$lxc_targets" -gt 0 ]]; then
       printf 'update_all_stage=failed stage=host exit_code=%s continuing_with_lxc=true\n' \
         "$host_result"
       printf 'WARNING: host update failed (exit code %s); continuing with selected LXCs\n' \
@@ -391,7 +393,7 @@ succeeded=0
 failed=0
 lxc_selection_mode=scope
 [[ "$mode" == selected ]] && lxc_selection_mode=explicit
-if [[ "${update_running_lxc}" == true ]]; then
+if [[ "$lxc_updates_enabled" == true ]]; then
   failed_targets=()
 
   printf 'update_all_stage=start stage=lxc targets=%s\n' "$lxc_targets"
@@ -492,7 +494,7 @@ if [[ "${update_running_lxc}" == true ]]; then
   printf 'update_all_stage=success stage=lxc total=%s succeeded=%s failed=0 exit_code=0\n' \
     "$lxc_targets" "$succeeded"
 else
-  printf 'update_all_stage=skipped stage=lxc reason=running_lxc_disabled\n'
+  printf 'update_all_stage=skipped stage=lxc reason=scheduled_not_authorized\n'
 fi
 
 # A failed host always makes the combined CLI run fail, even if every
@@ -506,7 +508,7 @@ if (( host_failure_code != 0 )); then
     overall_status=FAILED
   fi
   printf '\nForge update summary: host FAILED (exit code %s); ' "$host_failure_code"
-  if [[ "${update_running_lxc}" == true ]]; then
+  if [[ "$lxc_updates_enabled" == true ]]; then
     printf '%s LXCs selected, %s succeeded, 0 failed; overall %s.\n' \
       "$lxc_targets" "$succeeded" "$overall_status"
   else
@@ -515,8 +517,8 @@ if (( host_failure_code != 0 )); then
   exit "$host_failure_code"
 fi
 
-printf 'update_all=success mode=%s update_host=%s update_running_lxc=%s lxc_targets=%s\n' \
-  "$mode" "$update_host" "${update_running_lxc}" "$lxc_targets"
+printf 'update_all=success mode=%s update_host=%s update_running_lxc=%s update_stopped_lxc=%s lxc_targets=%s\n' \
+  "$mode" "$update_host" "$lxc_updates_enabled" "$update_stopped_lxc" "$lxc_targets"
 
 printf '\nForge update summary: '
 if [[ "$mode" != lxc && "$mode" != selected ]]; then
@@ -526,7 +528,7 @@ if [[ "$mode" != lxc && "$mode" != selected ]]; then
     printf 'host skipped; '
   fi
 fi
-if [[ "${update_running_lxc}" == true ]]; then
+if [[ "$lxc_updates_enabled" == true ]]; then
   printf '%s LXCs selected, %s succeeded, 0 failed; overall SUCCESS.\n' \
     "$lxc_targets" "$succeeded"
 else

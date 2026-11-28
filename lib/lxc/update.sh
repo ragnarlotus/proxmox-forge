@@ -1,5 +1,5 @@
 #!/bin/bash
-# Description: Orchestrates one protected LXC update, temporarily starts an explicitly selected stopped guest and restores its original state, delegates update stages, and attempts same-run backup recovery after post-mutation failure.
+# Description: Orchestrates one protected LXC update, temporarily starts an eligible stopped guest and restores its original state, delegates update stages, and attempts same-run backup recovery after post-mutation failure.
 
 set -u
 
@@ -146,7 +146,8 @@ case "$state" in
   running)
     ;;
   stopped)
-    [[ "$selection_mode" == explicit ]] || fail "LXC $vmid is stopped; automatic updates require running containers"
+    [[ "$selection_mode" == explicit || "${CONFIG[UPDATE_STOPPED_LXC]}" == true ]] ||
+      fail "LXC $vmid is stopped; UPDATE_STOPPED_LXC is disabled"
     ;;
   *)
     fail "unsupported LXC state '$state' for VMID $vmid"

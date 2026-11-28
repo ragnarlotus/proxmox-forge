@@ -378,7 +378,7 @@ run_update_all() {
       fail "scheduled updates have no authorized targets"
     export FORGE_SCHEDULED_MODE=scheduled
     [[ -z "${CONFIG[SCHEDULED_UPDATE_LXC]}" ]] || ensure_lxc_environment
-  elif [[ "${CONFIG[UPDATE_RUNNING_LXC]}" == true ]]; then
+  else
     ensure_lxc_environment
   fi
   if [[ "$mode" == scheduled ]]; then
@@ -407,14 +407,13 @@ check_lxc_conflicts() {
   export FORGE_LXC_BACKUP_PREFLIGHT_OK=true
 }
 
-# validate-config reports conflicts only for the running LXCs in bulk scope.
-check_running_lxc_conflicts() {
+# validate-config reports conflicts for the automatic LXC scope.
+check_automatic_lxc_conflicts() {
   local records line
   local -a selected=()
 
-  [[ "${CONFIG[UPDATE_RUNNING_LXC]}" == true ]] || return 0
   ensure_lxc_environment
-  records="$(bash "$LXC_LIST_TARGETS_SCRIPT" true "${CONFIG[EXCLUDE]}")" || fail "could not select running LXCs"
+  records="$(bash "$LXC_LIST_TARGETS_SCRIPT" "${CONFIG[UPDATE_STOPPED_LXC]}" "${CONFIG[EXCLUDE]}")" || fail "could not select automatic LXCs"
   while IFS= read -r line; do
     [[ -n "$line" ]] || continue
     [[ "$line" =~ (^|[[:space:]])vmid=([0-9]+) ]] || fail "invalid target record: $line"
@@ -429,7 +428,7 @@ main() {
   case "$command" in
     validate-config)
       [[ $# -eq 1 ]] || fail "validate-config does not accept additional arguments"
-      check_running_lxc_conflicts
+      check_automatic_lxc_conflicts
       if [[ -f "$LOCAL_CONFIG_FILE" ]]; then
         forge_tr cli.config_ok "defaults=$CONFIG_FILE" "overrides=$LOCAL_CONFIG_FILE"
       else
@@ -461,10 +460,8 @@ main() {
         list-targets)
           [[ $# -eq 2 ]] || fail "usage: forge lxc list-targets"
           [[ -r "$LXC_LIST_TARGETS_SCRIPT" ]] || fail "LXC target-list helper is not readable: $LXC_LIST_TARGETS_SCRIPT"
-          if [[ "${CONFIG[UPDATE_RUNNING_LXC]}" == true ]]; then
-            ensure_lxc_environment
-          fi
-          bash "$LXC_LIST_TARGETS_SCRIPT" "${CONFIG[UPDATE_RUNNING_LXC]}" "${CONFIG[EXCLUDE]}"
+          ensure_lxc_environment
+          bash "$LXC_LIST_TARGETS_SCRIPT" "${CONFIG[UPDATE_STOPPED_LXC]}" "${CONFIG[EXCLUDE]}"
           ;;
         update)
           [[ $# -ge 3 ]] || fail "usage: forge lxc update TARGET [TARGET...]|all"

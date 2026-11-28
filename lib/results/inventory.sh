@@ -11,8 +11,8 @@ bash "$FORGE_RUNTIME_GUARD" || exit 1
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-[[ $# -eq 2 || $# -eq 3 ]] || fail "usage: inventory.sh UPDATE_RUNNING_LXC EXCLUDE [SCHEDULED_UPDATE_LXC]"
-update_running="$1"
+[[ $# -eq 2 || $# -eq 3 ]] || fail "usage: inventory.sh UPDATE_STOPPED_LXC EXCLUDE [SCHEDULED_UPDATE_LXC]"
+update_stopped="$1"
 exclusions="$2"
 scheduled_scope=false
 scheduled_allowlist=""
@@ -20,7 +20,7 @@ if (( $# == 3 )); then
   scheduled_scope=true
   scheduled_allowlist="$3"
 fi
-[[ "$update_running" == true || "$update_running" == false ]] || fail "invalid running-LXC policy"
+[[ "$update_stopped" == true || "$update_stopped" == false ]] || fail "invalid stopped-LXC policy"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || fail "could not resolve script directory"
 exclude_script="$script_dir/../lxc/exclusions.sh"
@@ -55,17 +55,15 @@ for vmid in "${sorted_ids[@]}"; do
   state="${state#status: }"
   [[ "$state" == running || "$state" == stopped ]] || fail "unsupported state for LXC $vmid: $state"
 
-  # A guest may match several reasons; prefer template, stopped, excluded, disabled.
+  # A guest may match several reasons; prefer template, stopped, excluded, unauthorized.
   if grep -Eq '^template:[[:space:]]*1([[:space:]]|$)' "$file"; then
     policy=template
-  elif [[ "$state" == stopped ]]; then
+  elif [[ "$state" == stopped && "$update_stopped" != true ]]; then
     policy=stopped
   elif lxc_is_excluded "$vmid" "$name" "$exclusions"; then
     policy=excluded
   elif [[ "$scheduled_scope" == true ]] && ! lxc_is_scheduled "$vmid" "$scheduled_allowlist"; then
     policy=scheduled_not_authorized
-  elif [[ "$update_running" == false ]]; then
-    policy=running_lxc_disabled
   else
     policy=eligible
   fi
