@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Exercise real resource decisions and stopped guest restoration with test doubles."""
+import json
+import os
+import pty
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+FAKE = r"""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+
+kind, *args = sys.argv[1:]
+root = Path(os.environ["PLAN_ROOT"])
+states_file = root / "states.json"
+states = json.loads(states_file.read_text())
+with (root / "calls.jsonl").open("a") as f:
+    f.write(json.dumps([kind, *args]) + "\n")
+if kind == "target":
+    vmid = args[0]
+    if vmid not in states:
+        sys.exit(1)
+    template = str(vmid == os.environ.get("PLAN_TEMPLATE")).lower()
+    print(f"type=lxc vmid={vmid} name=guest{vmid} state={states[vmid]} template={template}")
+elif kind == "state":
+    print(states[args[0]])
+elif kind == "requirements":
+    vmid = args[0]
+    if states[vmid] != "running":
+        sys.exit(99)
+    if vmid == os.environ.get("PLAN_FAILED"):
+        print("ERROR: upstream unavailable", file=sys.stderr)
+        sys.exit(1)
+    if vmid == os.environ.get("PLAN_NONCOMMUNITY"):
+        sys.exit(2)
+    if vmid == os.environ.get("PLAN_MALFORMED"):
+        print("bad record")
+        sys.exit(0)
+    if vmid in os.environ.get("PLAN_DEFICIENT", "").split(","):
+        print(f"resources=insufficient vmid={vmid} current_cores=1 required_cores=2 "
+              "current_memory_mb=2048 required_memory_mb=4096 current_disk=7.5G "
+              "current_disk_bytes=8053063680 required_disk_gib=8")
+    else:
+        print(f"resources=sufficient vmid={vmid} current_cores=4 required_cores=2 "
+              "current_memory_mb=8192 required_memory_mb=4096 current_disk=12G "
+              "current_disk_bytes=12884901888 required_disk_gib=8")
+elif kind == "pct":
+    action, vmid, *rest = args
+    if action == "start":
+        states[vmid] = "running"
+        states_file.write_text(json.dumps(states))
+        if vmid == os.environ.get("PLAN_START_FAILED"):
+            sys.exit(1)
+    elif action == "shutdown":
+        if vmid == os.environ.get("PLAN_STOP_FAILED"):
+            sys.exit(1)
+        states[vmid] = "stopped"
+        states_file.write_text(json.dumps(states))
+    elif action == "exec" and rest == ["--", "sh", "-c", ":"]:
+        sys.exit(0 if states[vmid] == "running" else 1)
+    else:
+        sys.exit(98)
+else:
+    sys.exit(97)
+"""
+
+
+class ResourcePlanTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="forge-resource-plan-")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        lxc = self.root / "lib" / "lxc"
+        lxc.mkdir(parents=True)
+        self.script = lxc / "resource-plan.sh"
+        self.script.symlink_to(ROOT / "lib/lxc/resource-plan.sh")
+        (lxc.parent / "i18n").symlink_to(ROOT / "lib/i18n")
+        fake = self.root / "fake.py"
+        fake.write_text(FAKE)
+        tools = self.root / "bin"
+        tools.mkdir()
+        for path, kind in (
+            (lxc / "get-target.sh", "target"),
+            (lxc / "get-state.sh", "state"),
+            (lxc / "resource-requirements.sh", "requirements"),
+            (tools / "pct", "pct"),
+        ):
+            path.write_text(f'#!/bin/bash\nexec python3 "{fake}" {kind} "$@"\n')
+            path.chmod(0o755)
+        self.guard = self.root / "guard.sh"
+        self.guard.write_text("#!/bin/bash\nexit 0\n")
+        self.states_file = self.root / "states.json"
+        self.calls_file = self.root / "calls.jsonl"
+        self.initial = {"100": "running", "111": "stopped", "115": "running"}
+        self.env = {
+            **os.environ,
+            "PATH": f"{tools}:{os.environ['PATH']}",
+            "FORGE_RUNTIME_GUARD": str(self.guard),
+            "FORGE_LXC_BACKUP_PREFLIGHT_OK": "true",
+            "FORGE_LANGUAGE": "en",
+            "PLAN_ROOT": str(self.root),
+        }
+
+    def invoke(self, *ids, mode="manual", answers=None, **extra):
+        self.states_file.write_text(json.dumps(self.initial))
+        self.calls_file.unlink(missing_ok=True)
+        cmd = ["bash", str(self.script), mode, *ids]
+        env = {**self.env, **extra}
+        if answers is None:
+            return subprocess.run(cmd, input="", env=env, text=True, capture_output=True, timeout=15)
+        master, slave = pty.openpty()
+        try:
+            proc = subprocess.Popen(cmd, stdin=slave, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, env=env, text=True)
+            os.write(master, answers.encode())
+            stdout, stderr = proc.communicate(timeout=15)
+            return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+        finally:
+            os.close(slave)
+            os.close(master)
+
+    def calls(self):
+        return [json.loads(line) for line in self.calls_file.read_text().splitlines()] if self.calls_file.exists() else []
+
+    def decisions(self, result):
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return [dict(field.split("=", 1) for field in row.split()[1:]) for row in result.stdout.splitlines()]
+
+    def assert_restored(self):
+        self.assertEqual(json.loads(self.states_file.read_text()), self.initial)
+        self.assertFalse(any(c[0] == "pct" and c[1] not in ("start", "shutdown", "exec") for c in self.calls()))
+
+    def test_manual_accept_and_refuse_in_order_with_no_resource_mutation(self):
+        result = self.invoke("111", "100", "115", answers="y\nn\n",
+                             PLAN_DEFICIENT="100,111")
+        rows = self.decisions(result)
+        self.assertEqual([(r["vmid"], r["decision"]) for r in rows],
+                         [("111", "approved"), ("100", "skip"), ("115", "ready")])
+        self.assertEqual([rows[0][key] for key in ("increase_cores", "increase_memory_mb", "increase_disk_gib")],
+                         ["2", "4096", "8"])
+        self.assertEqual([rows[1][key] for key in ("increase_cores", "increase_memory_mb", "increase_disk_gib")],
+                         ["0", "0", "0"])
+        self.assertEqual(result.stderr.count("Authorize the necessary permanent resource increases?"), 2)
+        self.assert_restored()
+        calls = self.calls()
+        self.assertLess(calls.index(["pct", "start", "111"]), calls.index(["requirements", "111"]))
+        self.assertLess(calls.index(["requirements", "111"]), calls.index(["pct", "shutdown", "111"]))
+        self.assertLess(calls.index(["pct", "shutdown", "111"]), calls.index(["requirements", "100"]))
+
+    def test_default_no_and_invalid_answer_reprompt(self):
+        result = self.invoke("100", answers="maybe\n\n", PLAN_DEFICIENT="100")
+        row = self.decisions(result)[0]
+        self.assertEqual((row["decision"], row["reason"]), ("skip", "insufficient_resources"))
+        self.assertIn("Please answer y or n.", result.stderr)
+        self.assertEqual(result.stderr.count("Authorize the necessary permanent resource increases?"), 2)
+        self.assert_restored()
+
+    def test_scheduled_never_prompts_even_with_terminal(self):
+        result = self.invoke("111", "100", "115", mode="unattended", answers="y\n",
+                             PLAN_DEFICIENT="111", PLAN_NONCOMMUNITY="100")
+        rows = self.decisions(result)
+        self.assertEqual([(r["decision"], r["reason"]) for r in rows],
+                         [("skip", "insufficient_resources"), ("ready", "not_community_scripts"),
+                          ("ready", "resources_sufficient")])
+        self.assertNotIn("Authorize the necessary", result.stderr)
+        self.assertIn("RAM 2048/4096 MiB", result.stderr)
+        self.assert_restored()
+
+    def test_noninteractive_manual_cannot_authorize(self):
+        result = self.invoke("100", PLAN_DEFICIENT="100")
+        self.assertEqual(self.decisions(result)[0]["decision"], "skip")
+        self.assertNotIn("Authorize the necessary", result.stderr)
+        self.assert_restored()
+
+    def test_discovery_failures_skip_and_continue(self):
+        result = self.invoke("111", "100", "115", PLAN_FAILED="111", PLAN_MALFORMED="100")
+        rows = self.decisions(result)
+        self.assertEqual([(r["decision"], r["reason"]) for r in rows],
+                         [("skip", "resource_inspection_failed"), ("skip", "resource_inspection_failed"),
+                          ("ready", "resources_sufficient")])
+        self.assert_restored()
+
+    def test_failed_start_restores_partial_start(self):
+        result = self.invoke("111", "100", PLAN_START_FAILED="111")
+        rows = self.decisions(result)
+        self.assertEqual(rows[0]["reason"], "resource_inspection_failed")
+        self.assertEqual(rows[1]["decision"], "ready")
+        self.assertNotIn(["requirements", "111"], self.calls())
+        self.assert_restored()
+
+    def test_failed_shutdown_aborts_plan(self):
+        result = self.invoke("111", "100", PLAN_STOP_FAILED="111")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("could not restore initially stopped LXC 111", result.stderr)
+        self.assertNotIn(["requirements", "100"], self.calls())
+        self.assertEqual(result.stdout, "")
+
+    def test_all_targets_validated_before_start(self):
+        for ids, extra in ((("111", "999"), {}), (("111", "111"), {}),
+                           (("111", "100"), {"PLAN_TEMPLATE": "100"}),
+                           (("111", "guest100"), {}),
+                           (("111",), {"FORGE_LXC_BACKUP_PREFLIGHT_OK": "false"})):
+            with self.subTest(ids=ids, extra=extra):
+                result = self.invoke(*ids, **extra)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(any(c[0] == "pct" for c in self.calls()))
+                self.assert_restored()
+
+    def test_spanish_prompt(self):
+        result = self.invoke("100", answers="sí\n", PLAN_DEFICIENT="100", FORGE_LANGUAGE="es")
+        self.assertEqual(self.decisions(result)[0]["decision"], "approved")
+        self.assertIn("¿Autorizar los incrementos permanentes", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

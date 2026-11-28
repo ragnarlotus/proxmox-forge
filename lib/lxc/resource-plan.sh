@@ -157,6 +157,10 @@ for vmid in "${ids[@]}"; do
       done
     fi
   fi
+  # Only express consent can authorize resource mutation downstream.
+  if [[ "$decision" != approved ]]; then
+    increase_cores=0 increase_memory=0 increase_disk=0
+  fi
   printf '%s decision=%s reason=%s current_cores=%s required_cores=%s current_memory_mb=%s required_memory_mb=%s current_disk=%s current_disk_bytes=%s required_disk_gib=%s increase_cores=%s increase_memory_mb=%s increase_disk_gib=%s\n' \
     "$prefix" "$decision" "$reason" "$cores" "$required_cores" "$memory" "$required_memory" "$disk" "$disk_bytes" "$required_disk" \
     "$increase_cores" "$increase_memory" "$increase_disk"
