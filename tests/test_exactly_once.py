@@ -73,6 +73,7 @@ else:
         "reboot-required.sh": "reboot",
         "held-packages.sh": "held",
         "recover.sh": "recover",
+        "permanent-resources.sh": "permanent",
     }
     if name not in components:
         print(f"unexpected helper: {name}", file=sys.stderr)
@@ -127,7 +128,7 @@ class ExactlyOnceTests(unittest.TestCase):
             "lxc/update.sh", "config/get.sh", "lxc/get-target.sh",
             "lxc/get-state.sh", "workflows/check-requirements.sh",
             "backup/lxc/create.sh",
-            "lxc/recover.sh", "lxc/resources.sh", "postflight/reboot-required.sh", "preflight/held-packages.sh", "lxc/update/os.sh",
+            "lxc/recover.sh", "lxc/resources.sh", "lxc/permanent-resources.sh", "lxc/resource-decisions.sh", "postflight/reboot-required.sh", "preflight/held-packages.sh", "lxc/update/os.sh",
             "lxc/update/application.sh", "lxc/update/custom-scripts.sh",
             "lxc/update/fstrim.sh", "lxc/health.sh",
             "logging/init.sh", "logging/capture.sh", "logging/write.sh",
@@ -137,7 +138,7 @@ class ExactlyOnceTests(unittest.TestCase):
         for path in paths:
             target = lib / path
             target.parent.mkdir(parents=True, exist_ok=True)
-            if path in ("lxc/update.sh", "results/record.sh", "results/table.py", "notifications/send.py"):
+            if path in ("lxc/update.sh", "lxc/resource-decisions.sh", "results/record.sh", "results/table.py", "notifications/send.py"):
                 target.symlink_to(ROOT / "lib" / path)
             elif path == "results/application.sh":
                 target.write_text(
@@ -247,6 +248,67 @@ class ExactlyOnceTests(unittest.TestCase):
         steps = [c["component"] for c in calls
                  if c["component"] not in ("capture", "requirements")]
         return result, steps, calls
+
+    def resource_plan(self, decision="approved", state="running"):
+        plan = self.root / "resource-plan"
+        reason = "permanent_increase_authorized" if decision == "approved" else "insufficient_resources"
+        inc = ("2", "4096", "8") if decision == "approved" else ("0", "0", "0")
+        row = (f"resource_plan vmid=111 name=share initial_state={state} decision={decision} reason={reason} "
+               "current_cores=1 required_cores=2 current_memory_mb=2048 required_memory_mb=4096 "
+               "current_disk=6G current_disk_bytes=6442450944 required_disk_gib=8 "
+               f"increase_cores={inc[0]} increase_memory_mb={inc[1]} increase_disk_gib={inc[2]}")
+        plan.write_text(f"plan\t{row}\nmeta\tresource_plan_complete\ttrue\n")
+        return {"FORGE_RESOURCE_PLAN_READY": "true", "FORGE_LOCK_FILE": str(plan)}
+
+    def test_permanent_resources_after_backup_and_before_temporary_floor(self):
+        result, steps, calls = self.invoke(
+            **self.resource_plan(), FORGE_TEST_TEMP_CORES="4", FORGE_TEST_TEMP_MEMORY_MB="8192")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLess(steps.index("backup"), steps.index("permanent"))
+        self.assertLess(steps.index("permanent"), steps.index("resource_apply"))
+        self.assertLess(steps.index("resource_restore"), steps.index("health"))
+        self.assertEqual(steps.count("permanent"), 1)
+        self.assertEqual([c["args"] for c in calls if c["component"] == "permanent"],
+                         [["111", "2", "4096", "8", "2", "4096", "8", "128"]])
+
+    def test_authorized_resources_reapplied_after_successful_rollback(self):
+        result, steps, calls = self.invoke(
+            **self.resource_plan(), FORGE_TEST_TEMP_CORES="4",
+            FORGE_TEST_TEMP_MEMORY_MB="8192", FORGE_TEST_FAIL_STAGE="application")
+        self.assertEqual(result.returncode, 42, result.stderr)
+        self.assertEqual(steps.count("backup"), 1)
+        self.assertEqual(steps.count("recover"), 1)
+        self.assertEqual(steps.count("permanent"), 2)
+        self.assertLess(steps.index("resource_restore"), steps.index("recover"))
+        self.assertEqual(steps[steps.index("recover") + 1], "permanent")
+        self.assertIn("recovery=success", result.stdout)
+
+    def test_partial_permanent_failure_recovers_without_updating(self):
+        result, steps, _ = self.invoke(
+            **self.resource_plan(), FORGE_TEST_FAIL_STAGE="permanent", FORGE_TEST_FAIL_CODE="3")
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertEqual(steps, ["backup", "permanent", "recover"])
+        self.assertIn("failed_stage=permanent_resources", result.stdout)
+
+    def test_resource_preflight_refusal_never_restores_backup(self):
+        result, steps, _ = self.invoke(
+            **self.resource_plan(), FORGE_TEST_FAIL_STAGE="permanent", FORGE_TEST_FAIL_CODE="1")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(steps, ["backup", "permanent"])
+
+    def test_single_declined_target_never_updates_or_starts(self):
+        result, steps, _ = self.invoke(
+            **self.resource_plan("skip", "stopped"), FORGE_TEST_INITIAL_STATE="stopped")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(steps, [])
+        self.assertIn("selected=false attempted=false status=SKIPPED reason=insufficient_resources", result.stdout)
+        self.assertIn("2048/4096 MiB", result.stdout)
+
+    def test_runtime_update_requires_resource_plan(self):
+        result, steps, _ = self.invoke(FORGE_RUNTIME_CONFIG_READY="true")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(steps, [])
+        self.assertIn("resource authorization missing", result.stderr)
 
     def test_success_runs_each_mutating_stage_exactly_once(self):
         result, steps, _ = self.invoke()

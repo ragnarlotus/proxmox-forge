@@ -537,6 +537,8 @@ if [[ "$mutation_planned" == true && ${#permanent_limits[@]} -gt 0 ]]; then
   if [[ "${FORGE_PLAN_DECISION[$vmid]}" == approved ]]; then
     permanent_applied=true
   fi
+else
+  record_skipped_stage permanent_resources no_permanent_resource_adjustments
 fi
 
 # F234: stage-specific resource limits are applied only after the validated

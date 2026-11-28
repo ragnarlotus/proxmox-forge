@@ -155,6 +155,7 @@ class ResultAggregationTests(unittest.TestCase):
             "preflight/root-space.sh": "space",
             "preflight/memory.sh": "memory",
             "lxc/update.sh": "lxc",
+            "lxc/resource-decisions.sh": None,
             "results/inventory.sh": "inventory",
             "results/record.sh": None,
             "results/table.py": None,
@@ -234,6 +235,53 @@ class ResultAggregationTests(unittest.TestCase):
             if line.startswith("result_target "):
                 records.append(dict(field.split("=", 1) for field in line.split()[1:]))
         return records
+
+    def resource_plan(self, rows):
+        path = self.root / "plan"
+        path.write_text("".join(f"plan\t{row}\n" for row in rows) +
+                        "meta\tresource_plan_complete\ttrue\n")
+        return {"FORGE_RESOURCE_PLAN_READY": "true", "FORGE_LOCK_FILE": str(path)}
+
+    def plan_row(self, vmid, decision="ready", reason="not_community_scripts", state="running"):
+        base = f"resource_plan vmid={vmid} name=guest{vmid} initial_state={state} decision={decision} reason={reason}"
+        if reason in ("insufficient_resources", "permanent_increase_authorized"):
+            acpu, amem, adisk = (2, 4096, 8) if decision == "approved" else (0, 0, 0)
+            base += (" current_cores=1 required_cores=2 current_memory_mb=2048 required_memory_mb=4096 "
+                     "current_disk=6G current_disk_bytes=6442450944 required_disk_gib=8 "
+                     f"increase_cores={acpu} increase_memory_mb={amem} increase_disk_gib={adisk}")
+        return base
+
+    def test_resource_refusals_and_detection_failures_do_not_block_other_guests(self):
+        plan = self.resource_plan([
+            self.plan_row("100", "skip", "insufficient_resources"),
+            self.plan_row("111", "skip", "resource_inspection_failed"),
+            self.plan_row("115"),
+        ])
+        result, calls = self.invoke("all", **plan, FORGE_TEST_LOW_SPACE_VMID="100")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([c["args"] for c in calls if c["kind"] == "lxc"], [["115", "scope"]])
+        self.assertEqual([c["args"] for c in calls if c["kind"] == "space"], [["115", "1024"]])
+        rows = {row["vmid"]: row for row in self.inventory(result)}
+        self.assertEqual(rows["100"]["status"], "SKIPPED")
+        self.assertEqual(rows["100"]["attempted"], "false")
+        self.assertEqual(rows["111"]["reason"], "resource_inspection_failed")
+        self.assertEqual(rows["115"]["status"], "OK")
+        self.assertIn("2048/4096 MiB", result.stdout)
+
+    def test_changed_scope_and_state_reject_entire_plan_before_updates(self):
+        for rows in ([self.plan_row("100"), self.plan_row("111")],
+                     [self.plan_row("100", state="stopped"), self.plan_row("111"), self.plan_row("115")]):
+            with self.subTest(rows=rows):
+                result, calls = self.invoke("all", **self.resource_plan(rows))
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertFalse(any(c["kind"] in ("host", "lxc") for c in calls))
+
+    def test_scheduled_plan_cannot_authorize_permanent_increase(self):
+        plan = self.resource_plan([self.plan_row("111", "approved", "permanent_increase_authorized")])
+        result, calls = self.invoke("scheduled", **plan, FORGE_TEST_SCHEDULED_LXC="111")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unattended resource increase refused", result.stderr)
+        self.assertFalse(any(c["kind"] in ("host", "lxc") for c in calls))
 
     def test_host_kernel_reboot_notice_appears_in_combined_final_table(self):
         from urllib.parse import quote, unquote
