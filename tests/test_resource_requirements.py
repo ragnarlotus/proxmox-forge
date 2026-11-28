@@ -16,6 +16,7 @@ class ResourceRequirementsTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.script = self.root / "resource-requirements.sh"
         self.script.symlink_to(ROOT / "lib/lxc/resource-requirements.sh")
+        (self.root / "resource-config.sh").symlink_to(ROOT / "lib/lxc/resource-config.sh")
         detector = self.root / "community-resources.sh"
         detector.write_text(
             '#!/bin/bash\n'
