@@ -19,6 +19,8 @@
   "progress.stage.requirements": "Comprobando requisitos",
   "progress.stage.backup": "Creando copia de seguridad",
   "progress.stage.snapshot": "Comprobando punto de recuperación",
+  "progress.stage.permanent_resources": "Aplicando recursos permanentes autorizados",
+  "progress.stage.permanent_resource_recovery": "Restaurando recursos permanentes autorizados",
   "progress.stage.resource_apply": "Preparando recursos",
   "progress.stage.os_update": "Actualizando sistema operativo",
   "progress.stage.held_packages": "Revisando paquetes retenidos",

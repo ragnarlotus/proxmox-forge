@@ -215,15 +215,15 @@ class CompactProgressTests(unittest.TestCase):
             self.assertEqual(percentage(progress), 0)
 
             progress.parse(b"stage=skipped name=lifecycle_start reason=already_running")
-            self.assertEqual(percentage(progress), 3)  # 1/14 of 1/2
+            self.assertEqual(percentage(progress), 3)  # 1/15 of 1/2
             progress.parse(b"stage=skipped name=lifecycle_start reason=already_running")
             self.assertEqual(percentage(progress), 3)
             progress.parse(b"stage=completed name=backup")
-            self.assertEqual(percentage(progress), 7)  # 2/28
+            self.assertEqual(percentage(progress), 6)  # 2/30
             progress.parse(b"stage=completed name=recovery")
-            self.assertEqual(percentage(progress), 7)  # not a planned stage
+            self.assertEqual(percentage(progress), 6)  # not a planned stage
             progress.parse(b"stage=completed name=unknown_phase")
-            self.assertEqual(percentage(progress), 7)
+            self.assertEqual(percentage(progress), 6)
 
             progress.parse(b"update_all_target=success vmid=100 exit_code=0")
             self.assertEqual(percentage(progress), 50)
@@ -306,7 +306,7 @@ class CompactProgressTests(unittest.TestCase):
             progress.parse(b"stage=completed name=requirements")
             self.assertEqual(percentage(progress), 7)
             progress.parse(b"stage=completed name=backup")
-            self.assertEqual(percentage(progress), 7)  # 2/14 of one LXC
+            self.assertEqual(percentage(progress), 7)  # 2/15 of one LXC
             self.assertEqual(len(progress.stage_done["HOST"]), 5)
             self.assertEqual(len(progress.stage_done["100"]), 2)
 
