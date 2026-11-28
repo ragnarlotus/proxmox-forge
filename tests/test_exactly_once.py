@@ -189,6 +189,7 @@ class ExactlyOnceTests(unittest.TestCase):
                     '    [LOG_KEEP]=8\n'
                     '    [CUSTOM_SCRIPTS_DIR]="$FORGE_TEST_SCRIPTS"\n'
                     '    [RUN_CUSTOM_SCRIPTS]="$FORGE_TEST_CUSTOM_SCRIPTS"\n'
+                    '    [UPDATE_STOPPED_LXC]="${FORGE_TEST_UPDATE_STOPPED_LXC:-false}"\n'
                     '    [UPDATE_LXC_OS]="$FORGE_TEST_OS"\n'
                     '    [UPDATE_LXC_APPLICATION]="$FORGE_TEST_APPLICATION"\n'
                     '    [CREATE_BACKUP_BEFORE_LXC_UPDATE]=true\n'
@@ -233,10 +234,10 @@ class ExactlyOnceTests(unittest.TestCase):
             "FORGE_TEST_CUSTOM_SCRIPTS": "true",
         })
 
-    def invoke(self, **overrides):
+    def invoke(self, selection_mode="explicit", **overrides):
         env = {**self.env, **{key: str(value) for key, value in overrides.items()}}
         result = subprocess.run(
-            ["bash", str(self.root / "lib/lxc/update.sh"), "111"],
+            ["bash", str(self.root / "lib/lxc/update.sh"), "111", selection_mode],
             cwd=self.root, env=env, capture_output=True, text=True, check=False,
         )
         calls = [
@@ -356,6 +357,29 @@ class ExactlyOnceTests(unittest.TestCase):
         self.assertEqual(result.stdout.count("Forge final results"), 1)
         self.assertRegex(result.stdout, r"(?m)^111\s+\|\s+share\s+\|")
         self.assertIn("final state: stopped", result.stdout)
+        pct_actions = [call["args"][0] for call in calls
+                       if call["component"] == "pct"]
+        self.assertEqual(pct_actions.count("start"), 1)
+        self.assertEqual(pct_actions.count("shutdown"), 1)
+        self.assertEqual(steps.count("backup"), 1)
+        self.assertEqual(steps.count("application"), 1)
+
+    def test_automatic_stopped_lxc_allowed_only_when_enabled(self):
+        result, steps, calls = self.invoke(
+            selection_mode="scope", FORGE_TEST_INITIAL_STATE="stopped",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("UPDATE_STOPPED_LXC is disabled", result.stderr)
+        self.assertNotIn("backup", steps)
+        self.assertFalse(any(c["component"] == "pct" and c["args"][0] == "start"
+                             for c in calls))
+        self.calls_path.unlink(missing_ok=True)
+        result, steps, calls = self.invoke(
+            selection_mode="scope", FORGE_TEST_INITIAL_STATE="stopped",
+            FORGE_TEST_UPDATE_STOPPED_LXC="true",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.root.joinpath("guest-state").read_text(), "stopped")
         pct_actions = [call["args"][0] for call in calls
                        if call["component"] == "pct"]
         self.assertEqual(pct_actions.count("start"), 1)

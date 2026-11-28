@@ -86,7 +86,7 @@ class BulkNotificationTests(unittest.TestCase):
         scenarios = [
             ("all", {}),
             ("lxc", {"FORGE_TEST_VMIDS": ""}),
-            ("all", {"FORGE_TEST_RUNNING_LXC": "false",
+            ("all", {"FORGE_TEST_STOPPED_VMIDS": "100,111,115",
                      "FORGE_TEST_UPDATE_HOST": "false"}),
             ("lxc", {"FORGE_TEST_EXCLUDE": "100,111,115"}),
         ]

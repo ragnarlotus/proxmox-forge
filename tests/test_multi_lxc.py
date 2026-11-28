@@ -75,9 +75,9 @@ class ExplicitMultiLxcTests(unittest.TestCase):
         self.assertEqual(rows["111"]["status"], "OK")
         self.assertEqual(rows["115"]["reason"], "not_selected")
 
-    def test_selection_ignores_automatic_exclusions_and_disabled_scope(self):
+    def test_selection_ignores_automatic_exclusions_and_stopped_policy(self):
         result, calls = self.invoke_selected(
-            ["111", "100"], FORGE_TEST_RUNNING_LXC="false",
+            ["111", "100"], FORGE_TEST_UPDATE_STOPPED_LXC="false",
             FORGE_TEST_EXCLUDE="100,111", FORGE_TEST_EXPLICIT_INVENTORY="true",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
