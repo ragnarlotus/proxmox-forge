@@ -64,8 +64,14 @@ from pathlib import Path
 a = sys.argv[1:]
 with Path(os.environ["PROBE_PCT_CALLS"]).open("a") as f:
     f.write(json.dumps(a[:4]) + "\\n")
-if a == ["exec", "115", "--", "head", "-c", "8192", "/usr/bin/update"]:
-    print(os.environ["PROBE_LAUNCHER"])
+if a[:5] == ["exec", "115", "--", "sh", "-c"]:
+    if os.environ.get("PROBE_INSPECTION_ERROR"):
+        sys.exit(93)
+    if os.environ.get("PROBE_ABSENT"):
+        print("absent")
+    else:
+        print("present")
+        print(os.environ["PROBE_LAUNCHER"])
 elif a[:4] == ["exec", "115", "--", "env"]:
     # Execute only the probe in a test process, substituting a guest OS fixture.
     a = a[3:]
@@ -149,7 +155,7 @@ class CommunityResourcesTests(unittest.TestCase):
         self.assert_resources(self.probe(var_cpu="99", var_ram="99"), 2, 4096, 8)
         self.assertEqual([json.loads(line) for line in
                           self.pct_calls.read_text().splitlines()],
-                         [["exec", "115", "--", "head"],
+                         [["exec", "115", "--", "sh"],
                           ["exec", "115", "--", "env"]])
 
     def test_os_dependent_defaults(self):
@@ -173,9 +179,25 @@ class CommunityResourcesTests(unittest.TestCase):
 
     def test_unknown_launcher_never_fetches_or_evaluates(self):
         result = self.probe(PROBE_LAUNCHER="https://example.org/ct/trek.sh")
-        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.returncode, 2, result.stderr)
         self.assertFalse(self.curl_calls.exists())
         self.assertEqual(len(self.pct_calls.read_text().splitlines()), 1)
+
+    def test_missing_updater_is_not_community_scripts(self):
+        result = self.probe(PROBE_ABSENT="1")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertFalse(self.curl_calls.exists())
+
+    def test_failed_inspection_is_not_a_third_party_updater(self):
+        result = self.probe(PROBE_INSPECTION_ERROR="1")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertFalse(self.curl_calls.exists())
+
+    def test_malformed_official_launcher_fails_closed(self):
+        result = self.probe(PROBE_LAUNCHER=LAUNCHER.replace("__SLUG__", "trek").replace(
+            'export UPDATE_SCRIPT_NAME="trek"', 'export UPDATE_SCRIPT_NAME="other"'))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertFalse(self.curl_calls.exists())
 
     def test_network_error_does_not_try_successor(self):
         result = self.probe("alpine-example", PROBE_NETWORK_ERROR="1")

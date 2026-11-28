@@ -14,6 +14,13 @@ forge_app_detect_slug() {
 
   # Inspect, never execute, the installed Community Scripts update launcher.
   script="$(pct exec "$vmid" -- head -c 8192 /usr/bin/update </dev/null 200>&- 2>/dev/null)" || return 1
+  forge_app_parse_slug "$script"
+}
+
+# Parse an already-read launcher; distinguish unrelated scripts (2) from
+# malformed official launchers (1). The version probe treats both as unknown.
+forge_app_parse_slug() {
+  local script="$1" matches
   # Current generated launchers use variables rather than an expanded ct/*.sh
   # URL. Never source or execute a launcher to learn its application identity.
   if grep -Fxq '# Community-Scripts update entrypoint (generated - do not edit by hand).' <<< "$script"; then
@@ -35,6 +42,11 @@ forge_app_detect_slug() {
     return 0
   fi
 
+  # A recognizable official repository with an unsupported launcher layout
+  # is a detection error, not evidence of a third-party updater.
+  if ! grep -Eq '(community-scripts/ProxmoxVE|tteck/Proxmox)' <<< "$script"; then
+    return 2
+  fi
   matches="$(printf '%s\n' "$script" |
     grep -Eo 'https?://(raw\.githubusercontent\.com/(community-scripts/ProxmoxVE|tteck/Proxmox)/((refs/heads/)?main)|github\.com/(community-scripts/ProxmoxVE|tteck/Proxmox)/raw/main)/ct/[a-z0-9_-]+\.sh' |
     sed -E 's@^.*/ct/([a-z0-9_-]+)\.sh$@\1@' | LC_ALL=C sort -u)" || return 1
