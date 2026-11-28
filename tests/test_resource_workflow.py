@@ -181,6 +181,18 @@ fi
             self.assertEqual(proc.returncode, 0, (seen + stderr).decode())
             self.assertIn(b"[2/2] Checking resource requirements: LXC 111 (guest111)", seen + stderr)
 
+    def test_legacy_scripts_require_explicit_migration(self):
+        directory = self.repo / "scripts.d" / "100"
+        directory.mkdir(parents=True)
+        (directory / "old.sh").write_text("#!/bin/bash\nexit 0\n")
+        result = self.invoke("lxc", "update", "100")
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn("migrate legacy scripts.d/100/*.sh", result.stderr)
+        self.assertEqual(self.events(), [])
+        result = self.invoke("lxc", "update", "111")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("workflow:111", self.events())
+
     def test_manual_batch_plans_before_workflow(self):
         result = self.invoke("lxc", "update", "guest100", "111", answers="y\n")
         self.assertEqual(result.returncode, 0, result.stderr)

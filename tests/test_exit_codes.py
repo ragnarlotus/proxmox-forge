@@ -155,6 +155,12 @@ class ExitCodeTests(unittest.TestCase):
         self.assertEqual(self.calls(), ["application"])
         self.assertIn("application_update=success", result.stdout)
 
+    def test_hook_phase_cannot_escape_configured_directory(self):
+        result = self.execute("lib/lxc/update/hooks.sh", "111", str(self.directory), "../update")
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn("unsupported hook phase", result.stderr)
+        self.assertEqual(self.calls(), [])
+
     def test_custom_script_failure_preserves_code_and_stops(self):
         target_dir = self.directory / "hooks.d" / "111" / "update"
         target_dir.mkdir(parents=True)
