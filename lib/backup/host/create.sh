@@ -73,11 +73,16 @@ include=(
   /root
   /var/lib/pve-cluster
   /usr/local/bin
-  /opt/proxmox-forge/scripts.d/
+  /opt/proxmox-forge/hooks.d/
   /opt/proxmox-forge/health.d/
 )
 
-# Host-local Forge overrides are optional, unlike the scripts directory.
+# Retain unmigrated legacy local data in host backups.
+if [[ -d /opt/proxmox-forge/scripts.d ]]; then
+  include+=(/opt/proxmox-forge/scripts.d/)
+fi
+
+# Host-local Forge overrides are optional.
 if [[ -f /opt/proxmox-forge/forge.conf ]]; then
   include+=(/opt/proxmox-forge/forge.conf)
 fi

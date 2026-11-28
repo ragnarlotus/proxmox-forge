@@ -67,7 +67,7 @@ else:
         "create.sh": "backup",
         "os.sh": "os",
         "application.sh": "application",
-        "custom-scripts.sh": "custom",
+        "hooks.sh": "custom",
         "health.sh": "health",
         "fstrim.sh": "fstrim",
         "reboot-required.sh": "reboot",
@@ -80,6 +80,8 @@ else:
         sys.exit(99)
 
     component = components[name]
+    if name == "hooks.sh":
+        component = {"pre-update": "pre-hook", "update": "custom", "post-update": "post-hook"}[args[2]]
     record(component, args)
     if component == os.environ.get("FORGE_TEST_FAIL_STAGE") or (
         component == "recover" and os.environ.get("FORGE_TEST_FAIL_RECOVERY") == "true"
@@ -129,7 +131,7 @@ class ExactlyOnceTests(unittest.TestCase):
             "lxc/get-state.sh", "workflows/check-requirements.sh",
             "backup/lxc/create.sh",
             "lxc/recover.sh", "lxc/resources.sh", "lxc/permanent-resources.sh", "lxc/resource-decisions.sh", "postflight/reboot-required.sh", "preflight/held-packages.sh", "lxc/update/os.sh",
-            "lxc/update/application.sh", "lxc/update/custom-scripts.sh",
+            "lxc/update/application.sh", "lxc/update/hooks.sh",
             "lxc/update/fstrim.sh", "lxc/health.sh",
             "logging/init.sh", "logging/capture.sh", "logging/write.sh",
             "results/record.sh", "results/table.py", "results/apt.sh", "results/application.sh",
@@ -147,6 +149,10 @@ class ExactlyOnceTests(unittest.TestCase):
                     '  FORGE_APP_BEFORE="${FORGE_TEST_APP_BEFORE:-1.0}"\n'
                     '  FORGE_APP_REPOSITORY="${FORGE_TEST_APP_REPOSITORY:-https://github.com/pi-hole/pi-hole}"\n'
                     '}\n'
+                    'forge_app_builtin_changed() {\n'
+                    '  [[ "${FORGE_TEST_APP_AFTER:-2.0}" != "-" && "$2" != "-" ]] || return 2\n'
+                    '  [[ "${FORGE_TEST_APP_AFTER:-2.0}" != "$2" ]]\n'
+                    '}\n'
                     'forge_app_finalize() {\n'
                     '  [[ "$FORGE_APP_FINISHED" == true ]] && return 0\n'
                     '  FORGE_APP_FINISHED=true\n'
@@ -163,6 +169,8 @@ class ExactlyOnceTests(unittest.TestCase):
                 target.write_text(
                     'FORGE_APT_ACTIVE=false\n'
                     'FORGE_APT_COUNT="-"; FORGE_APT_FINISHED=false\n'
+                    'forge_apt_snapshot_sorted() { printf "package\\t1.0\\n" > "$2"; }\n'
+                    'forge_apt_state_changed() { return "${FORGE_TEST_BUILTIN_APT_STATUS:-0}"; }\n'
                     'forge_apt_begin() { :; }\n'
                     'forge_apt_cleanup() { :; }\n'
                     'forge_apt_finalize() {\n'
@@ -188,8 +196,8 @@ class ExactlyOnceTests(unittest.TestCase):
                     '    [NOTIFY_SCHEDULED]="${FORGE_TEST_NOTIFY_SCHEDULED:-all}"\n'
                     '    [LOG_DIR]="$FORGE_TEST_LOG_DIR"\n'
                     '    [LOG_KEEP]=8\n'
-                    '    [CUSTOM_SCRIPTS_DIR]="$FORGE_TEST_SCRIPTS"\n'
-                    '    [RUN_CUSTOM_SCRIPTS]="$FORGE_TEST_CUSTOM_SCRIPTS"\n'
+                    '    [HOOKS_DIR]="$FORGE_TEST_SCRIPTS"\n'
+                    '    [RUN_HOOKS]="$FORGE_TEST_CUSTOM_SCRIPTS"\n'
                     '    [UPDATE_STOPPED_LXC]="${FORGE_TEST_UPDATE_STOPPED_LXC:-false}"\n'
                     '    [UPDATE_LXC_OS]="$FORGE_TEST_OS"\n'
                     '    [UPDATE_LXC_APPLICATION]="$FORGE_TEST_APPLICATION"\n'
@@ -213,7 +221,7 @@ class ExactlyOnceTests(unittest.TestCase):
         self.helper.write_text(HELPER, encoding="utf-8")
         guard = self.root / "guard.sh"
         guard.write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
-        script_dir = self.root / "custom" / "111"
+        script_dir = self.root / "custom" / "111" / "update"
         script_dir.mkdir(parents=True)
         (script_dir / "01-example.sh").write_text(
             "#!/bin/bash\nexit 0\n", encoding="utf-8"
@@ -310,6 +318,82 @@ class ExactlyOnceTests(unittest.TestCase):
         self.assertEqual(steps, [])
         self.assertIn("resource authorization missing", result.stderr)
 
+    def add_hook(self, phase):
+        path = self.root / "custom" / "111" / phase
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "01-hook.sh").write_text("#!/bin/bash\nexit 0\n")
+
+    def test_all_hook_phases_follow_protected_order(self):
+        self.add_hook("pre-update")
+        self.add_hook("post-update")
+        result, steps, calls = self.invoke(FORGE_TEST_TEMP_MEMORY_MB="4096")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(steps, ["backup", "resource_apply", "pre-hook", "os",
+                                 "held", "application", "custom", "post-hook",
+                                 "resource_restore", "health", "fstrim", "reboot"])
+        for phase in ("pre-update", "update", "post-update"):
+            self.assertEqual(sum(c["args"][-1:] == [phase] for c in calls
+                                 if c["component"] in ("pre-hook", "custom", "post-hook")), 1)
+
+    def test_post_update_requires_confirmed_builtin_change(self):
+        self.add_hook("post-update")
+        for apt_status, before, after, expected in (
+            ("1", "1.0", "1.0", False),
+            ("0", "1.0", "1.0", True),
+            ("1", "1.0", "2.0", True),
+            ("2", "1.0", "2.0", True),
+            ("0", "-", "-", True),
+        ):
+            with self.subTest(apt_status=apt_status, before=before, after=after):
+                self.calls_path.unlink(missing_ok=True)
+                result, steps, _ = self.invoke(FORGE_TEST_BUILTIN_APT_STATUS=apt_status,
+                                               FORGE_TEST_APP_BEFORE=before,
+                                               FORGE_TEST_APP_AFTER=after)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual("post-hook" in steps, expected)
+                self.assertIn("custom", steps)
+                if not expected:
+                    self.assertIn("stage=skipped name=hooks_post_update reason=no_builtin_changes", result.stdout)
+
+    def test_unverifiable_post_update_uses_recovery(self):
+        self.add_hook("post-update")
+        result, steps, _ = self.invoke(FORGE_TEST_BUILTIN_APT_STATUS="2",
+                                       FORGE_TEST_APP_BEFORE="-", FORGE_TEST_APP_AFTER="-")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("recover", steps)
+        self.assertNotIn("post-hook", steps)
+        self.assertNotIn("health", steps)
+        self.assertIn("built-in update changes could not be verified", result.stdout)
+
+    def test_hooks_alone_and_post_only_do_not_create_unneeded_backup(self):
+        self.add_hook("pre-update")
+        self.add_hook("post-update")
+        result, steps, _ = self.invoke(FORGE_TEST_OS="false", FORGE_TEST_APPLICATION="false")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(steps, ["backup", "pre-hook", "custom", "health", "fstrim", "reboot"])
+        for phase in ("pre-update", "update"):
+            for path in (self.root / "custom" / "111" / phase).glob("*.sh"):
+                path.unlink()
+        self.calls_path.unlink(missing_ok=True)
+        result, steps, _ = self.invoke(FORGE_TEST_OS="false", FORGE_TEST_APPLICATION="false")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(steps, ["reboot"])
+
+    def test_each_hook_failure_recovers_once_and_stops_later_phases(self):
+        self.add_hook("pre-update")
+        self.add_hook("post-update")
+        for phase, stage in (("pre-hook", "hooks_pre_update"),
+                             ("custom", "hooks_update"),
+                             ("post-hook", "hooks_post_update")):
+            with self.subTest(phase=phase):
+                self.calls_path.unlink(missing_ok=True)
+                result, steps, _ = self.invoke(FORGE_TEST_FAIL_STAGE=phase)
+                self.assertEqual(result.returncode, 42, result.stderr)
+                self.assertEqual(steps.count("backup"), 1)
+                self.assertEqual(steps.count("recover"), 1)
+                self.assertEqual(steps[-2:], [phase, "recover"])
+                self.assertIn(f"stage={stage} exit_code=42", result.stdout)
+
     def test_success_runs_each_mutating_stage_exactly_once(self):
         result, steps, _ = self.invoke()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -335,7 +419,7 @@ class ExactlyOnceTests(unittest.TestCase):
         for stage in (
             "lifecycle_start", "backup", "snapshot", "resource_apply",
             "os_update", "held_packages", "application_update",
-            "custom_scripts", "resource_restore", "health", "fstrim",
+            "hooks_pre_update", "hooks_update", "hooks_post_update", "resource_restore", "health", "fstrim",
             "lifecycle_stop",
         ):
             with self.subTest(stage=stage):
@@ -481,7 +565,7 @@ class ExactlyOnceTests(unittest.TestCase):
                     result.stdout,
                 )
                 reported_stage = {"os": "os_update", "application": "application_update",
-                                  "custom": "custom_scripts"}.get(stage, stage)
+                                  "custom": "hooks_update"}.get(stage, stage)
                 self.assertIn(
                     f"Forge update summary: LXC 111 FAILED at {reported_stage} (exit code 42).",
                     result.stdout,

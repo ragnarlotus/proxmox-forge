@@ -119,6 +119,23 @@ class AptUpgradeFactsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 42)
         self.assertEqual(result.stdout, "")
 
+    def test_hook_observation_compares_full_installed_state(self):
+        for state, expected in (
+            ("b\\t2.0\\na\\t1.0\\n", 1),
+            ("a\\t1.1\\nb\\t2.0\\n", 0),
+            ("a\\t1.0\\n", 0),
+            ("a\\t1.0\\nb\\t2.0\\nc\\t1.0\\n", 0),
+            ("", 2),
+        ):
+            with self.subTest(state=state):
+                self.before.write_text("a\t1.0\nb\t2.0\n")
+                result = subprocess.run(
+                    ["bash", "-c", 'source "$1"; forge_apt_snapshot() { printf "%b" "$STATE"; }; '
+                     'forge_apt_state_changed host "$2" "$3"',
+                     "_", str(HELPER), str(self.before), str(self.after)],
+                    env={**os.environ, "STATE": state}, capture_output=True, text=True)
+                self.assertEqual(result.returncode, expected, result.stderr)
+
     def test_lxc_snapshot_executes_read_only_dpkg_query(self):
         bin_dir = self.path / "bin"
         bin_dir.mkdir()

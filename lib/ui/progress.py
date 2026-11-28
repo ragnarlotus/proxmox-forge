@@ -20,8 +20,8 @@ from translate import tr  # noqa: E402
 # completed; recovery-only activities are additional, not planned milestones.
 LXC_PROGRESS_STAGES = frozenset((
     "lifecycle_start", "requirements", "backup", "snapshot",
-    "permanent_resources", "resource_apply", "os_update", "held_packages", "application_update",
-    "custom_scripts", "resource_restore", "health", "fstrim",
+    "permanent_resources", "resource_apply", "hooks_pre_update", "os_update", "held_packages", "application_update",
+    "hooks_update", "hooks_post_update", "resource_restore", "health", "fstrim",
     "reboot_check", "lifecycle_stop",
 ))
 # The host workflow emits these five planned stage outcomes. Treat the host
@@ -187,7 +187,7 @@ class Progress:
                 if stage not in stages:
                     stages.add(stage)
                     changed = True
-        elif line.startswith("custom_script=start "):
+        elif line.startswith(("hook=start ", "custom_script=start ")):
             name = fields(line).get("script", "")
             self.stage = tr("progress.running_script", script=safe_text(os.path.basename(name), 45))
             changed = True

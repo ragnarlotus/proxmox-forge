@@ -98,6 +98,19 @@ class ApplicationVersionTests(unittest.TestCase):
             capture_output=True, text=True, check=False,
         )
 
+    def test_hook_version_observation_does_not_finalize_or_fetch_changelog(self):
+        log = self.base / "curl-calls"
+        for version, expected in (("v1.2.3", 1), ("v1.2.4", 0), ("", 2)):
+            with self.subTest(version=version):
+                result = self.run_bash(
+                    'FORGE_APP_SLUG=caddy; FORGE_APP_BEFORE=v1.2.3; '
+                    'forge_app_builtin_changed 101 v1.2.3 ""; rc=$?; '
+                    '[[ "$FORGE_APP_FINISHED" == false && "$FORGE_APP_AFTER" == "-" && '
+                    '"$FORGE_APP_BEFORE" == v1.2.3 ]] || exit 99; exit "$rc"',
+                    APP_TEST_OUTPUT=version, APP_TEST_CURL_CALLS=str(log))
+                self.assertEqual(result.returncode, expected, result.stderr)
+                self.assertFalse(log.exists())
+
     def test_identity_requires_proven_community_scripts_launcher(self):
         for url in [SCRIPT_URL.format("plex"), LEGACY_URL.format("plex"),
                     "https://raw.githubusercontent.com/community-scripts/ProxmoxVE/refs/heads/main/ct/plex.sh"]:

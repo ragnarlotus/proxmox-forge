@@ -155,8 +155,14 @@ class ExitCodeTests(unittest.TestCase):
         self.assertEqual(self.calls(), ["application"])
         self.assertIn("application_update=success", result.stdout)
 
+    def test_hook_phase_cannot_escape_configured_directory(self):
+        result = self.execute("lib/lxc/update/hooks.sh", "111", str(self.directory), "../update")
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn("unsupported hook phase", result.stderr)
+        self.assertEqual(self.calls(), [])
+
     def test_custom_script_failure_preserves_code_and_stops(self):
-        target_dir = self.directory / "scripts.d" / "111"
+        target_dir = self.directory / "hooks.d" / "111" / "update"
         target_dir.mkdir(parents=True)
         (target_dir / "01-fail.sh").write_text(
             "printf 'script-marker\\n'\nexit 42\n", encoding="utf-8"
@@ -165,8 +171,8 @@ class ExitCodeTests(unittest.TestCase):
             "printf 'unexpected-script\\n'\nexit 0\n", encoding="utf-8"
         )
         result = self.execute(
-            "lib/lxc/update/custom-scripts.sh", "111",
-            str(self.directory / "scripts.d"),
+            "lib/lxc/update/hooks.sh", "111",
+            str(self.directory / "hooks.d"), "update",
         )
         self.assertEqual(result.returncode, 42, result.stderr)
         self.assertEqual(self.calls(), ["custom"])
@@ -175,19 +181,19 @@ class ExitCodeTests(unittest.TestCase):
         self.assertIn("exit code: 42", result.stderr)
 
     def test_custom_scripts_success(self):
-        target_dir = self.directory / "scripts.d" / "111"
+        target_dir = self.directory / "hooks.d" / "111" / "update"
         target_dir.mkdir(parents=True)
         for i in (1, 2):
             (target_dir / f"0{i}-ok.sh").write_text(
                 f"printf 'script-{i}\\n'\nexit 0\n", encoding="utf-8"
             )
         result = self.execute(
-            "lib/lxc/update/custom-scripts.sh", "111",
-            str(self.directory / "scripts.d"),
+            "lib/lxc/update/hooks.sh", "111",
+            str(self.directory / "hooks.d"), "update",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), ["custom", "custom"])
-        self.assertIn("custom_scripts=success vmid=111 count=2", result.stdout)
+        self.assertIn("hooks=success vmid=111 phase=update count=2", result.stdout)
 
 
 if __name__ == "__main__":

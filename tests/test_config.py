@@ -30,6 +30,8 @@ printf 'SCHEDULED_UPDATE_LXC=%s\n' "${CONFIG[SCHEDULED_UPDATE_LXC]}"
 printf 'EXCLUDE=%s\n' "${CONFIG[EXCLUDE]}"
 printf 'MIN_ROOT_FREE_MB=%s\n' "${CONFIG[MIN_ROOT_FREE_MB]}"
 printf 'HEALTH_SCRIPTS_DIR=%s\n' "${CONFIG[HEALTH_SCRIPTS_DIR]}"
+printf 'RUN_HOOKS=%s\n' "${CONFIG[RUN_HOOKS]}"
+printf 'HOOKS_DIR=%s\n' "${CONFIG[HOOKS_DIR]}"
 printf 'MIN_MEM_AVAILABLE_MB=%s\n' "${CONFIG[MIN_MEM_AVAILABLE_MB]}"
 printf 'LXC_UPDATE_TEMP_CORES=%s\n' "${CONFIG[LXC_UPDATE_TEMP_CORES]}"
 printf 'LXC_UPDATE_TEMP_MEMORY_MB=%s\n' "${CONFIG[LXC_UPDATE_TEMP_MEMORY_MB]}"
@@ -291,8 +293,22 @@ class ConfigurationTests(unittest.TestCase):
                 self.assert_invalid(f"LOG_KEEP={value}\n",
                                     "LOG_KEEP must be a positive integer")
 
+    def test_hook_defaults_and_legacy_configuration_migration(self):
+        result = self.load()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("RUN_HOOKS=true\n", result.stdout)
+        self.assertIn("HOOKS_DIR=/opt/proxmox-forge/hooks.d\n", result.stdout)
+        for key, value in (("RUN_CUSTOM_SCRIPTS", "false"), ("CUSTOM_SCRIPTS_DIR", "/old")):
+            with self.subTest(key=key):
+                self.assert_invalid(f"{key}={value}\n", f"{key} was replaced")
+        self.assert_invalid("RUN_HOOKS=maybe\n", "RUN_HOOKS must be true or false")
+        result = self.load("RUN_HOOKS=false\nHOOKS_DIR=/custom/hooks\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("RUN_HOOKS=false\n", result.stdout)
+        self.assertIn("HOOKS_DIR=/custom/hooks\n", result.stdout)
+
     def test_paths_must_be_absolute(self):
-        for key in ("CUSTOM_SCRIPTS_DIR", "HEALTH_SCRIPTS_DIR", "LOG_DIR"):
+        for key in ("HOOKS_DIR", "HEALTH_SCRIPTS_DIR", "LOG_DIR"):
             with self.subTest(key=key):
                 self.assert_invalid(f'{key}="relative/path"\n',
                                     f"{key} must be an absolute path")

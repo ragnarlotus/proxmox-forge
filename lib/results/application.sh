@@ -228,10 +228,10 @@ forge_app_begin() {
   FORGE_APP_BEFORE="$version"
 }
 
-forge_app_finalize() {
+# Observe a version pair without finalizing the run or transferring results.
+forge_app_observe() {
   local vmid="$1" log_file="${2:-}" allow_log_fallback="${3:-false}" version observed old new
-  [[ "$FORGE_APP_FINISHED" != true ]] || return 0
-  FORGE_APP_FINISHED=true
+  FORGE_APP_AFTER="-"
   if [[ -n "$FORGE_APP_SLUG" ]]; then
     version="$(forge_app_probe "$vmid" "$FORGE_APP_SLUG")" ||
       version="$(forge_app_marker_version "$vmid" "$FORGE_APP_SLUG")" || version=""
@@ -259,6 +259,22 @@ forge_app_finalize() {
     FORGE_APP_BEFORE="-"
     FORGE_APP_AFTER="-"
   fi
+}
+
+# 0 changed, 1 unchanged, 2 unobservable. Do not consume or publish the final
+# result: later hooks may fail and roll the guest back.
+forge_app_builtin_changed() (
+  FORGE_APP_BEFORE="$2"
+  forge_app_observe "$1" "$3" true
+  [[ "$FORGE_APP_BEFORE" != "-" && "$FORGE_APP_AFTER" != "-" ]] || return 2
+  [[ "$FORGE_APP_BEFORE" != "$FORGE_APP_AFTER" ]]
+)
+
+forge_app_finalize() {
+  local vmid="$1" log_file="${2:-}" allow_log_fallback="${3:-false}"
+  [[ "$FORGE_APP_FINISHED" != true ]] || return 0
+  FORGE_APP_FINISHED=true
+  forge_app_observe "$vmid" "$log_file" "$allow_log_fallback"
   # No network request for no-op/unknown/failed or recovered updates.
   if [[ "$allow_log_fallback" == true && -n "$FORGE_APP_SLUG" &&
         "$FORGE_APP_BEFORE" != "-" && "$FORGE_APP_AFTER" != "-" &&
