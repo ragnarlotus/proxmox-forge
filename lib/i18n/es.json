@@ -101,7 +101,10 @@
   "cli.no_overrides": "ninguno",
   "email.subject": "[Proxmox Forge] [{mode}] {status} - resultados de actualización",
   "resource.plan.inspect_stopped": "Iniciando temporalmente el LXC {vmid} ({name}) para comprobar sus requisitos de recursos.",
-  "resource.plan.deficit": "El LXC {vmid} ({name}) tiene recursos insuficientes. Actual / requerido: CPU {cores}/{required_cores} núcleos; RAM {memory}/{required_memory} MiB; rootfs {disk}/{required_disk} GiB (requeridos).",
+  "resource.plan.deficit": "El LXC {vmid} ({name}) tiene recursos insuficientes",
+  "resource.plan.current": "Actual",
+  "resource.plan.required": "Requerido",
+  "resource.plan.storage": "Almacenamiento",
   "resource.plan.question": "¿Autorizar los incrementos permanentes de recursos necesarios? [s]í/[n]o (por defecto: no):",
   "resource.plan.invalid": "Responde s o n."
 }
