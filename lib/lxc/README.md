@@ -64,6 +64,31 @@ through `pct exec` with standard input detached.
 
 A non-zero application-updater exit code is authoritative: the target fails and same-run recovery is attempted when enabled and available.
 
+
+### Community Scripts resource discovery
+
+The internal `community-resources.sh VMID` helper identifies the official
+Community Scripts application from its installed `/usr/bin/update` launcher.
+It fetches the current official application script and resolves its declared
+CPU, RAM and disk defaults in the target running LXC, using the guest OS from
+`/etc/os-release`. It evaluates only the declarations between the top-level
+`APP=` and `header_info` statements, not the remote bootstrap or the
+update/install functions. Unsupported layouts, fetch failures and invalid or
+incomplete resource values return an error rather than guessing. Only the
+canonical Community Scripts repository is used; no application code is
+evaluated on the Proxmox host. The evaluated declarations have the same
+upstream-code trust requirement as Community Scripts updates.
+
+On success the helper returns three validated lines: `APP_DEFAULT_CPU`
+(vCPU), `APP_DEFAULT_RAM` (MiB) and `APP_DEFAULT_DISK` (GiB). These are
+published application defaults, not independently measured runtime/compilation
+requirements or the required free disk space. The helper does not start
+guests, change Proxmox resource limits, or invoke the updater.
+
+This standalone discovery component is not yet wired into update planning or
+resource authorization; existing update and temporary-resource behavior is
+unchanged.
+
 ## Custom scripts
 
 Target-specific extensions live under:
