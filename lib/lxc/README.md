@@ -85,9 +85,11 @@ published application defaults, not independently measured runtime/compilation
 requirements or the required free disk space. The helper does not start
 guests, change Proxmox resource limits, or invoke the updater.
 
-This standalone discovery component is not yet wired into update planning or
-resource authorization; existing update and temporary-resource behavior is
-unchanged.
+Run `forge lxc resources TARGET` to query a running, non-template LXC by exact
+VMID or hostname through the normal Forge runtime lock. It neither starts a
+stopped guest nor performs an update. This discovery component is not yet wired
+into update planning or resource authorization; existing update and
+temporary-resource behavior is unchanged.
 
 ## Custom scripts
 

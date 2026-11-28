@@ -197,6 +197,52 @@ class CommunityResourcesTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(result.stdout, "")
 
+    def test_public_cli_queries_only_running_non_template_guests(self):
+        worktree = self.root / "cli"
+        worktree.mkdir()
+        cli = worktree / "forge"
+        cli.write_text((ROOT / "forge").read_text().replace(
+            'LOCK_FILE="/run/lock/proxmox-forge.lock"',
+            f'LOCK_FILE="{self.root / "cli.lock"}"',
+        ))
+        (worktree / "forge.conf.default").symlink_to(ROOT / "forge.conf.default")
+        lib = worktree / "lib"
+        lib.mkdir()
+        for directory in ("config", "runtime", "i18n", "results"):
+            (lib / directory).symlink_to(ROOT / "lib" / directory)
+        lxc = lib / "lxc"
+        lxc.mkdir()
+        (lxc / "community-resources.sh").symlink_to(SCRIPT)
+        (lxc / "get-environment.sh").write_text("#!/bin/bash\nexit 0\n")
+        (lxc / "get-target.sh").write_text(
+            '#!/bin/bash\n[[ "$1" == 115 || "$1" == trek ]] || exit 1\n'
+            'printf "type=lxc vmid=115 name=trek state=%s template=%s\\n" '
+            '"$PROBE_STATE" "$PROBE_TEMPLATE"\n'
+        )
+        self.os_file.write_text("ID=debian\nVERSION_ID=13\n")
+        for target, state, template, ok in (
+            ("trek", "running", "false", True),
+            ("115", "running", "false", True),
+            ("115", "stopped", "false", False),
+            ("115", "running", "true", False),
+            ("unknown", "running", "false", False),
+        ):
+            with self.subTest(target=target, state=state, template=template):
+                self.pct_calls.unlink(missing_ok=True)
+                result = subprocess.run(
+                    ["bash", str(cli), "lxc", "resources", target],
+                    env={**self.env,
+                         "PROBE_LAUNCHER": LAUNCHER.replace("__SLUG__", "trek"),
+                         "PROBE_DEFINITIONS": json.dumps({"trek": TREK}),
+                         "PROBE_STATE": state, "PROBE_TEMPLATE": template},
+                    capture_output=True, text=True, check=False,
+                )
+                if ok:
+                    self.assert_resources(result, 2, 4096, 8)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse(self.pct_calls.exists())
+
     def test_guest_output_is_validated_not_executed(self):
         result = self.probe(PROBE_BAD_OUTPUT="APP_DEFAULT_CPU=2\n"
                             "APP_DEFAULT_RAM=4096\nAPP_DEFAULT_DISK=8\nextra")

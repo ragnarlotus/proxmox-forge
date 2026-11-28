@@ -466,6 +466,18 @@ main() {
           fi
           bash "$LXC_LIST_TARGETS_SCRIPT" "${CONFIG[UPDATE_RUNNING_LXC]}" "${CONFIG[EXCLUDE]}"
           ;;
+        resources)
+          [[ $# -eq 3 ]] || fail "usage: forge lxc resources TARGET"
+          ensure_lxc_environment
+          target_record="$(bash "$LXC_GET_TARGET_SCRIPT" "$3")" || fail "could not resolve LXC target"
+          [[ "$target_record" =~ (^|[[:space:]])vmid=([0-9]+) ]] || fail "invalid target record"
+          local resource_vmid="${BASH_REMATCH[2]}"
+          [[ "$target_record" =~ (^|[[:space:]])template=false($|[[:space:]]) ]] ||
+            fail "LXC $resource_vmid is a template"
+          [[ "$target_record" =~ (^|[[:space:]])state=running($|[[:space:]]) ]] ||
+            fail "LXC $resource_vmid must be running to query its resources"
+          bash "$FORGE_DIR/lib/lxc/community-resources.sh" "$resource_vmid"
+          ;;
         update)
           [[ $# -ge 3 ]] || fail "usage: forge lxc update TARGET [TARGET...]|all"
           if [[ "$3" == all ]]; then
@@ -504,7 +516,7 @@ main() {
           fi
           ;;
         *)
-          fail "usage: forge lxc list-targets | forge lxc update TARGET [TARGET...]|all"
+          fail "usage: forge lxc list-targets | forge lxc resources TARGET | forge lxc update TARGET [TARGET...]|all"
           ;;
       esac
       ;;
