@@ -139,9 +139,12 @@ wait_ready() {
   return 1
 }
 
+index=0
 for vmid in "${ids[@]}"; do
   name="${names[$vmid]}"
   initial_state="${initial_states[$vmid]}"
+  ((index+=1))
+  tr resource.plan.checking "index=$index" "total=${#ids[@]}" "vmid=$vmid" "name=$name" >&2 || exit 1
   state="$(bash "$script_dir/get-state.sh" "$vmid")" ||
     fail "cannot revalidate state of LXC $vmid"
   [[ "$state" == "$initial_state" ]] ||
@@ -219,6 +222,7 @@ for vmid in "${ids[@]}"; do
         esac
       done
     fi
+    printf '\n' >&2
   fi
   # Only express consent can authorize resource mutation downstream.
   if [[ "$decision" != approved ]]; then
