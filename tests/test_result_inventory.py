@@ -68,7 +68,7 @@ class CompleteLxcInventoryTests(unittest.TestCase):
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
         }
 
-    def invoke(self, enabled="true", excluded=""):
+    def invoke(self, enabled="false", excluded=""):
         return subprocess.run(
             ["bash", str(self.script), enabled, excluded],
             env=self.env, cwd=self.base, text=True, capture_output=True, check=False,
@@ -98,11 +98,11 @@ class CompleteLxcInventoryTests(unittest.TestCase):
             113: "stopped", 115: "eligible", 120: "template"
         })
 
-    def test_disabled_running_scope_does_not_hide_stopped_or_template(self):
-        rows = self.records(self.invoke(enabled="false", excluded="111"))
+    def test_enabled_stopped_scope_respects_exclusions_and_templates(self):
+        rows = self.records(self.invoke(enabled="true", excluded="111,113"))
         self.assertEqual({id: policy for id, _, _, policy in rows}, {
-            9: "stopped", 10: "running_lxc_disabled", 100: "running_lxc_disabled",
-            111: "excluded", 113: "stopped", 115: "running_lxc_disabled",
+            9: "eligible", 10: "eligible", 100: "eligible",
+            111: "excluded", 113: "excluded", 115: "eligible",
             120: "template"
         })
 

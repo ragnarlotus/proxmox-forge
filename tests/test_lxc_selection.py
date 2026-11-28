@@ -72,7 +72,7 @@ class SelectedLxcScopeTests(unittest.TestCase):
             "PATH": f"{tools}:{os.environ.get('PATH', '')}",
         }
 
-    def list(self, enabled="true", exclude=""):
+    def list(self, enabled="false", exclude=""):
         return subprocess.run(
             ["bash", str(self.script), enabled, exclude],
             env=self.env, capture_output=True, text=True, check=False,
@@ -106,8 +106,12 @@ class SelectedLxcScopeTests(unittest.TestCase):
     def test_stopped_guest_and_template_never_selected(self):
         self.assert_vmids(self.list(exclude="113,base-template"), ["100", "111", "115"])
 
-    def test_disabled_selection_is_empty_even_with_exclusions(self):
-        self.assert_vmids(self.list(enabled="false", exclude="111"), [])
+    def test_enabled_stopped_selection_preserves_state_and_excludes_templates(self):
+        result = self.list(enabled="true", exclude="111")
+        self.assert_vmids(result, ["100", "113", "115"])
+        self.assertIn("vmid=113 name=soulsync state=stopped template=false", result.stdout)
+        self.assert_vmids(self.list(enabled="true", exclude="113"),
+                          ["100", "111", "115"])
 
 
 if __name__ == "__main__":

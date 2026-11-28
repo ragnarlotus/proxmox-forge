@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F121: unattended updates select only explicitly authorized running VMIDs."""
+"""F121: unattended updates select only explicitly authorized VMIDs."""
 
 import unittest
 from pathlib import Path
@@ -51,10 +51,11 @@ class ScheduledUpdateTests(unittest.TestCase):
         self.assertEqual(result.stdout.count("Forge final results"), 1)
         self.assertIn("Overall result: SUCCESS", result.stdout)
 
-    def test_scheduled_selection_ignores_manual_host_and_guest_policy(self):
+    def test_scheduled_selection_stays_within_authorized_scope(self):
         result, calls = self.invoke(
             "scheduled", FORGE_TEST_UPDATE_HOST="false",
-            FORGE_TEST_RUNNING_LXC="false",
+            FORGE_TEST_UPDATE_STOPPED_LXC="true",
+            FORGE_TEST_STOPPED_VMIDS="111",
             FORGE_TEST_SCHEDULED_HOST="true",
             FORGE_TEST_SCHEDULED_LXC="115,100",
         )
@@ -84,7 +85,7 @@ class ScheduledUpdateTests(unittest.TestCase):
         rows = self.inventory(result)
         self.assertEqual((rows[2]["status"], rows[2]["reason"]), ("SKIPPED", "excluded"))
 
-    def test_stopped_and_template_guests_never_start(self):
+    def test_stopped_policy_disabled_and_templates_never_start(self):
         result, calls = self.invoke(
             "scheduled", FORGE_TEST_SCHEDULED_LXC="100,111,115",
             FORGE_TEST_VMIDS="115",
@@ -98,6 +99,19 @@ class ScheduledUpdateTests(unittest.TestCase):
             [("HOST", "host_disabled"), ("100", "stopped"),
              ("111", "template"), ("115", "completed")],
         )
+
+    def test_enabled_stopped_policy_never_widens_scheduled_authorization(self):
+        result, calls = self.invoke(
+            "scheduled", FORGE_TEST_SCHEDULED_LXC="100,115",
+            FORGE_TEST_UPDATE_STOPPED_LXC="true",
+            FORGE_TEST_STOPPED_VMIDS="100,111",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.called(calls, "lxc"), ["100", "115"])
+        self.assertEqual(self.called(calls, "space"), ["115"])
+        self.assertEqual(self.called(calls, "memory"), ["115"])
+        rows = self.inventory(result)
+        self.assertEqual(rows[2]["reason"], "scheduled_not_authorized")
 
     def test_stale_authorized_vmid_blocks_before_mutation(self):
         result, calls = self.invoke("scheduled", FORGE_TEST_SCHEDULED_HOST="true",
