@@ -160,6 +160,8 @@ forge_result_text() {
         scheduled_not_authorized) msg="SKIPPED: not authorized for scheduled updates" ;;
         running_lxc_disabled) msg="SKIPPED: running LXC updates disabled" ;;
         host_disabled) msg="SKIPPED: host updates disabled" ;;
+        insufficient_resources) msg="SKIPPED: insufficient resources" ;;
+        resource_inspection_failed) msg="SKIPPED: could not determine Community Scripts resource requirements" ;;
         *) msg="SKIPPED: $reason" ;;
       esac ;;
     NOT_RUN)

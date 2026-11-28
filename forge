@@ -327,6 +327,10 @@ check_lxc_conflicts() {
 # use handoff; a changed configuration/scope or lost handoff fails closed.
 declare -a prepared_ids=()
 prepare_lxc_resource_plan() {
+  case "${1:-}:${2:-}" in
+    lxc:update|update:all|update:scheduled) ;;
+    *) return 0 ;;
+  esac
   local target record vmid records line plan="" mode=manual
   local -a selection_args=("${CONFIG[UPDATE_STOPPED_LXC]}" "${CONFIG[EXCLUDE]}")
   local -A seen=()
