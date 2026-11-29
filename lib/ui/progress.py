@@ -72,11 +72,15 @@ def duration_text(seconds):
 
 
 class Progress:
-    def __init__(self, mode, target):
+    def __init__(self, mode, target, unified_preflight=False):
         self.tty = sys.stdout.isatty()
         self.color = self.tty and "NO_COLOR" not in os.environ
         self.mode = mode
         self.target = target
+        self.unified_preflight = unified_preflight
+        self.in_preflight = unified_preflight
+        self.log_ready = not unified_preflight
+        self.run_duration = None
         self.total = 1 if mode != "bulk" else None
         self.started = {}
         self.completed = {}
@@ -93,11 +97,32 @@ class Progress:
         self.last_output = 0
         self.last_snapshot = None
         self.run_id = os.environ.get("FORGE_RUN_ID", "")
-        if mode == "host":
+        if mode == "host" and not unified_preflight:
             self.begin("HOST")
         elif mode == "lxc":
             self.names[target] = safe_text(target, 40)
-        self.render(force=True)
+        if unified_preflight:
+            # A fixed header and readable transcript survive interactive
+            # prompts and terminal wrapping. The live dashboard continues
+            # underneath them without another header or preflight phase.
+            self.preflight_line(self.colored(tr("progress.title"), "1;36"))
+            self.preflight_line(tr("progress.preflight"))
+            self.preflight_line("")
+        else:
+            self.render(force=True)
+
+    def preflight_line(self, line):
+        sys.stdout.write(line + ("\r\n" if self.tty else "\n"))
+        sys.stdout.flush()
+
+    def finish_preflight(self):
+        if not self.in_preflight:
+            return
+        self.in_preflight = False
+        self.stage = tr("progress.starting")
+        self.preflight_line("")
+        if self.mode == "host":
+            self.begin("HOST")
 
     def name(self, key):
         if key == "HOST":
@@ -127,6 +152,32 @@ class Progress:
     def parse(self, raw):
         raw_line = raw.decode("utf-8", "replace")
         line = safe_text(raw_line, 2000)
+        if self.unified_preflight:
+            if line == "preflight=log_ready":
+                self.log_ready = True
+                return
+            if line.startswith("forge_run_duration="):
+                self.run_duration = safe_text(line.split("=", 1)[1], 80)
+                return
+            if self.in_preflight:
+                if line == "preflight=complete":
+                    self.finish_preflight()
+                    self.render(force=True)
+                    return
+                if line.startswith("preflight=check "):
+                    name = fields(line).get("name", "")
+                    if name in ("revalidate_scope", "revalidate_recovery", "root_space", "memory"):
+                        self.preflight_line(tr(f"progress.preflight.{name}"))
+                    return
+                if (line.startswith(("update_all=start ", "result_target ",
+                                     "result_global ")) or line == tr("table.title")):
+                    self.finish_preflight()
+                else:
+                    # Keep the planner's tables, consent prompt and relevant
+                    # diagnostics, but hide the low-level successful checks.
+                    if not line.startswith(("space=ok ", "memory=ok ")):
+                        self.preflight_line(table_text(raw_line))
+                    return
         if self.final_table_lines is not None:
             # Consume the machine-readable result for dashboard status, but
             # keep it out of the human-facing final table.
@@ -275,11 +326,10 @@ class Progress:
             progress = tr("progress.preparing")
         else:
             progress = tr("progress.completed", done=finished, total=total, percentage=percent)
-        lines = [
+        lines = [] if self.unified_preflight else [
             self.colored(tr("progress.title"), "1;36"),
-            f"{progress}   [{bar}]",
-            "",
         ]
+        lines += [f"{progress}   [{bar}]", ""]
         capacity = max(2, min(14, height - 9))
         completed = list(self.completed.items())
         if len(completed) > capacity:
@@ -306,6 +356,8 @@ class Progress:
         return lines, width
 
     def render(self, force=False):
+        if self.in_preflight:
+            return
         now = time.monotonic()
         if not force and now - self.last_output < 0.9:
             return
@@ -348,19 +400,22 @@ class Progress:
         self.render(force=True)
         if self.tty:
             sys.stdout.write("\n")
-        if self.run_id:
+        if self.run_id and self.log_ready:
             sys.stdout.write(tr("progress.details", run_id=safe_text(self.run_id, 80)) + "\n")
         if self.final_table_lines is not None:
             # Original spacing, links, version deltas and actionable failures:
             # no second table renderer, backup, update or log write is needed.
             sys.stdout.write("\n" + "\n".join(self.final_table_lines) + "\n")
+        if self.run_duration is not None:
+            sys.stdout.write(tr("cli.run_duration", duration=self.run_duration) + "\n")
         sys.stdout.flush()
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ("bulk", "host", "lxc"):
-        raise SystemExit("usage: progress.py bulk|host|lxc TARGET")
-    dashboard = Progress(sys.argv[1], sys.argv[2])
+    if (len(sys.argv) not in (3, 4) or sys.argv[1] not in ("bulk", "host", "lxc")
+            or (len(sys.argv) == 4 and sys.argv[3] != "--unified-preflight")):
+        raise SystemExit("usage: progress.py bulk|host|lxc TARGET [--unified-preflight]")
+    dashboard = Progress(sys.argv[1], sys.argv[2], len(sys.argv) == 4)
     pending = bytearray()
     while True:
         readable, _, _ = select.select([sys.stdin.fileno()], [], [], 1.0)

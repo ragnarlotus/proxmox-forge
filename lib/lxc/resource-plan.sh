@@ -210,7 +210,13 @@ for vmid in "${ids[@]}"; do
     show_deficit >&2 || exit 1
     if [[ "$mode" == manual && -t 0 ]]; then
       while :; do
-        printf '%s ' "$(tr resource.plan.question)" >&2
+        if [[ "${FORGE_UI_UNIFIED:-}" == true ]]; then
+          # The presenter consumes newline-delimited records. The answer is
+          # still read directly by the foreground planner from the terminal.
+          tr resource.plan.question >&2 || exit 1
+        else
+          printf '%s ' "$(tr resource.plan.question)" >&2
+        fi
         if ! IFS= read -r answer; then
           printf '\n' >&2
           break

@@ -3,7 +3,7 @@
 
 set -u
 # Never inherit an external path as the authoritative log for a new run.
-unset FORGE_RUN_LOG FORGE_SCHEDULED_MODE FORGE_RESOURCE_PLAN_READY
+unset FORGE_RUN_LOG FORGE_SCHEDULED_MODE FORGE_RESOURCE_PLAN_READY FORGE_UI_UNIFIED
 
 fail() {
   printf 'ERROR: %s\n' "$*" >&2
@@ -171,10 +171,17 @@ cleanup_run_state() {
       else
         printf -v duration '%d s' "$duration_seconds"
       fi
-      forge_tr cli.run_duration "duration=$duration"
+      if [[ "${FORGE_UI_UNIFIED:-}" == true ]]; then
+        printf 'forge_run_duration=%s\n' "$duration"
+      else
+        forge_tr cli.run_duration "duration=$duration"
+      fi
     fi
   fi
-  : > "$LOCK_FILE" 2>/dev/null || true
+  # The parent still owns the run lock while the compact pipeline drains.
+  if [[ "${FORGE_UI_UNIFIED:-}" != true ]]; then
+    : > "$LOCK_FILE" 2>/dev/null || true
+  fi
 }
 trap cleanup_run_state EXIT
 
@@ -331,13 +338,17 @@ prepare_lxc_resource_plan() {
     lxc:update|update:all|update:scheduled) ;;
     *) return 0 ;;
   esac
-  # Interactive consent belongs to the foreground preflight, not to the
-  # later read-only compact output pipe or a detached persistent worker.
+  # Consent still belongs to the foreground CLI. Compact mode owns the
+  # entire display, including the preflight transcript and questions.
   if [[ "${FORGE_PERSISTENT_INNER:-}" != 1 ]]; then
-    forge_tr progress.title >&2 || fail "cannot present preflight"
-    forge_tr progress.preflight >&2 || fail "cannot present preflight"
-    printf '\n' >&2
+    if [[ "${FORGE_UI_UNIFIED:-}" != true ]]; then
+      forge_tr progress.title >&2 || fail "cannot present preflight"
+      forge_tr progress.preflight >&2 || fail "cannot present preflight"
+      printf '\n' >&2
+    fi
     forge_tr resource.plan.selecting >&2 || fail "cannot present preflight"
+  elif [[ "${FORGE_UI_UNIFIED:-}" == true ]]; then
+    printf 'preflight=check name=revalidate_scope\n'
   fi
   local target record vmid records line plan="" mode=manual
   local -a selection_args=("${CONFIG[UPDATE_STOPPED_LXC]}" "${CONFIG[EXCLUDE]}")
@@ -441,16 +452,17 @@ prepare_lxc_resource_plan() {
   fi
   # Revalidate recovery after the persistent lock handoff.
   if [[ "${FORGE_PERSISTENT_INNER:-}" == 1 ]]; then
+    if [[ "${FORGE_UI_UNIFIED:-}" == true ]]; then
+      printf 'preflight=check name=revalidate_recovery\n'
+    fi
     check_lxc_conflicts "${prepared_ids[@]}"
   fi
   export FORGE_RESOURCE_PLAN_READY=true
 }
 
-prepare_lxc_resource_plan "$@"
-
-# F131: only manual updates opt into persistent mode. The actual update,
-# self-update prompt and run log retain their existing behaviour; only the
-# interactive terminal is moved into tmux outside the SSH login scope.
+# F131: the foreground authorization remains outside tmux. The persistent
+# worker consumes the existing plan and revalidates safety, without prompting.
+launch_persistent_if_enabled() {
 if [[ "${FORGE_PERSISTENT_INNER:-}" != 1 ]]; then
   case "${1:-}:${2:-}" in
     host:update|lxc:update|update:all)
@@ -483,9 +495,11 @@ if [[ "${FORGE_PERSISTENT_INNER:-}" != 1 ]]; then
   esac
 fi
 
-# F141: open one run log only for update commands, after validated configuration
-# is loaded but before any update preflight or mutation. Utility commands do not
-# create execution logs.
+}
+
+# F141: open the run log in the same shell that owns execution and final status.
+# Utility commands do not create execution logs.
+initialize_run_log() {
 case "${1:-}:${2:-}" in
   host:update|lxc:update|update:all|update:scheduled)
     run_log_init="$FORGE_DIR/lib/logging/init.sh"
@@ -494,6 +508,9 @@ case "${1:-}:${2:-}" in
     run_log="$(bash "$run_log_init" "${CONFIG[LOG_DIR]}" "${CONFIG[LOG_KEEP]}" run "$run_id")" || \
       fail "could not initialize general log for Forge run"
     export FORGE_RUN_LOG="$run_log"
+    if [[ "${FORGE_UI_UNIFIED:-}" == true ]]; then
+      printf 'preflight=log_ready\n'
+    fi
     run_started_epoch="$(date +%s)" || fail "could not measure Forge run start"
     bash "$run_log_write" "$run_log" INFO run_start \
       "run_id=$run_id" "command=$command_name" || fail "could not record Forge run start"
@@ -506,8 +523,11 @@ case "${1:-}:${2:-}" in
     ;;
 esac
 
-# Compact presentation is a read-only stdout/stderr consumer. Raw workflows and
-# their logs remain authoritative; non-TTY and scheduled runs stay unchanged.
+}
+
+# Compact presentation is a single read-only consumer for the entire manual
+# update. The left side keeps its original stdin (including a terminal).
+# Raw and scheduled runs still execute directly in the CLI shell.
 run_with_progress() {
   local view="$1" target="$2"
   shift 2
@@ -517,7 +537,7 @@ run_with_progress() {
   if [[ -t 1 && "${FORGE_OUTPUT_MODE:-compact}" != full ]]; then
     [[ -r "$presenter" ]] || fail "compact presenter is not readable: $presenter"
     command -v python3 >/dev/null 2>&1 || fail "Python 3 is required for compact output"
-    "$@" 2>&1 | python3 -u "$presenter" "$view" "$target"
+    "$@" 2>&1 | python3 -u "$presenter" "$view" "$target" --unified-preflight 200>&-
     statuses=("${PIPESTATUS[@]}")
     if (( statuses[1] != 0 )); then
       printf 'ERROR: Forge compact output failed (exit %s); inspect the run log\n' "${statuses[1]}" >&2
@@ -542,11 +562,7 @@ run_update_all() {
   else
     ensure_lxc_environment
   fi
-  if [[ "$mode" == scheduled ]]; then
-    bash "$UPDATE_ALL_SCRIPT" "$mode"
-  else
-    run_with_progress bulk "$mode" bash "$UPDATE_ALL_SCRIPT" "$mode"
-  fi
+  bash "$UPDATE_ALL_SCRIPT" "$mode"
 }
 
 # F228: read the retained logs only; neither query creates a log nor invokes a target.
@@ -606,7 +622,10 @@ main() {
     host)
       [[ $# -eq 2 && "$2" == update ]] || fail "usage: forge host update"
       [[ -r "$HOST_UPDATE_SCRIPT" ]] || fail "host update workflow is not readable: $HOST_UPDATE_SCRIPT"
-      run_with_progress host HOST bash "$HOST_UPDATE_SCRIPT"
+      if [[ "${FORGE_UI_UNIFIED:-}" == true ]]; then
+        printf 'preflight=complete\n'
+      fi
+      bash "$HOST_UPDATE_SCRIPT"
       ;;
     lxc)
       case "${2:-}" in
@@ -623,10 +642,13 @@ main() {
             run_update_all lxc
           elif [[ $# -eq 3 ]]; then
             [[ -r "$LXC_UPDATE_SCRIPT" ]] || fail "LXC update workflow is not readable: $LXC_UPDATE_SCRIPT"
-            run_with_progress lxc "$3" bash "$LXC_UPDATE_SCRIPT" "${prepared_ids[0]}"
+            if [[ "${FORGE_UI_UNIFIED:-}" == true ]]; then
+              printf 'preflight=complete\n'
+            fi
+            bash "$LXC_UPDATE_SCRIPT" "${prepared_ids[0]}"
           else
             [[ -r "$UPDATE_ALL_SCRIPT" ]] || fail "update coordinator is not readable: $UPDATE_ALL_SCRIPT"
-            run_with_progress bulk selected bash "$UPDATE_ALL_SCRIPT" selected "${prepared_ids[@]}"
+            bash "$UPDATE_ALL_SCRIPT" selected "${prepared_ids[@]}"
           fi
           ;;
         *)
@@ -659,4 +681,41 @@ main() {
   esac
 }
 
-main "$@"
+run_update_session() {
+  prepare_lxc_resource_plan "$@"
+  launch_persistent_if_enabled "$@"
+  initialize_run_log "$@"
+  main "$@"
+}
+
+run_compact_session() {
+  # The pipeline function executes in a subshell. Explicitly own run logging
+  # there; the parent retains the lock until both pipeline processes exit.
+  export FORGE_UI_UNIFIED=true
+  trap cleanup_run_state EXIT
+  run_update_session "$@"
+}
+
+case "${1:-}:${2:-}" in
+  host:update|lxc:update|update:all)
+    if [[ -t 1 && "${FORGE_OUTPUT_MODE:-compact}" != full &&
+          ( "${FORGE_PERSISTENT_INNER:-}" == 1 || "${CONFIG[PERSISTENT_UPDATE_SESSION]}" != true ) ]]; then
+      view=bulk presentation_target=all
+      case "$1" in
+        host) view=host; presentation_target=HOST ;;
+        lxc)
+          if [[ $# -eq 3 && "$3" != all ]]; then
+            view=lxc; presentation_target="$3"
+          elif [[ "${3:-}" == all ]]; then
+            presentation_target=lxc
+          else
+            presentation_target=selected
+          fi
+          ;;
+      esac
+      run_with_progress "$view" "$presentation_target" run_compact_session "$@"
+      exit $?
+    fi
+    ;;
+esac
+run_update_session "$@"

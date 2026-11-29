@@ -45,6 +45,18 @@ def read_pty(master):
 
 
 class CompactProgressTests(unittest.TestCase):
+    def test_unified_preflight_abort_preserves_error_without_fake_history(self):
+        result = subprocess.run(
+            ["python3", "-u", str(PRESENTER), "bulk", "all", "--unified-preflight"],
+            input="Selecting LXC targets\nERROR: selected target disappeared\n",
+            text=True, capture_output=True,
+            env={**os.environ, "FORGE_LANGUAGE": "en", "FORGE_RUN_ID": "unlogged-run"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("Forge — System update"), 1)
+        self.assertEqual(result.stdout.count("Preflight checks"), 1)
+        self.assertIn("ERROR: selected target disappeared", result.stdout)
+        self.assertNotIn("forge history", result.stdout)
+
     def test_bulk_progress_filters_package_chatter_and_keeps_results(self):
         input_text = (
             "space=ok target=100 free_kb=11111 minimum_mb=1024\n"

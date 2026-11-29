@@ -27,7 +27,7 @@ class ResourceWorkflowTests(unittest.TestCase):
             "lib/runtime/persistent-worker.sh", "lib/lxc/resource-plan.sh",
             "lib/lxc/resource-decisions.sh", "lib/logging/init.sh",
             "lib/logging/write.sh", "lib/i18n/translate.py",
-            "lib/i18n/en.json", "lib/i18n/es.json",
+            "lib/i18n/en.json", "lib/i18n/es.json", "lib/ui/progress.py",
         ):
             dest = self.repo / path
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -88,6 +88,19 @@ fi
 source "$(dirname "$0")/../lxc/resource-decisions.sh" || exit 1
 [[ "$FORGE_RESOURCE_PLAN_READY" == true ]] || exit 90
 forge_resource_load_plan || exit 91
+if [[ "${FORGE_UI_UNIFIED:-}" == true && "$#" -gt 1 ]]; then
+  printf 'preflight=check name=revalidate_scope\n'
+  printf 'preflight=check name=root_space\n'
+  printf 'space=ok target=111 free_kb=12345 minimum_mb=1024\n'
+  printf 'preflight=check name=memory\n'
+  printf 'memory=ok target=111 available_kb=12345 minimum_mb=128\n'
+  printf 'update_all=start mode=selected update_host=false lxc_targets=2\n'
+  printf 'update_all_target=start vmid=100\n'
+  printf 'update_all_target=success vmid=100 exit_code=0\n'
+  printf 'update_all_target=start vmid=111\n'
+  printf 'update_all_target=success vmid=111 exit_code=0\n'
+  printf 'result_global status=SUCCESS\n'
+fi
 printf 'workflow:%s\n' "$*" >> "$TEST_CALLS"
 for id in "@{FORGE_PLAN_IDS[@]}"; do
   printf 'decision:%s:%s\n' "$id" "@{FORGE_PLAN_DECISION[$id]}" >> "$TEST_CALLS"
@@ -180,6 +193,68 @@ fi
                 stdout, stderr = proc.communicate(timeout=30)
             self.assertEqual(proc.returncode, 0, (seen + stderr).decode())
             self.assertIn(b"[2/2] Checking resource requirements: LXC 111 (guest111)", seen + stderr)
+
+    def test_compact_preflight_and_update_share_one_presenter(self):
+        gate = self.root / "probe-gate"
+        env = {**self.env, "TEST_PROBE_GATE": str(gate), "FORGE_OUTPUT_MODE": "compact",
+               "NO_COLOR": "1"}
+        cmd = ["bash", str(self.cli), "lxc", "update", "100", "111"]
+        master, slave = pty.openpty()
+        proc = subprocess.Popen(cmd, env=env, stdin=slave, stdout=slave, stderr=slave)
+        os.close(slave)
+        output = bytearray()
+
+        def wait_for(marker):
+            deadline = time.monotonic() + 15
+            while marker not in output and time.monotonic() < deadline:
+                ready, _, _ = select.select([master], [], [], 0.1)
+                if ready:
+                    try:
+                        output.extend(os.read(master, 65536))
+                    except OSError:
+                        break
+            self.assertIn(marker, output, output.decode(errors="replace"))
+
+        try:
+            wait_for(b"[1/2] Checking resource requirements: LXC 100 (guest100)")
+            self.assertIsNone(proc.poll())
+            self.assertNotIn(b"Authorize the necessary", output)
+            gate.touch()
+            wait_for(b"Authorize the necessary permanent resource increases?")
+            self.assertFalse(any(event.startswith("workflow:") for event in self.events()))
+            os.write(master, b"y\n")
+            wait_for(b"100%")
+            self.assertEqual(proc.wait(timeout=20), 0)
+            while True:
+                try:
+                    ready, _, _ = select.select([master], [], [], 0.1)
+                    if not ready:
+                        break
+                    output.extend(os.read(master, 65536))
+                except OSError:
+                    break
+            self.assertEqual(output.count(b"Forge \xe2\x80\x94 System update"), 1)
+            self.assertEqual(output.count(b"Preflight checks"), 1)
+            self.assertIn(b"Checking free disk space", output)
+            self.assertIn(b"Checking available memory", output)
+            self.assertNotIn(b"space=ok", output)
+            self.assertNotIn(b"memory=ok", output)
+            self.assertIn(b"Forge run duration:", output)
+            self.assertIn(b"forge history", output)
+            self.assertEqual(self.events(), ["conflicts:100 111", "probe:100", "probe:111",
+                                             "workflow:selected 100 111", "decision:100:approved",
+                                             "decision:111:ready"])
+            logs = list((self.root / "logs").glob("*/runs/*.log"))
+            self.assertEqual(len(logs), 1)
+            self.assertEqual(logs[0].read_text().count("event=run_end"), 1)
+            self.assertIn("exit_code=0", logs[0].read_text())
+            self.assertEqual(self.lock.read_text(), "")
+        finally:
+            gate.touch()
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            os.close(master)
 
     def test_legacy_scripts_require_explicit_migration(self):
         directory = self.repo / "scripts.d" / "100"
