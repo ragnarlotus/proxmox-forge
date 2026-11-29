@@ -26,11 +26,19 @@ check_packages="${CONFIG[UPDATE_LXC_IF_PACKAGES_UPDATE]}"
 check_application="${CONFIG[UPDATE_LXC_IF_APPLICATION_UPDATE]}"
 declare -A names=() initial_states=()
 declare -a ids=("$@")
+if [[ "${FORGE_LXC_SNAPSHOT_READY:-}" == initial ]]; then
+  source "$script_dir/target-records.sh" || fail "cannot load target records"
+  forge_lxc_load_run_snapshot || fail "invalid initial LXC inventory"
+fi
 for vmid in "${ids[@]}"; do
   [[ "$vmid" =~ ^[1-9][0-9]*$ ]] || fail "invalid LXC VMID '$vmid'"
   [[ -z "${names[$vmid]+x}" ]] || fail "duplicate LXC VMID $vmid"
-  record="$(bash "$script_dir/get-target.sh" "$vmid")" ||
-    fail "cannot resolve LXC $vmid before resource planning"
+  if [[ "${FORGE_LXC_SNAPSHOT_READY:-}" == initial ]]; then
+    record="${FORGE_INVENTORY_RECORDS[$vmid]:-}"
+  else
+    record="$(bash "$script_dir/get-target.sh" "$vmid")" ||
+      fail "cannot resolve LXC $vmid before resource planning"
+  fi
   pattern="^type=lxc vmid=$vmid name=([A-Za-z0-9][A-Za-z0-9_.-]*) state=(running|stopped) template=false$"
   [[ "$record" =~ $pattern ]] || fail "invalid or template LXC $vmid"
   names[$vmid]="${BASH_REMATCH[1]}"
