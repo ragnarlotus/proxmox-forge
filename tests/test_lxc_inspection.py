@@ -27,6 +27,7 @@ class LxcInspectionTests(unittest.TestCase):
 
         paths = (
             "lxc/get-info.sh",
+            "runtime/record-fields.sh",
             "workflows/check-requirements.sh",
             "preflight/root-space.sh",
             "preflight/memory.sh",
@@ -126,6 +127,14 @@ fi
         self.assertIn("mem_available_kb=262144", result.stdout)
         self.assertIn("os_id=", result.stdout)
         self.assert_one_df_call()
+
+    def test_ambiguous_target_record_fails_before_guest_inspection(self):
+        for malformed in (" vmid=222", " =invalid", " bad[key]=value"):
+            with self.subTest(malformed=malformed):
+                result = self.invoke("lxc/get-info.sh", "111", "", TARGET + malformed)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("invalid LXC target record", result.stderr)
+                self.assertFalse(self.calls.exists())
 
     def test_target_resolution_without_existing_record(self):
         result = self.invoke("lxc/get-info.sh", "111")
