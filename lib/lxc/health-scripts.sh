@@ -30,30 +30,18 @@ fi
 [[ -d "$target_dir" ]] || fail "functional health path is not a directory: $target_dir"
 [[ -r "$target_dir" && -x "$target_dir" ]] || fail "functional health directory is inaccessible: $target_dir"
 
-# Match lexical script order independently of host locale.
+# Preserve lexical order and health-specific validation.
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || fail "could not determine health script directory"
+source "$script_dir/script-files.sh" || fail "could not load script helpers"
 export LC_ALL=C
-shopt -s nullglob
-scripts=("$target_dir"/*.sh)
-shopt -u nullglob
+declare -a scripts=()
+forge_lxc_list_scripts "$target_dir" health || fail "cannot enumerate functional health scripts"
 
 count=0
 for script in "${scripts[@]}"; do
-  # Ignore non-regular files and symbolic links, including backup files.
   [[ -f "$script" && ! -L "$script" ]] || continue
   [[ -r "$script" ]] || fail "functional health script is not readable: $script"
-
-  script_name="${script##*/}"
-  printf 'functional_health_script=start vmid=%s script=%s\n' "$vmid" "$script_name"
-
-  pct exec "$vmid" -- bash -s -- < "$script" 200>&-
-  result=$?
-  if (( result != 0 )); then
-    printf 'ERROR: functional health script failed for LXC %s: %s (exit code: %s)\n' \
-      "$vmid" "$script_name" "$result" >&2
-    exit "$result"
-  fi
-
-  printf 'functional_health_script=success vmid=%s script=%s\n' "$vmid" "$script_name"
+  forge_lxc_run_script "$vmid" "$script" health || exit $?
   count=$((count + 1))
 done
 
