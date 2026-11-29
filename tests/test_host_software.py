@@ -22,13 +22,15 @@ class HostSoftwareTests(unittest.TestCase):
             '#!/bin/sh\nprintf "%s\\n" "$TEST_PVE_VERSION"\n'
         )
         (self.bin / "uname").write_text(
-            '#!/bin/sh\n[ "$1" = -r ] || exit 9\nprintf "%s\\n" "$TEST_KERNEL"\n'
+            '#!/bin/sh\n[ "$1" = -r ] || exit 9\n'
+            'printf "uname\\n" >> "$TEST_CALLS"\nprintf "%s\\n" "$TEST_KERNEL"\n'
         )
         for path in self.bin.iterdir():
             path.chmod(0o755)
         self.reboot = self.dir / "reboot.sh"
         self.reboot.write_text(
             '#!/bin/sh\n[ "$1" = host ] || exit 9\n'
+            'printf "reboot\\n" >> "$TEST_CALLS"\n'
             'printf "reboot_required=yes type=host marker=no '
             'kernel_update=yes running_kernel=%s '
             'latest_installed_kernel=%s\\n" "$TEST_KERNEL" "$TEST_INSTALLED_KERNEL"\n'
@@ -39,8 +41,10 @@ class HostSoftwareTests(unittest.TestCase):
         source = source.replace("/etc/os-release", str(self.os_file))
         self.helper = self.dir / "host-software.sh"
         self.helper.write_text(source, encoding="utf-8")
+        self.calls = self.dir / "calls"
         self.env = {
             **os.environ,
+            "TEST_CALLS": str(self.calls),
             "PATH": str(self.bin) + ":" + os.environ["PATH"],
             "TEST_PVE_VERSION": "pve-manager/9.0.11/abcdef",
             "TEST_KERNEL": "7.0.14-25-pve",
@@ -52,10 +56,11 @@ class HostSoftwareTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-    def run_probe(self, **overrides):
+    def run_probe(self, *records, **overrides):
+        self.calls.unlink(missing_ok=True)
         return subprocess.run(
-            ["bash", "-c", 'source "$1"; forge_host_software "$2"',
-             "_", str(self.helper), str(self.reboot)],
+            ["bash", "-c", 'source "$1"; shift; forge_host_software "$@"',
+             "_", str(self.helper), str(self.reboot), *records],
             capture_output=True, text=True, check=False,
             env={**self.env, **overrides},
         )
@@ -68,6 +73,37 @@ class HostSoftwareTests(unittest.TestCase):
             "Proxmox VE 9.0.11; Debian 13; Kernel running 7.0.14-25-pve; "
             "Latest installed kernel 7.0.14-26-pve",
         )
+
+    def test_preflight_failure_reporting_collects_inventory_once(self):
+        r = self.run_probe()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.calls.read_text().splitlines(), ["reboot"])
+
+    def test_supplied_postflight_record_does_not_repeat_kernel_queries(self):
+        for installed in ("7.0.14-26-pve", "7.0.14-25-pve", "unknown"):
+            with self.subTest(installed=installed):
+                r = self.run_probe(
+                    "reboot_required=yes type=host marker=yes kernel_update=unknown "
+                    f"running_kernel=7.0.14-25-pve latest_installed_kernel={installed}",
+                    TEST_KERNEL="7.0.14-99-pve",
+                )
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn("Kernel running 7.0.14-25-pve", r.stdout)
+                self.assertNotIn("7.0.14-99-pve", r.stdout)
+                self.assertFalse(self.calls.exists())
+                if installed == "7.0.14-26-pve":
+                    self.assertIn("Latest installed kernel 7.0.14-26-pve", r.stdout)
+                else:
+                    self.assertNotIn("Latest installed kernel", r.stdout)
+
+    def test_missing_or_invalid_supplied_record_only_falls_back_to_uname(self):
+        for record in ("", "invalid latest_installed_kernel=7.0.14-99-pve"):
+            with self.subTest(record=record):
+                r = self.run_probe(record)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(self.calls.read_text().splitlines(), ["uname"])
+                self.assertIn("Kernel running 7.0.14-25-pve", r.stdout)
+                self.assertNotIn("Latest installed kernel", r.stdout)
 
     def test_same_kernel_only_reported_once(self):
         r = self.run_probe(TEST_INSTALLED_KERNEL="7.0.14-25-pve")
