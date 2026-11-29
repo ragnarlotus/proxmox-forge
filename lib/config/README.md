@@ -99,3 +99,59 @@ required before LXC mutation even if automatic rollback is disabled.
 Migration: replace any explicit `RUN_CUSTOM_SCRIPTS`/`CUSTOM_SCRIPTS_DIR` overrides with `RUN_HOOKS`/`HOOKS_DIR` and classify each old script according to [the hooks guide](../../hooks.d/README.md). Old config keys are rejected rather than silently ignored.
 
 The two `UPDATE_LXC_IF_*_UPDATE` conditions are ORed, independently of which built-in stages are enabled. Both false preserves unconditional selection. Enabled pre-update/update hooks independently trigger the protected workflow. If an enabled check is indeterminate, Forge retains the protected update instead of silently missing changes. The gate is for LXCs, not the host.
+
+## Operational semantics
+
+The complete configuration and selected target identities are validated before
+the update workflows proceed. Unknown keys and invalid values are rejected.
+Target names must match exactly; partial, prefix and fuzzy matching is not
+supported. Ambiguous names are rejected. Templates are never update targets:
+they are clone/template sources, not application-update helpers. See
+[CLI target selection](../cli/README.md).
+
+Manual terminal commands may request decisions during preflight, including
+resource authorization and the optional Forge self-update. The update stages
+themselves use noninteractive package-manager and updater options. Unresolved
+requirements prevent updates rather than prompting during a mutating stage.
+A failed LXC is reported as failed, with eligible recovery attempted before
+continuing to subsequent targets. Automatic host rollback is unsupported.
+See [LXC updates](../lxc/README.md) and [bulk workflows](../workflows/README.md).
+
+Scheduled updates require their own explicit authorization and never widen
+scope based on manual settings. Empty scheduled settings authorize nothing.
+The systemd timer is neither installed nor enabled automatically. See
+[scheduled execution](../../systemd/README.md). Manual persistent sessions
+can be reattached with `forge back`; unsupported persistence aborts before
+updates. Scheduled updates and other CLI commands do not use tmux.
+
+The temporary CPU/RAM settings specify minimums, never reductions of existing
+limits. A zero value leaves that resource unchanged. Temporary increases are
+restored before health checks or rollback and on normal exit; permanently
+authorized increases remain in place. See [LXC resource management](../lxc/README.md).
+
+Host backup storage is derived from the single distinct applicable Proxmox
+backup storage. Archives are written under its `pve/` directory; failure to
+create and validate the required backup prevents the host update. Mandatory
+backup paths, optional local configuration, legacy scripts when present,
+and the handling of missing additional paths are documented in
+[Backup and recovery](../backup/README.md). LXC backup settings remain
+authoritative in Proxmox; Forge uses only the exact same-run recovery archive,
+does not create persistent update snapshots and does not destroy existing
+snapshots to enable rollback.
+
+Functional health scripts run inside the guest after generic checks and during
+post-rollback validation when applicable. A missing target directory adds no
+checks. Disabling `HEALTH_CHECK` disables generic and functional checks during
+the regular update health stage. See [functional checks](../../health.d/README.md)
+and [update hooks](../../hooks.d/README.md).
+
+Final notifications use the host's existing Proxmox root-mail routing and
+notification matchers, without Forge-managed SMTP credentials or recipients.
+The master switch overrides both notification policies. The manual update
+version-check switch does not disable the independent explicit
+`forge self-update [BRANCH]` command. See [CLI documentation](../cli/README.md).
+
+`LOG_KEEP` applies independently to timestamped LXC logs, general run logs,
+and each host common/error stream (active file included). File locations,
+rotation and language-independent technical records are described in
+[Logging](../logging/README.md).
