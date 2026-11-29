@@ -17,8 +17,9 @@ fail() {
 [[ $# -eq 2 || $# -eq 3 ]] || fail "usage: root-space.sh host|VMID MIN_ROOT_DISK_FREE_MB [ROOT_FREE_KB]"
 target="$1"
 min_mb="$2"
-[[ "$min_mb" =~ ^[1-9][0-9]*$ ]] || fail "invalid minimum root free space (MiB): '$min_mb'"
-(( ${#min_mb} <= 7 && min_mb <= 1048576 )) || fail "minimum root free space exceeds 1048576 MiB"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || fail "could not resolve preflight directory"
+source "$script_dir/capacity-values.sh" || fail "could not load capacity validation helper"
+min_kb="$(forge_capacity_minimum_kib "$min_mb" "root free space")" || exit 1
 
 if [[ $# -eq 3 ]]; then
   free_kb="$3"
@@ -28,9 +29,7 @@ else
   free_kb="$(awk 'NR == 2 { print $4; exit }' <<<"$output")"
 fi
 
-[[ "$free_kb" =~ ^[0-9]+$ ]] || fail "invalid root filesystem free-space value for $target: '$free_kb'"
-free_kb="$((10#$free_kb))"
-min_kb="$((min_mb * 1024))"
+free_kb="$(forge_capacity_measurement_kib "$free_kb" "$target" "root filesystem free-space")" || exit 1
 
 if (( free_kb < min_kb )); then
   fail "$target has insufficient free space on /: ${free_kb} KiB available, ${min_kb} KiB required"
