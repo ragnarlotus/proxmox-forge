@@ -26,7 +26,7 @@ class ResourceWorkflowTests(unittest.TestCase):
             "forge", "forge.conf.default", "lib/config/get.sh",
             "lib/config/load.sh", "lib/config/validate.sh",
             "lib/runtime/require-context.sh", "lib/runtime/persistent.sh",
-            "lib/runtime/persistent-worker.sh", "lib/lxc/resource-plan.sh",
+            "lib/runtime/persistent-worker.sh", "lib/lxc/resource-plan.sh", "lib/lxc/readiness.sh",
             "lib/lxc/resource-decisions.sh", "lib/lxc/target-records.sh",
             "lib/lxc/exclusions.sh", "lib/logging/init.sh",
             "lib/logging/write.sh", "lib/i18n/translate.py",
