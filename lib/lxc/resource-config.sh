@@ -5,11 +5,35 @@
 # for temporary changes, which must be able to restore the exact original.
 # Outputs: cores, memory (MiB), rootfs.
 forge_read_explicit_resource_config() {
-  local vmid="$1" config
+  local vmid="$1" config line
+  local seen_cores=false seen_memory=false seen_rootfs=false
   config="$(pct config "$vmid" --current 1)" || { printf 'ERROR: %s\n' "cannot read configuration of LXC $vmid" >&2; return 1; }
-  cores="$(sed -n 's/^cores:[[:space:]]*//p' <<< "$config")"
-  memory="$(sed -n 's/^memory:[[:space:]]*//p' <<< "$config")"
-  rootfs="$(sed -n 's/^rootfs:[[:space:]]*//p' <<< "$config")"
+  cores="" memory="" rootfs=""
+  while IFS= read -r line; do
+    if [[ "$line" =~ ^cores:[[:space:]]*(.*)$ ]]; then
+      if [[ "$seen_cores" == true ]]; then
+        printf 'ERROR: ambiguous CPU configuration of LXC %s\n' "$vmid" >&2
+        return 1
+      fi
+      seen_cores=true
+      cores="${BASH_REMATCH[1]}"
+    elif [[ "$line" =~ ^memory:[[:space:]]*(.*)$ ]]; then
+      if [[ "$seen_memory" == true ]]; then
+        printf 'ERROR: ambiguous RAM configuration of LXC %s\n' "$vmid" >&2
+        return 1
+      fi
+      seen_memory=true
+      memory="${BASH_REMATCH[1]}"
+    elif [[ "$line" =~ ^rootfs:[[:space:]]*(.*)$ ]]; then
+      # Full inspection rejects ambiguous rootfs; temporary CPU/RAM reading
+      # deliberately does not require a valid root volume.
+      if [[ "$seen_rootfs" == true ]]; then
+        rootfs+=$'\n'
+      fi
+      seen_rootfs=true
+      rootfs+="${BASH_REMATCH[1]}"
+    fi
+  done <<< "$config"
   if [[ ( -n "$cores" && ! "$cores" =~ ^[1-9][0-9]{0,6}$ ) ||
         ( -n "$memory" && ! "$memory" =~ ^[1-9][0-9]{0,6}$ ) ]]; then
     printf 'ERROR: invalid CPU or RAM configuration of LXC %s\n' "$vmid" >&2
