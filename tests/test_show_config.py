@@ -9,6 +9,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from git_fixture import commit_defaults
+
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULTS = ROOT / "forge.conf.default"
 LOCK_DEFAULT = 'LOCK_FILE="/run/lock/proxmox-forge.lock"'
@@ -24,6 +26,7 @@ class ShowConfigTests(unittest.TestCase):
         self.checkout = checkout
         self.config_path = checkout / "forge.conf"
         (checkout / "forge.conf.default").write_text(DEFAULTS.read_text(), encoding="utf-8")
+        commit_defaults(checkout)
 
         # Exercise the actual Forge CLI, not a duplicate dispatcher. Only the
         # global lock location is replaced with a private test path.
@@ -88,6 +91,59 @@ class ShowConfigTests(unittest.TestCase):
             self.assertNotIn(key, parsed)
             parsed[key] = (shlex.split("VALUE=" + raw)[0][6:], origin)
         return parsed
+
+    def test_modified_defaults_block_every_cli_entry_point(self):
+        defaults = self.checkout / "forge.conf.default"
+        modified = defaults.read_bytes() + b"\n# local modification\n"
+        defaults.write_bytes(modified)
+        for args in (("show-config",), ("validate-config",), ("help",),
+                     ("back",), ("self-update",), ("host", "update"),
+                     ("lxc", "update", "all"), ("update", "scheduled"),
+                     ("status",), ("history",), ()):
+            with self.subTest(args=args):
+                result = self.run_forge(*args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("forge.conf.default differs", result.stderr)
+                self.assertIn("forge.conf", result.stderr)
+                self.assertEqual(defaults.read_bytes(), modified)
+                self.assertEqual(result.stdout, "")
+
+    def test_assume_unchanged_cannot_hide_local_default_edits(self):
+        subprocess.run(["git", "-C", str(self.checkout), "update-index",
+                        "--assume-unchanged", "forge.conf.default"], check=True)
+        defaults = self.checkout / "forge.conf.default"
+        defaults.write_bytes(defaults.read_bytes() + b"\n# hidden edit\n")
+        result = self.run_forge("help")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("forge.conf.default differs", result.stderr)
+
+    def test_staged_default_edit_blocks_even_with_original_worktree(self):
+        defaults = self.checkout / "forge.conf.default"
+        original = defaults.read_bytes()
+        defaults.write_bytes(original + b"\n# staged edit\n")
+        subprocess.run(["git", "-C", str(self.checkout), "add",
+                        "forge.conf.default"], check=True)
+        defaults.write_bytes(original)
+        result = self.run_forge("help")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("forge.conf.default differs", result.stderr)
+
+    def test_missing_or_symlinked_default_blocks(self):
+        defaults = self.checkout / "forge.conf.default"
+        defaults.unlink()
+        result = self.run_forge("help")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("forge.conf.default differs", result.stderr)
+        defaults.symlink_to(DEFAULTS)
+        result = self.run_forge("help")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(defaults.is_symlink())
+
+    def test_missing_git_baseline_blocks(self):
+        (self.checkout / ".git").rename(self.directory / "saved-git")
+        result = self.run_forge("help")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cannot verify forge.conf.default", result.stderr)
 
     def test_defaults_are_sorted_and_sourced(self):
         result = self.run_forge("show-config")
