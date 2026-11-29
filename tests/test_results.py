@@ -215,8 +215,9 @@ class ResultAggregationTests(unittest.TestCase):
     def invoke(self, mode="lxc", **overrides):
         self.calls_file.unlink(missing_ok=True)
         env = {**self.env, **{key: str(value) for key, value in overrides.items()}}
+        resolved = [env.get("FORGE_TEST_SCHEDULED_LXC", "")] if mode == "scheduled" else []
         result = subprocess.run(
-            ["bash", str(self.root / "lib/workflows/update-all.sh"), mode],
+            ["bash", str(self.root / "lib/workflows/update-all.sh"), mode, *resolved],
             cwd=self.root, env=env, capture_output=True, text=True, check=False,
         )
         calls = ([json.loads(line) for line in self.calls_file.read_text().splitlines()]
