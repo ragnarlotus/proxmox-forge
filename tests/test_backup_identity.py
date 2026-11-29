@@ -92,7 +92,10 @@ class BackupIdentityTests(unittest.TestCase):
             source = ORIGINAL.read_text()
             original_path = '"/etc/pve/lxc/${vmid}.conf"'
             self.assertEqual(source.count(original_path), 1)
-            script = root / "create.sh"
+            script = root / "backup/lxc/create.sh"
+            script.parent.mkdir(parents=True)
+            (script.parent.parent / "backup-jobs.py").symlink_to(
+                ROOT / "lib/backup/backup-jobs.py")
             script.write_text(source.replace(
                 original_path, '"' + str(lxc_dir) + '/${vmid}.conf"'
             ))
