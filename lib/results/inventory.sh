@@ -13,13 +13,6 @@ fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 [[ $# -eq 2 || $# -eq 3 ]] || fail "usage: inventory.sh UPDATE_STOPPED_LXC EXCLUDE [SCHEDULED_UPDATE_LXC]"
 update_stopped="$1"
-exclusions="$2"
-scheduled_scope=false
-scheduled_allowlist=""
-if (( $# == 3 )); then
-  scheduled_scope=true
-  scheduled_allowlist="$3"
-fi
 [[ "$update_stopped" == true || "$update_stopped" == false ]] || fail "invalid stopped-LXC policy"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || fail "could not resolve script directory"

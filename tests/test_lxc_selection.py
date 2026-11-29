@@ -36,17 +36,14 @@ class SelectedLxcScopeTests(unittest.TestCase):
                 value += "template: 1\n"
             (self.config_dir / f"{vmid}.conf").write_text(value, encoding="utf-8")
 
-        # Exercise the actual production listing implementation, changing
-        # only its filesystem fixture locator to avoid touching /etc/pve.
-        original = (ROOT / "lib/lxc/list-targets.sh").read_text(encoding="utf-8")
-        locator = "config_files=(/etc/pve/lxc/*.conf)"
-        self.assertEqual(original.count(locator), 1)
+        # Exercise the shared production collector with isolated config files.
         self.script = scripts / "list-targets.sh"
-        self.script.write_text(
-            original.replace(locator, f"config_files=({self.config_dir}/*.conf)"),
-            encoding="utf-8",
-        )
+        self.script.symlink_to(ROOT / "lib/lxc/list-targets.sh")
+        (scripts / "get-target.sh").symlink_to(ROOT / "lib/lxc/get-target.sh")
         (scripts / "exclusions.sh").symlink_to(ROOT / "lib/lxc/exclusions.sh")
+        original = (ROOT / "lib/lxc/target-records.sh").read_text(encoding="utf-8")
+        (scripts / "target-records.sh").write_text(
+            original.replace("/etc/pve/lxc", str(self.config_dir)), encoding="utf-8")
 
         tools = root / "bin"
         tools.mkdir()
@@ -54,6 +51,7 @@ class SelectedLxcScopeTests(unittest.TestCase):
         pct.write_text(
             '#!/bin/bash\n'
             '[[ "$1" == status && $# == 2 ]] || exit 98\n'
+            'printf "%s\\n" "$2" >> "$TEST_STATUS_CALLS"\n'
             'case "$2" in\n'
             '  113) echo "status: stopped" ;;\n'
             '  100|111|115|120) echo "status: running" ;;\n'
@@ -64,7 +62,9 @@ class SelectedLxcScopeTests(unittest.TestCase):
         pct.chmod(0o755)
         guard = root / "guard.sh"
         guard.write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
+        self.status_calls = root / "status-calls"
         self.env = {
+            "TEST_STATUS_CALLS": str(self.status_calls),
             **os.environ,
             "FORGE_RUNTIME_GUARD": str(guard),
             "FORGE_RUN_ID": "test-run",
@@ -84,6 +84,30 @@ class SelectedLxcScopeTests(unittest.TestCase):
                   for line in result.stdout.splitlines()
                   for field in line.split() if field.startswith("vmid=")]
         self.assertEqual(actual, expected)
+
+    def target(self, *args):
+        self.status_calls.unlink(missing_ok=True)
+        return subprocess.run(
+            ["bash", str(self.script.with_name("get-target.sh")), *args],
+            env=self.env, capture_output=True, text=True, check=False)
+
+    def test_inventory_collects_each_state_once_and_resolves_exact_names(self):
+        result = self.target("--inventory", "all")
+        self.assert_vmids(result, ["100", "111", "113", "115", "120"])
+        self.assertEqual(self.status_calls.read_text().splitlines(),
+                         ["100", "111", "113", "115", "120"])
+        result = self.target("share")
+        self.assert_vmids(result, ["111"])
+        self.assertEqual(self.status_calls.read_text().splitlines(), ["111"])
+        result = self.target("111")
+        self.assert_vmids(result, ["111"])
+        self.assertEqual(self.status_calls.read_text().splitlines(), ["111"])
+        self.assertNotEqual(self.target("--inventory").returncode, 0)
+        (self.config_dir / "115.conf").write_text("hostname: share\n")
+        result = self.target("share")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ambiguous", result.stderr)
+        self.assertFalse(self.status_calls.exists())
 
     def test_default_lists_all_running_non_templates(self):
         self.assert_vmids(self.list(), ["100", "111", "115"])

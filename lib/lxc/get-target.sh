@@ -14,7 +14,7 @@ fail() {
   exit 1
 }
 
-[[ $# -eq 1 ]] || fail "usage: get-target.sh VMID_OR_NAME|--inventory"
+[[ $# -eq 1 || ( $# -eq 2 && "$1" == --inventory && "$2" == all ) ]] || fail "usage: get-target.sh VMID_OR_NAME|--inventory all"
 target="$1"
 [[ -n "$target" ]] || fail "target must not be empty"
 
@@ -25,7 +25,7 @@ run_id="${FORGE_RUN_ID:-}"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 source "$script_dir/target-records.sh" || exit 1
-if [[ "$target" == --inventory ]]; then
+if (( $# == 2 )); then
   forge_lxc_collect_inventory
 else
   forge_lxc_resolve_live "$target"

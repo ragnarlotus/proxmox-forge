@@ -425,10 +425,10 @@ resolve_lxc_ids() {
       fi
       fail "could not resolve LXC target '$target'; no updates started"
     fi
-    [[ "$record" =~ (^|[[:space:]])vmid=([1-9][0-9]*) ]] || fail "invalid LXC target record"
-    vmid="${BASH_REMATCH[2]}"
+    forge_lxc_parse_record "$record" || fail "invalid LXC target record"
+    vmid="$LXC_ID"
     if [[ "$policy" == explicit ]]; then
-      [[ "$record" =~ (^|[[:space:]])template=false($|[[:space:]]) ]] ||
+      [[ "$LXC_TEMPLATE" == false ]] ||
         fail "LXC $vmid is a template and cannot be updated"
     fi
     [[ -z "${resolved_seen[$vmid]+x}" ]] ||
@@ -442,7 +442,7 @@ resolve_lxc_ids() {
 }
 
 collect_lxc_snapshot() {
-  lxc_snapshot="$(bash "$LXC_GET_TARGET_SCRIPT" --inventory)" ||
+  lxc_snapshot="$(bash "$LXC_GET_TARGET_SCRIPT" --inventory all)" ||
     fail "could not read complete LXC inventory; no updates started"
   forge_lxc_load_snapshot "$lxc_snapshot" ||
     fail "invalid LXC inventory; no updates started"
