@@ -23,6 +23,7 @@ lib_dir="$(cd "$script_dir/.." && pwd)" || fail "could not determine lib directo
 info_script="$lib_dir/lxc/get-info.sh"
 root_space_script="$lib_dir/preflight/root-space.sh"
 memory_script="$lib_dir/preflight/memory.sh"
+source "$lib_dir/runtime/record-fields.sh" || fail "could not load record parser"
 source "$lib_dir/config/get.sh" || fail "could not load config"
 config_get || fail "could not load effective config"
 [[ -r "$root_space_script" ]] || fail "space helper is not readable"
@@ -40,11 +41,7 @@ fi
 printf '%s\n' "$info"
 
 declare -A info_fields=()
-for field in $info; do
-  [[ "$field" == *=* ]] || continue
-  key="${field%%=*}"
-  info_fields["$key"]="${field#*=}"
-done
+forge_parse_fields "$info" info_fields || fail "invalid LXC information record"
 
 vmid="${info_fields[vmid]:-}"
 name="${info_fields[name]:-}"
