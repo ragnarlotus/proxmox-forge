@@ -140,6 +140,19 @@ class PermanentResourceTests(unittest.TestCase):
             with self.subTest(extra=extra):
                 self.assert_blocked(self.invoke(**extra))
 
+    def test_exact_host_capacity_boundary_and_invalid_observations(self):
+        # 2048 MiB additional RAM + 128 MiB host reserve.
+        for extra in ({"RESOURCE_HOST_CORES": "invalid"},
+                      {"RESOURCE_HOST_MEMORY_KB": "invalid"},
+                      {"RESOURCE_HOST_MEMORY_KB": "2228223"}):
+            with self.subTest(extra=extra):
+                result = self.invoke(**extra)
+                self.assert_blocked(result)
+                self.assertEqual(result.returncode, 1)
+        result = self.invoke(RESOURCE_HOST_CORES="2",
+                             RESOURCE_HOST_MEMORY_KB="2228224")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_refuse_non_storage_backed_rootfs(self):
         self.assert_blocked(self.invoke(volume="/srv/rootfs"))
 
