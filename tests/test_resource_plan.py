@@ -149,8 +149,10 @@ class ResourcePlanTests(unittest.TestCase):
         self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=true\n"
                                "UPDATE_LXC_IF_APPLICATION_UPDATE=true\n")
         result = self.invoke("111", "100", PLAN_DEFICIENT="111,100",
-                             PLAN_AVAILABILITY="current")
+                             PLAN_AVAILABILITY="current app_slug=trek app_version=5.2.2")
         rows = self.decisions(result)
+        self.assertEqual([r["app_version"] for r in rows], ["5.2.2"] * 2)
+        self.assertEqual([r["app_slug"] for r in rows], ["trek"] * 2)
         self.assertEqual([(r["decision"], r["reason"]) for r in rows],
                          [("skip", "no_updates_available")] * 2)
         self.assertNotIn("Authorize", result.stderr)
@@ -166,6 +168,13 @@ class ResourcePlanTests(unittest.TestCase):
                 self.assertEqual(self.decisions(result)[0]["decision"], "approved")
                 self.assertIn(["requirements", "100"], self.calls())
                 self.assert_restored()
+
+    def test_version_metadata_preserved_for_pending_target(self):
+        self.config.write_text("UPDATE_LXC_IF_APPLICATION_UPDATE=true\n")
+        result = self.invoke("100", PLAN_AVAILABILITY="pending app_slug=caddy app_version=v2.11.6")
+        row = self.decisions(result)[0]
+        self.assertEqual((row["decision"], row["app_slug"], row["app_version"]),
+                         ("ready", "caddy", "v2.11.6"))
 
     def test_manual_accept_and_refuse_in_order_with_no_resource_mutation(self):
         result = self.invoke("111", "100", "115", answers="y\nn\n",

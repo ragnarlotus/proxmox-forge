@@ -98,6 +98,48 @@ class ApplicationVersionTests(unittest.TestCase):
             capture_output=True, text=True, check=False,
         )
 
+    def test_preflight_observation_avoids_duplicate_installed_probes(self):
+        # Unexpected reads make the helper fail visibly. A native probe is
+        # already the preferred evidence, while a generic release marker is
+        # sufficient when there is no native version adapter.
+        native = self.run_bash(
+            'forge_app_probe() { echo unexpected >&2; return 1; }; '
+            'forge_app_marker_version() { echo unexpected >&2; return 1; }; '
+            'forge_app_read_version 101 pihole probe v6.6')
+        self.assertEqual(native.returncode, 0, native.stderr)
+        self.assertEqual(native.stdout.strip(), "v6.6")
+        self.assertEqual(native.stderr, "")
+        generic = self.run_bash(
+            'forge_app_marker_version() { echo unexpected >&2; return 1; }; '
+            'forge_app_read_version 101 trek marker 5.2.2')
+        self.assertEqual(generic.returncode, 0, generic.stderr)
+        self.assertEqual(generic.stdout.strip(), "5.2.2")
+        self.assertEqual(generic.stderr, "")
+        missing = self.run_bash(
+            'forge_app_marker_version() { echo unexpected >&2; return 1; }; '
+            'forge_app_read_version 101 trek marker -')
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertEqual(missing.stderr, "")
+        preferred = self.run_bash(
+            'forge_app_read_version 101 caddy marker v1.0',
+            APP_TEST_OUTPUT="v2.0")
+        self.assertEqual(preferred.stdout.strip(), "v2.0")
+
+    def test_planned_version_replaces_initial_probe_but_not_final_observation(self):
+        result = self.run_bash(
+            'forge_app_detect_slug() { echo unexpected >&2; return 1; }; '
+            'forge_app_begin 101 /usr/bin/update caddy v1.2.3; '
+            'forge_app_finalize 101; '
+            'printf "%s|%s|%s\\n" "$FORGE_APP_SLUG" "$FORGE_APP_BEFORE" "$FORGE_APP_AFTER"',
+            APP_TEST_OUTPUT="v1.2.4")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "caddy|v1.2.3|v1.2.4")
+        self.assertEqual(result.stderr, "")
+        unrelated = self.run_bash(
+            'forge_app_begin 101 /usr/local/bin/other caddy v1.2.3; '
+            'printf "%s|%s\\n" "$FORGE_APP_SLUG" "$FORGE_APP_BEFORE"')
+        self.assertEqual(unrelated.stdout.strip(), "|-")
+
     def test_hook_version_observation_does_not_finalize_or_fetch_changelog(self):
         log = self.base / "curl-calls"
         for version, expected in (("v1.2.3", 1), ("v1.2.4", 0), ("", 2)):

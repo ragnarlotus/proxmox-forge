@@ -28,7 +28,7 @@ esac
 slug="$(forge_app_parse_slug "$launcher")" || exit 2
 [[ "$slug" =~ ^[a-z0-9_-]+$ ]] || exit 2
 # With the application condition disabled, collect only installed-version
-# evidence for the final results. No release query or package refresh.
+# evidence for the final results. No availability check or APT refresh.
 if [[ "$mode" == version-only ]]; then
   if version="$(forge_app_read_version "$vmid" "$slug")"; then
     printf 'app_slug=%s app_version=%s\n' "$slug" "$version"

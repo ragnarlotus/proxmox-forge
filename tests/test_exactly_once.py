@@ -146,7 +146,9 @@ class ExactlyOnceTests(unittest.TestCase):
                 target.write_text(
                     'FORGE_APP_BEFORE="-"; FORGE_APP_AFTER="-"; FORGE_APP_REPOSITORY="-"; FORGE_APP_FINISHED=false\n'
                     'forge_app_begin() {\n'
-                    '  FORGE_APP_BEFORE="${FORGE_TEST_APP_BEFORE:-1.0}"\n'
+                    '  if [[ -n "${FORGE_TEST_APP_CALLS:-}" ]]; then printf "%s|%s\\n" "${3:-}" "${4:--}" >> "$FORGE_TEST_APP_CALLS"; fi\n'
+                    '  FORGE_APP_BEFORE="${4:--}"\n'
+                    '  if [[ "$FORGE_APP_BEFORE" == "-" ]]; then FORGE_APP_BEFORE="${FORGE_TEST_APP_BEFORE:-1.0}"; fi\n'
                     '  FORGE_APP_REPOSITORY="${FORGE_TEST_APP_REPOSITORY:-https://github.com/pi-hole/pi-hole}"\n'
                     '}\n'
                     'forge_app_builtin_changed() {\n'
@@ -316,7 +318,7 @@ class ExactlyOnceTests(unittest.TestCase):
         plan = self.root / "no-updates-plan"
         plan.write_text(
             "plan\tresource_plan vmid=111 name=share initial_state=stopped "
-            "decision=skip reason=no_updates_available\n"
+            "app_slug=trek app_version=5.2.2 decision=skip reason=no_updates_available\n"
             "meta\tresource_plan_complete\ttrue\n")
         result, steps, _ = self.invoke(FORGE_RESOURCE_PLAN_READY="true",
                                        FORGE_LOCK_FILE=str(plan),
@@ -325,6 +327,26 @@ class ExactlyOnceTests(unittest.TestCase):
         self.assertEqual(steps, [])
         self.assertIn("selected=false attempted=false status=SKIPPED reason=no_updates_available", result.stdout)
         self.assertIn("no updates available", result.stdout)
+        self.assertIn("app_before=5.2.2 app_after=5.2.2 app_repository=-", result.stdout)
+
+    def test_initial_version_is_reused_for_update_and_post_hook_baseline(self):
+        self.add_hook("post-update")
+        plan = self.resource_plan()
+        lock = Path(plan["FORGE_LOCK_FILE"])
+        lock.write_text(lock.read_text().replace(
+            " decision=", " app_slug=trek app_version=5.2.1 decision="))
+        calls = self.root / "app-probes"
+        result, _, _ = self.invoke(**plan, FORGE_TEST_APP_CALLS=str(calls),
+                                  FORGE_TEST_APP_AFTER="5.2.2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("app_before=5.2.1 app_after=5.2.2", result.stdout)
+        self.assertEqual(calls.read_text().splitlines(), ["trek|5.2.1"])
+        self.add_hook("pre-update")
+        calls.unlink()
+        result, _, _ = self.invoke(**plan, FORGE_TEST_APP_CALLS=str(calls),
+                                  FORGE_TEST_APP_AFTER="5.2.2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls.read_text().splitlines(), ["trek|5.2.1", "|-"])
 
     def test_runtime_update_requires_resource_plan(self):
         result, steps, _ = self.invoke(FORGE_RUNTIME_CONFIG_READY="true")

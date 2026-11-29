@@ -34,10 +34,15 @@ class AvailabilityTests(unittest.TestCase):
         for kind in ("package", "application"):
             (self.preflight / f"{kind}-updates.sh").write_text(
                 f'#!/bin/bash\nprintf "{kind}\\n" >> "$TEST_CALLS"\n'
-                f'if [[ "{kind}" == application ]]; then printf "%s\\n" "$2" > "$TEST_CALLS.status"; fi\n'
+                f'if [[ "{kind}" == application ]]; then\n'
+                '  printf "%s\\n" "$2" > "$TEST_CALLS.status"\n'
+                '  printf "%s\\n" "${TEST_APP_METADATA:-}"\n'
+                '  if [[ "${3:-}" == version-only ]]; then exit 0; fi\n'
+                'fi\n'
                 f'exit "$TEST_{kind.upper()}_STATUS"\n')
 
-    def gate(self, packages, application, package_status=1, app_status=1, hooks=True):
+    def gate(self, packages, application, package_status=1, app_status=1, hooks=True,
+             metadata=""):
         calls = self.root / "calls"
         calls.unlink(missing_ok=True)
         (self.root / "calls.status").unlink(missing_ok=True)
@@ -46,7 +51,8 @@ class AvailabilityTests(unittest.TestCase):
              str(packages).lower(), str(application).lower(), str(hooks).lower(),
              str(self.hooks)], env={**self.env,
                                     "TEST_PACKAGE_STATUS": str(package_status),
-                                    "TEST_APPLICATION_STATUS": str(app_status)},
+                                    "TEST_APPLICATION_STATUS": str(app_status),
+                                    "TEST_APP_METADATA": metadata},
             capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout.strip(), calls.read_text().splitlines() if calls.exists() else []
@@ -61,10 +67,26 @@ class AvailabilityTests(unittest.TestCase):
                 result, calls = self.gate(packages, application, ps, aps)
                 self.assertEqual(result, expected)
                 self.assertEqual("package" in calls, packages)
-                self.assertEqual("application" in calls, application and not (packages and ps == 0))
+                self.assertEqual("application" in calls,
+                                 (application and not (packages and ps == 0))
+                                 or (packages and not application and ps == 1))
                 if "application" in calls:
                     self.assertEqual((self.root / "calls.status").read_text().strip(),
                                      str(ps) if packages else "unchecked")
+
+    def test_availability_carries_only_valid_installed_version_metadata(self):
+        metadata = "app_slug=trek app_version=5.2.2"
+        for status, name in ((0, "pending"), (1, "current"), (2, "unknown")):
+            self.assertEqual(self.gate(True, True, app_status=status, metadata=metadata)[0],
+                             name + " " + metadata)
+        # Reporting a version in packages-only mode does not enable the
+        # application availability condition.
+        self.assertEqual(self.gate(True, False, app_status=0, metadata=metadata)[0],
+                         "current " + metadata)
+        self.assertEqual(self.gate(True, True, metadata="app_slug=trek app_version=bad data")[0],
+                         "current")
+        self.assertEqual(self.gate(True, True, package_status=0, metadata=metadata),
+                         ("pending", ["package"]))
 
     def test_hooks_override_gate_except_conditional_post_update(self):
         post = self.hooks / "111" / "post-update"
@@ -170,6 +192,26 @@ class ReleaseProbeTests(unittest.TestCase):
                 patch.object(releases, "marker", side_effect=ValueError("missing")):
             self.assertEqual(releases.inspect("111", "app"), releases.UNKNOWN)
 
+    def test_release_inspection_exports_only_primary_installed_version(self):
+        script = ('if check_for_gh_release "dependency" "org/dep"; then\n'
+                  'if check_for_gh_release "app" "org/app"; then')
+        for installed, status, version in (("1.2.2", releases.PENDING, "1.2.2"),
+                                           ("1.2.3", releases.CURRENT, "1.2.3"),
+                                           ("pending", releases.PENDING, "-")):
+            observed = {}
+            with patch.object(releases, "download", return_value=script), \
+                    patch.object(releases, "marker", side_effect=["1.2.3", installed]) as marker, \
+                    patch.object(releases, "latest", return_value="v1.2.3"):
+                self.assertEqual(releases.inspect("111", "app", observation=observed), status)
+                self.assertEqual(observed, {"kind": "marker", "version": version})
+                self.assertEqual(marker.call_count, 2)
+        with patch.object(releases, "download", return_value=script), \
+                patch.object(releases, "marker", side_effect=["1.2.3", "1.2.2"]), \
+                patch.object(releases, "latest", side_effect=["v1.2.3", ValueError("offline")]):
+            observed = {}
+            self.assertEqual(releases.inspect("111", "app", observation=observed), releases.UNKNOWN)
+            self.assertEqual(observed, {"kind": "marker", "version": "1.2.2"})
+
     def test_pin_queries_exact_tag_not_latest(self):
         with patch.object(releases, "download",
                           return_value='{"tag_name":"v1.2.3","draft":false,"prerelease":false}') as fetch:
@@ -236,8 +278,11 @@ class ReviewedUpdaterTests(unittest.TestCase):
                                  ("https://downloads.plex.tv/repo/deb", releases.PENDING),
                                  ("unexpected", releases.UNKNOWN),
                                  ("https://repo.plex.tv/deb/", releases.CURRENT)):
-            with patch.object(releases, "guest", side_effect=[layout, "ii"]):
-                self.assertEqual(releases.plex_state("111", releases.CURRENT), expected)
+            with patch.object(releases, "guest", side_effect=[layout, "ii \t1.43.5.11079"]):
+                observed = {}
+                self.assertEqual(releases.plex_state("111", releases.CURRENT, observed), expected)
+                if expected == releases.CURRENT:
+                    self.assertEqual(observed, {"kind": "probe", "version": "1.43.5.11079"})
 
     def test_pihole_requires_all_three_fresh_stable_components(self):
         lines = []
@@ -250,7 +295,9 @@ class ReviewedUpdaterTests(unittest.TestCase):
                                  (data.replace("FTL_BRANCH=master", "FTL_BRANCH=development"), releases.UNKNOWN),
                                  (data.replace("GITHUB_FTL_VERSION=v6.6", "GITHUB_FTL_VERSION=null"), releases.UNKNOWN)):
             with patch.object(releases, "guest", return_value=output) as guest:
-                self.assertEqual(releases.pihole_state("111"), expected)
+                observed = {}
+                self.assertEqual(releases.pihole_state("111", observed), expected)
+                self.assertEqual(observed, {"kind": "probe", "version": "v6.6"})
                 self.assertIn("updatechecker", guest.call_args.args[-1])
                 self.assertNotIn("-up", guest.call_args.args[-1])
 
