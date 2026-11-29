@@ -63,6 +63,36 @@ class MemoryPreflightTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("invalid available-memory value", result.stderr)
 
+    def test_numeric_measurement_range_and_decimal_normalization(self):
+        for raw, expected in (("000131072", "131072"), ("9223372036854775807", "9223372036854775807")):
+            with self.subTest(raw=raw):
+                result = self.invoke("host", 128, value=raw)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("memory=ok", result.stdout)
+                self.assertIn("available_kb=" + expected + " ", result.stdout)
+        for raw in ("9223372036854775808", "18446744073709682688", "9" * 100):
+            with self.subTest(raw=raw):
+                result = self.invoke("host", 128, value=raw)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("invalid available-memory value", result.stderr)
+                self.assertEqual(result.stdout, "")
+        result = self.invoke("host", 128, value="0000")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("insufficient available memory", result.stderr)
+
+    def test_threshold_range_and_exact_upper_boundary(self):
+        for threshold in ("0", "-1", "01", "1.5", "1048577", "9" * 100):
+            with self.subTest(threshold=threshold):
+                result = self.invoke("host", threshold, value="1073741824")
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("minimum", result.stderr)
+                self.assertEqual(result.stdout, "")
+        result = self.invoke("host", 1048576, value="1073741824")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.invoke("host", 1048576, value="1073741823")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("insufficient available memory", result.stderr)
+
     def test_guest_inspection_failure_blocks(self):
         result = self.invoke("111", 128, pct_failure=True)
         self.assertNotEqual(result.returncode, 0)
