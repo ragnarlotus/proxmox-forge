@@ -62,7 +62,7 @@ required before LXC mutation even if automatic rollback is disabled.
 | `LANGUAGE` | `en` or `es`, default `en` | Language for Forge-owned terminal presentations and email messages. Stable technical logs and JSON are unaffected; see [Languages](../i18n/README.md). |
 | `UPDATE_HOST` | Boolean: `true` or `false` | Enable local Proxmox host updates. |
 | `SCHEDULED_UPDATE_HOST` | Boolean, default `false` | Allow host updates in the separate scheduled workflow. |
-| `SCHEDULED_UPDATE_LXC` | Empty string or comma-separated numeric VMIDs | Positive allowlist for scheduled LXC updates, independent of manual discovery. |
+| `SCHEDULED_UPDATE_LXC` | Empty string or comma-separated exact VMIDs/hostnames | Positive allowlist for scheduled LXC updates, independent of manual discovery. Mixed names and IDs are accepted; missing, ambiguous or duplicate resolved targets abort before updates. |
 | `PERSISTENT_UPDATE_SESSION` | Boolean, default `false` | Opt into systemd-managed tmux sessions for **manual updates only**. Requires a working independent systemd service and tmux for the executing user; otherwise updates fail before mutation. Use `forge back` while running or `forge history` after completion. |
 | `CHECK_FORGE_UPDATES_BEFORE_UPDATE` | Boolean, default `true` | Before manual interactive host/LXC/bulk updates, check whether a newer Forge `main` revision exists and ask whether to update Forge first. Set `false` in local `forge.conf` to disable. Scheduled and noninteractive runs never prompt or automatically self-update. |
 | `EMAIL_NOTIFICATIONS` | Boolean; default `false` | Master switch for Proxmox root-mail notifications, independent of manual/scheduled policies. |
