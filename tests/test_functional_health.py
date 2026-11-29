@@ -47,6 +47,7 @@ class FunctionalHealthTests(unittest.TestCase):
         lxc.mkdir(parents=True)
         (lxc / "health.sh").symlink_to(ROOT / "lib/lxc/health.sh")
         (lxc / "health-scripts.sh").symlink_to(ROOT / "lib/lxc/health-scripts.sh")
+        (lxc / "script-files.sh").symlink_to(ROOT / "lib/lxc/script-files.sh")
         (lxc / "get-state.sh").write_text(
             '#!/bin/bash\nprintf "%s\\n" "$FORGE_TEST_STATE"\n', encoding="utf-8",
         )
@@ -114,6 +115,7 @@ class FunctionalHealthTests(unittest.TestCase):
         self.script("01-first.sh", "printf 'first\\n'\n")
         self.script("notes.txt", "printf 'never\\n'\n")
         self.script("03-backup.sh~", "printf 'never\\n'\n")
+        self.script(".hidden.sh", "exit 97\n")
         result, calls = self.invoke(FORGE_TEST_INIT="systemd")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertLess(result.stdout.index("first"), result.stdout.index("second"))
