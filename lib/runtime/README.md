@@ -13,6 +13,13 @@ after lock handoff; the authorization launcher does not need it. Host identity,
 requirements, bulk results and log paths reuse that observation. Host backups
 still obtain the distinct short hostname independently.
 
+The shared `runtime/record-fields.sh` parser reads whitespace-delimited
+`key=value` records without shell evaluation or pathname expansion. Empty
+values and additional equals signs are preserved; bare tokens are ignored.
+Malformed keys and repeated fields are rejected. Target identity, required
+fields, allowed values and authorization remain the responsibility of the
+domain-specific validators.
+
 The active lock is held on file descriptor 200 throughout an invocation.
 Forge's internal helpers inherit it to validate the runtime guard. Every `pct exec` boundary closes descriptor 200 **for the
 spawned guest command only**, after its owning Forge helper has passed that
