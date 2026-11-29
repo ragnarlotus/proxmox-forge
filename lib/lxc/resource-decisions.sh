@@ -4,7 +4,7 @@
 forge_resource_load_plan() {
   local line row id name state decision reason cores rcpu memory rmem disk bytes rdisk acpu amem adisk
   local complete=0 short short_end full original_row app_slug app_version
-  local app_pattern='^(resource_plan vmid=[1-9][0-9]* name=[A-Za-z0-9][A-Za-z0-9_.-]* initial_state=(running|stopped)) app_slug=([a-z0-9_-]+) app_version=(v?[0-9][A-Za-z0-9._+~:-]{0,127}) (decision=.*)$'
+  local app_pattern='^(resource_plan vmid=[1-9][0-9]* name=[A-Za-z0-9][A-Za-z0-9_.-]* initial_state=(running|stopped)) app_slug=([a-z0-9_-]+) app_version=(-|v?[0-9][A-Za-z0-9._+~:-]{0,127}) (decision=.*)$'
   declare -ga FORGE_PLAN_IDS=()
   declare -gA FORGE_PLAN_NAME=() FORGE_PLAN_STATE=() FORGE_PLAN_DECISION=() FORGE_PLAN_REASON=()
   declare -gA FORGE_PLAN_LIMITS=() FORGE_PLAN_DETAIL=() FORGE_PLAN_ROWS=()
@@ -22,6 +22,7 @@ forge_resource_load_plan() {
     app_slug="" app_version="-"
     if [[ "$row" =~ $app_pattern ]]; then
       app_slug="${BASH_REMATCH[3]}" app_version="${BASH_REMATCH[4]}"
+      [[ "$app_slug" != "-" || "$app_version" == "-" ]] || return 1
       row="${BASH_REMATCH[1]} ${BASH_REMATCH[5]}"
     fi
     if [[ "$row" =~ $full ]]; then

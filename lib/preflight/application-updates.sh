@@ -2,31 +2,22 @@
 # 0 pending, 1 confirmed no application release, 2 unknown.
 set -u
 [[ -r "${FORGE_RUNTIME_GUARD:-}" ]] && bash "$FORGE_RUNTIME_GUARD" || exit 2
-[[ $# -ge 1 && $# -le 3 && "$1" =~ ^[1-9][0-9]*$ ]] || exit 2
+[[ $# -ge 1 && $# -le 4 && "$1" =~ ^[1-9][0-9]*$ ]] || exit 2
 vmid="$1"
 package_status="${2:-unchecked}"
 mode="${3:-availability}"
 [[ "$package_status" =~ ^(0|1|2|unchecked)$ && "$mode" =~ ^(availability|version-only)$ ]] || exit 2
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 source "$script_dir/../results/application.sh" || exit 2
-launcher="$(timeout 15 pct exec "$vmid" -- sh -c '
-  if [ ! -x /usr/bin/update ]; then
-    printf "absent\n"
-  else
-    for addon in /usr/local/bin/update_*; do
-      [ ! -e "$addon" ] || { printf "addons\n"; exit 0; }
-    done
-    printf "present\n"
-    head -c 8192 /usr/bin/update
-  fi
-' </dev/null 200>&- 2>/dev/null)" || exit 2
-case "$launcher" in
-  absent) exit 1 ;;
-  present$'\n'*) launcher="${launcher#*$'\n'}" ;;
-  *) exit 2 ;;
-esac
-slug="$(forge_app_parse_slug "$launcher")" || exit 2
-[[ "$slug" =~ ^[a-z0-9_-]+$ ]] || exit 2
+launcher="${4:-}"
+if [[ -z "$launcher" ]]; then
+  launcher="$(forge_app_inspect_launcher "$vmid")" || exit 2
+fi
+forge_app_load_launcher "$launcher" || exit 2
+[[ "$FORGE_LAUNCHER_KIND" != error ]] || exit 2
+[[ "$FORGE_LAUNCHER_EXECUTABLE" == true ]] || exit 1
+[[ "$FORGE_LAUNCHER_ADDONS" == false && "$FORGE_LAUNCHER_KIND" == official ]] || exit 2
+slug="$FORGE_LAUNCHER_SLUG"
 # With the application condition disabled, collect only installed-version
 # evidence for the final results. No availability check or APT refresh.
 if [[ "$mode" == version-only ]]; then
