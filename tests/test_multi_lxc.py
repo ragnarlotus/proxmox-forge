@@ -37,8 +37,9 @@ class ExplicitMultiLxcTests(unittest.TestCase):
         self.assertEqual(self.calls_of(calls, "list"), [])
         self.assertEqual(self.calls_of(calls, "host"), [])
         self.assertEqual(self.calls_of(calls, "preflight"), [["115", "100"]])
-        self.assertEqual(self.calls_of(calls, "space"), [["115", "1024"], ["100", "1024"]])
-        self.assertEqual(self.calls_of(calls, "memory"), [["115", "128"], ["100", "128"]])
+        self.assertEqual(self.calls_of(calls, "capacity"), [["115"], ["100"]])
+        self.assertEqual(self.calls_of(calls, "space"), [["115", "1024", "2097267"], ["100", "1024", "2097252"]])
+        self.assertEqual(self.calls_of(calls, "memory"), [["115", "128", "262259"], ["100", "128", "262244"]])
         self.assertEqual(self.calls_of(calls, "lxc"),
                          [["115", "explicit"], ["100", "explicit"]])
         rows = {row["vmid"]: row for row in self.inventory(result)}
@@ -67,8 +68,9 @@ class ExplicitMultiLxcTests(unittest.TestCase):
             ["111", "100"], FORGE_TEST_STOPPED_VMIDS="111",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.calls_of(calls, "space"), [["100", "1024"]])
-        self.assertEqual(self.calls_of(calls, "memory"), [["100", "128"]])
+        self.assertEqual(self.calls_of(calls, "capacity"), [["100"]])
+        self.assertEqual(self.calls_of(calls, "space"), [["100", "1024", "2097252"]])
+        self.assertEqual(self.calls_of(calls, "memory"), [["100", "128", "262244"]])
         self.assertEqual(self.calls_of(calls, "preflight"), [["111", "100"]])
         self.assertEqual(self.calls_of(calls, "lxc"),
                          [["111", "explicit"], ["100", "explicit"]])

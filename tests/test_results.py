@@ -63,16 +63,34 @@ with Path(os.environ["FORGE_TEST_CALLS"]).open("a") as log:
 
 if kind == "list":
     sys.exit("redundant target selection")
+elif kind == "capacity":
+    if len(args) != 1:
+        sys.exit("unexpected capacity scope")
+    vmid = args[0]
+    if vmid == os.environ.get("FORGE_TEST_CAPACITY_FAILURE"):
+        sys.exit(42)
+    if vmid == os.environ.get("FORGE_TEST_CAPACITY_MALFORMED"):
+        print("invalid record")
+        sys.exit(0)
+    space = "0" if vmid == os.environ.get("FORGE_TEST_LOW_SPACE_VMID") else str(2097152 + int(vmid))
+    memory = "0" if vmid == os.environ.get("FORGE_TEST_LOW_MEMORY_VMID") else str(262144 + int(vmid))
+    if vmid == os.environ.get("FORGE_TEST_MISSING_MEMORY"):
+        memory = "unknown"
+    print(f"root_free_kb={space} mem_available_kb={memory}")
 elif kind == "space":
-    if len(args) != 2 or args[1] != "1024":
+    if len(args) != 3 or args[1] != "1024":
         sys.exit("unexpected space threshold")
-    if args[0] == os.environ.get("FORGE_TEST_LOW_SPACE_VMID", "FORGE_TEST_LOW_MEMORY_VMID"):
+    if args[2] != "0" and args[2] != str(2097152 + int(args[0])):
+        sys.exit("unexpected space observation")
+    if args[2] == "0":
         print("ERROR: insufficient root space", file=sys.stderr)
         sys.exit(1)
 elif kind == "memory":
-    if len(args) != 2 or args[1] != "128":
+    if len(args) != 3 or args[1] != "128":
         sys.exit("unexpected memory threshold")
-    if args[0] == os.environ.get("FORGE_TEST_LOW_MEMORY_VMID"):
+    if args[2] not in ("0", "unknown", str(262144 + int(args[0]))):
+        sys.exit("unexpected memory observation")
+    if args[2] in ("0", "unknown"):
         print("ERROR: insufficient available memory", file=sys.stderr)
         sys.exit(1)
 elif kind == "preflight":
@@ -135,6 +153,7 @@ class ResultAggregationTests(unittest.TestCase):
             "host/update.sh": "host",
             "lxc/list-targets.sh": "list",
             "config/conflicts.sh": "preflight",
+            "preflight/lxc-capacity.sh": "capacity",
             "preflight/root-space.sh": "space",
             "preflight/memory.sh": "memory",
             "lxc/update.sh": "lxc",
@@ -244,7 +263,7 @@ class ResultAggregationTests(unittest.TestCase):
         result, calls = self.invoke("all", **plan, FORGE_TEST_LOW_SPACE_VMID="100")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([c["args"] for c in calls if c["kind"] == "lxc"], [["115", "scope"]])
-        self.assertEqual([c["args"] for c in calls if c["kind"] == "space"], [["115", "1024"]])
+        self.assertEqual([c["args"] for c in calls if c["kind"] == "space"], [["115", "1024", "2097267"]])
         rows = {row["vmid"]: row for row in self.inventory(result)}
         self.assertEqual(rows["100"]["status"], "SKIPPED")
         self.assertEqual(rows["100"]["attempted"], "false")
@@ -697,12 +716,15 @@ class ResultAggregationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assert_calls(calls, [
             ("inventory", ["false", ""]),
-            ("space", ["100", "1024"]),
-            ("space", ["111", "1024"]),
-            ("space", ["115", "1024"]),
-            ("memory", ["100", "128"]),
-            ("memory", ["111", "128"]),
-            ("memory", ["115", "128"]),
+            ("capacity", ["100"]),
+            ("space", ["100", "1024", "2097252"]),
+            ("capacity", ["111"]),
+            ("space", ["111", "1024", "2097263"]),
+            ("capacity", ["115"]),
+            ("space", ["115", "1024", "2097267"]),
+            ("memory", ["100", "128", "262244"]),
+            ("memory", ["111", "128", "262255"]),
+            ("memory", ["115", "128", "262259"]),
             ("preflight", ["100", "111", "115"]),
             ("lxc", ["100", "scope"]),
             ("lxc", ["111", "scope"]),
@@ -751,12 +773,15 @@ class ResultAggregationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 42)
         self.assert_calls(calls, [
             ("inventory", ["false", ""]),
-            ("space", ["100", "1024"]),
-            ("space", ["111", "1024"]),
-            ("space", ["115", "1024"]),
-            ("memory", ["100", "128"]),
-            ("memory", ["111", "128"]),
-            ("memory", ["115", "128"]),
+            ("capacity", ["100"]),
+            ("space", ["100", "1024", "2097252"]),
+            ("capacity", ["111"]),
+            ("space", ["111", "1024", "2097263"]),
+            ("capacity", ["115"]),
+            ("space", ["115", "1024", "2097267"]),
+            ("memory", ["100", "128", "262244"]),
+            ("memory", ["111", "128", "262255"]),
+            ("memory", ["115", "128", "262259"]),
             ("preflight", ["100", "111", "115"]),
             ("host", []),
             ("lxc", ["100", "scope"]),
@@ -820,7 +845,7 @@ class ResultAggregationTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 1)
         self.assertEqual([c["kind"] for c in calls],
-                         ["inventory", "space", "space", "space", "memory", "memory", "memory", "preflight", "host", "lxc", "lxc", "lxc"])
+                         ["inventory", "capacity", "space", "capacity", "space", "capacity", "space", "memory", "memory", "memory", "preflight", "host", "lxc", "lxc", "lxc"])
         self.assertIn("update_all_stage=success stage=host exit_code=0", result.stdout)
         self.assertIn("update_all=failed stage=lxc total=3 succeeded=2 failed=1 exit_code=1",
                       result.stdout)
@@ -828,21 +853,40 @@ class ResultAggregationTests(unittest.TestCase):
     def test_preflight_failure_blocks_every_mutating_target(self):
         result, calls = self.invoke("all", FORGE_TEST_CONFLICT="true")
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual([c["kind"] for c in calls], ["inventory", "space", "space", "space", "memory", "memory", "memory", "preflight"])
+        self.assertEqual([c["kind"] for c in calls], ["inventory", "capacity", "space", "capacity", "space", "capacity", "space", "memory", "memory", "memory", "preflight"])
         self.assertIn("CONFLICT: LXC 111:", result.stderr)
 
     def test_low_space_blocks_host_and_all_guests(self):
         result, calls = self.invoke("all", FORGE_TEST_LOW_SPACE_VMID="111")
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual([c["kind"] for c in calls], ["inventory", "space", "space"])
+        self.assertEqual([c["kind"] for c in calls], ["inventory", "capacity", "space", "capacity", "space"])
         self.assertIn("space preflight failed", result.stderr)
 
     def test_low_memory_blocks_host_and_all_guests(self):
         result, calls = self.invoke("all", FORGE_TEST_LOW_MEMORY_VMID="111")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual([c["kind"] for c in calls],
-                         ["inventory", "space", "space", "space", "memory", "memory"])
+                         ["inventory", "capacity", "space", "capacity", "space", "capacity", "space", "memory", "memory"])
         self.assertIn("memory preflight failed", result.stderr)
+
+    def test_capacity_query_failure_or_malformed_output_blocks_all_mutation(self):
+        for failure in ("FORGE_TEST_CAPACITY_FAILURE", "FORGE_TEST_CAPACITY_MALFORMED"):
+            with self.subTest(failure=failure):
+                result, calls = self.invoke("all", **{failure: "111"})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual([c["kind"] for c in calls],
+                                 ["inventory", "capacity", "space", "capacity"])
+                self.assertTrue(all(r["status"] == "NOT_RUN" for r in self.inventory(result)))
+
+    def test_missing_memory_preserves_independent_resource_validation(self):
+        result, calls = self.invoke("all", FORGE_TEST_MISSING_MEMORY="111")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("memory preflight failed", result.stderr)
+        self.assertEqual([c["args"] for c in calls if c["kind"] == "capacity"],
+                         [["100"], ["111"], ["115"]])
+        self.assertEqual([c["args"] for c in calls if c["kind"] == "memory"],
+                         [["100", "128", "262244"], ["111", "128", "unknown"]])
+        self.assertFalse(any(c["kind"] in ("host", "lxc") for c in calls))
 
     def test_no_running_guests_still_reports_success(self):
         result, calls = self.invoke(FORGE_TEST_VMIDS="")
@@ -869,7 +913,7 @@ class ResultAggregationTests(unittest.TestCase):
             FORGE_TEST_STOPPED_VMIDS="111", FORGE_TEST_EXCLUDE="115",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        for kind in ("space", "memory"):
+        for kind in ("capacity", "space", "memory"):
             self.assertEqual([c["args"][0] for c in calls if c["kind"] == kind], ["100"])
         self.assertEqual([c["args"] for c in calls if c["kind"] == "preflight"],
                          [["100", "111"]])
@@ -882,7 +926,7 @@ class ResultAggregationTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([c["kind"] for c in calls],
-                         ["inventory", "space", "space", "space", "memory", "memory", "memory", "preflight", "lxc", "lxc", "lxc"])
+                         ["inventory", "capacity", "space", "capacity", "space", "capacity", "space", "memory", "memory", "memory", "preflight", "lxc", "lxc", "lxc"])
         self.assertIn("update_all_stage=skipped stage=host reason=disabled",
                       result.stdout)
 
@@ -905,8 +949,9 @@ class ResultAggregationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([(c["kind"], c["args"]) for c in calls], [
             ("inventory", ["false", "111,115"]),
-            ("space", ["100", "1024"]),
-            ("memory", ["100", "128"]),
+            ("capacity", ["100"]),
+            ("space", ["100", "1024", "2097252"]),
+            ("memory", ["100", "128", "262244"]),
             ("preflight", ["100"]),
             ("host", []),
             ("lxc", ["100", "scope"]),
