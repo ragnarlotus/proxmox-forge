@@ -102,6 +102,14 @@ elif [[ "$mode" == selected ]]; then
   selection_args=(true "")
 fi
 
+preflight_check() {
+  if [[ "${FORGE_UI_UNIFIED:-}" == true ]]; then
+    printf 'preflight=check name=%s\n' "$1"
+  fi
+}
+
+preflight_check revalidate_scope
+
 # F220: build a read-only inventory independently of the selected target scope.
 # Neither selection nor mutation semantics may depend on the reporting model.
 # shellcheck source=/dev/null
@@ -325,6 +333,7 @@ if [[ "${FORGE_RUNTIME_CONFIG_READY:-}" == true || "${FORGE_RESOURCE_PLAN_READY:
 fi
 
 # Verify all selected running LXCs before updating the host or any guest.
+if (( ${#vmids[@]} )); then preflight_check root_space; fi
 for vmid in "${vmids[@]}"; do
   # A stopped LXC cannot answer pct exec until update.sh starts it.
   # The per-target requirements phase checks its space after startup.
@@ -338,6 +347,7 @@ for vmid in "${vmids[@]}"; do
 done
 
 # Memory preflight for the frozen running LXC scope, before any mutations.
+if (( ${#vmids[@]} )); then preflight_check memory; fi
 for vmid in "${vmids[@]}"; do
   if [[ "${result_state[$vmid]}" == stopped ]]; then
     continue
@@ -350,6 +360,7 @@ done
 
 # Validate backup-only recovery for every selected LXC before mutations.
 if [[ "${FORGE_RESOURCE_PLAN_READY:-}" != true || "${FORGE_LXC_BACKUP_PREFLIGHT_OK:-}" != true ]]; then
+  preflight_check revalidate_recovery
   bash "$conflicts_script" "${vmids[@]}" || {
     result_not_run_detail="LXC backup-only recovery protection conflicts detected"
     fail "LXC protection conflicts detected; no updates started"
