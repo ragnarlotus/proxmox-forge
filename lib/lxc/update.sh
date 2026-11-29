@@ -37,6 +37,7 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || fail "could not de
 lib_dir="$(cd "$script_dir/.." && pwd)" || fail "could not determine lib directory"
 
 source "$lib_dir/runtime/record-fields.sh" || fail "could not load record parser"
+source "$script_dir/readiness.sh" || fail "could not load LXC readiness helper"
 config_get_script="$lib_dir/config/get.sh"
 target_script="$script_dir/get-target.sh"
 state_script="$script_dir/get-state.sh"
@@ -223,8 +224,7 @@ record_skipped_stage() {
 }
 
 wait_for_guest_exec() {
-  local timeout_seconds=30
-  local probe_timeout_seconds=2
+  local timeout_seconds="$FORGE_LXC_READINESS_TIMEOUT"
   local started_seconds="$SECONDS"
   local elapsed_seconds
 
@@ -233,18 +233,14 @@ wait_for_guest_exec() {
     "initial_state=$initial_state" \
     "timeout_seconds=$timeout_seconds" || return 1
 
-  while (( SECONDS - started_seconds < timeout_seconds )); do
-    if timeout "$probe_timeout_seconds" pct exec "$vmid" -- sh -c ':' </dev/null 200>&- >/dev/null 2>&1; then
-      elapsed_seconds=$((SECONDS - started_seconds))
-      bash "$log_write_script" "$log_file" INFO lifecycle_ready \
-        "vmid=$vmid" \
-        "transport=pct_exec" \
-        "wait_seconds=$elapsed_seconds" || return 1
-      return 0
-    fi
-
-    sleep 1
-  done
+  if forge_lxc_wait_ready "$vmid" "$started_seconds" sh -c ':'; then
+    elapsed_seconds=$((SECONDS - started_seconds))
+    bash "$log_write_script" "$log_file" INFO lifecycle_ready \
+      "vmid=$vmid" \
+      "transport=pct_exec" \
+      "wait_seconds=$elapsed_seconds" || return 1
+    return 0
+  fi
 
   elapsed_seconds=$((SECONDS - started_seconds))
   bash "$log_write_script" "$log_file" ERROR lifecycle_readiness_timeout \
