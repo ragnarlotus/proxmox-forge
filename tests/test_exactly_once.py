@@ -339,11 +339,13 @@ class ExactlyOnceTests(unittest.TestCase):
         self.assertEqual([c["args"] for c in calls if c["component"] == "os"],
                          [["111", "apt", token]])
         self.add_hook("pre-update")
+        self.calls_path.unlink()
         result, _, calls = self.invoke(**plan)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([c["args"] for c in calls if c["component"] == "os"],
                          [["111", "apt"]])
         lock.write_text(lock.read_text().replace(token, "invalid"))
+        self.calls_path.unlink()
         result, steps, _ = self.invoke(**plan)
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("backup", steps)
