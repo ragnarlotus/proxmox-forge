@@ -42,7 +42,7 @@ forge_app_inspect_launcher() {
   slug="$(forge_app_parse_slug "$script")"
   rc=$?
   case "$rc" in
-    0) [[ "$slug" =~ ^[a-z0-9_-]+$ ]] || return 1
+    0) [[ "$slug" =~ ^[a-z0-9_-]+$ && "$slug" != "-" ]] || return 1
        printf 'official %s %s %s\n' "$executable" "$addons" "$slug" ;;
     2) printf 'unrelated %s %s -\n' "$executable" "$addons" ;;
     *) printf 'malformed %s %s -\n' "$executable" "$addons" ;;
@@ -58,6 +58,7 @@ forge_app_load_launcher() {
     FORGE_LAUNCHER_EXECUTABLE="${BASH_REMATCH[1]}"
     FORGE_LAUNCHER_ADDONS="${BASH_REMATCH[2]}"
     FORGE_LAUNCHER_SLUG="${BASH_REMATCH[3]}"
+    [[ "$FORGE_LAUNCHER_SLUG" != "-" ]] || return 1
   elif [[ "$record" =~ ^(absent|unreadable|unrelated|malformed|error)\ (true|false)\ (true|false)\ -$ ]]; then
     FORGE_LAUNCHER_KIND="${BASH_REMATCH[1]}"
     FORGE_LAUNCHER_EXECUTABLE="${BASH_REMATCH[2]}"
