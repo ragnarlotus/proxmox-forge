@@ -38,11 +38,13 @@ class AvailabilityTests(unittest.TestCase):
                 '  printf "%s\\n" "$2" > "$TEST_CALLS.status"\n'
                 '  printf "%s\\n" "${TEST_APP_METADATA:-}"\n'
                 '  if [[ "${3:-}" == version-only ]]; then exit 0; fi\n'
+                'else\n'
+                '  printf "%s\\n" "${TEST_APT_METADATA:-}"\n'
                 'fi\n'
                 f'exit "$TEST_{kind.upper()}_STATUS"\n')
 
     def gate(self, packages, application, package_status=1, app_status=1, hooks=True,
-             metadata=""):
+             metadata="", apt_metadata=""):
         calls = self.root / "calls"
         calls.unlink(missing_ok=True)
         (self.root / "calls.status").unlink(missing_ok=True)
@@ -52,7 +54,8 @@ class AvailabilityTests(unittest.TestCase):
              str(self.hooks)], env={**self.env,
                                     "TEST_PACKAGE_STATUS": str(package_status),
                                     "TEST_APPLICATION_STATUS": str(app_status),
-                                    "TEST_APP_METADATA": metadata},
+                                    "TEST_APP_METADATA": metadata,
+                                    "TEST_APT_METADATA": apt_metadata},
             capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout.strip(), calls.read_text().splitlines() if calls.exists() else []
@@ -87,6 +90,23 @@ class AvailabilityTests(unittest.TestCase):
                          "current")
         self.assertEqual(self.gate(True, True, package_status=0, metadata=metadata),
                          ("pending", ["package"]))
+
+    def test_verified_index_evidence_is_independent_of_availability(self):
+        token = "a" * 64 + ":" + "b" * 64
+        field = "apt_index=" + token
+        self.assertEqual(self.gate(True, True, package_status=0, apt_metadata=field),
+                         ("pending " + field, ["package"]))
+        self.assertEqual(self.gate(True, True, package_status=1, app_status=0,
+                                   metadata="app_slug=trek app_version=5.2.2",
+                                   apt_metadata=field)[0],
+                         "pending app_slug=trek app_version=5.2.2 " + field)
+        self.assertEqual(self.gate(False, True, app_status=2, metadata=field)[0],
+                         "unknown " + field)
+        self.assertEqual(self.gate(False, True, app_status=0,
+                                   metadata="app_slug=plex app_version=1.2 " + field)[0],
+                         "pending app_slug=plex app_version=1.2 " + field)
+        self.assertEqual(self.gate(True, True, apt_metadata="apt_index=invalid")[0],
+                         "current")
 
     def test_hooks_override_gate_except_conditional_post_update(self):
         post = self.hooks / "111" / "post-update"

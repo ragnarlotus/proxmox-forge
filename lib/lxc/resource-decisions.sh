@@ -3,12 +3,13 @@
 # Source from an already guarded CLI or update workflow. No sourcing of data.
 forge_resource_load_plan() {
   local line row id name state decision reason cores rcpu memory rmem disk bytes rdisk acpu amem adisk
-  local complete=0 short short_end full original_row app_slug app_version
+  local complete=0 short short_end full original_row app_slug app_version apt_index
   local app_pattern='^(resource_plan vmid=[1-9][0-9]* name=[A-Za-z0-9][A-Za-z0-9_.-]* initial_state=(running|stopped)) app_slug=([a-z0-9_-]+) app_version=(-|v?[0-9][A-Za-z0-9._+~:-]{0,127}) (decision=.*)$'
+  local apt_pattern='^(resource_plan .*) apt_index=([0-9a-f]{64}:[0-9a-f]{64}) (decision=.*)$'
   declare -ga FORGE_PLAN_IDS=()
   declare -gA FORGE_PLAN_NAME=() FORGE_PLAN_STATE=() FORGE_PLAN_DECISION=() FORGE_PLAN_REASON=()
   declare -gA FORGE_PLAN_LIMITS=() FORGE_PLAN_DETAIL=() FORGE_PLAN_ROWS=()
-  declare -gA FORGE_PLAN_APP_SLUG=() FORGE_PLAN_APP_VERSION=()
+  declare -gA FORGE_PLAN_APP_SLUG=() FORGE_PLAN_APP_VERSION=() FORGE_PLAN_APT_INDEX=()
   short='^resource_plan vmid=([1-9][0-9]*) name=([A-Za-z0-9][A-Za-z0-9_.-]*) initial_state=(running|stopped) decision=(ready|approved|skip) reason=([a-z_]+)'
   short_end="$short"'$'
   full="$short"' current_cores=([1-9][0-9]{0,6}) required_cores=([1-9][0-9]{0,6}) current_memory_mb=([1-9][0-9]{0,6}) required_memory_mb=([1-9][0-9]{0,6}) current_disk=([0-9]{1,12}([.][0-9]{1,6})?[KMGT]?) current_disk_bytes=([1-9][0-9]{0,17}) required_disk_gib=([1-9][0-9]{0,6}) increase_cores=(0|[1-9][0-9]{0,6}) increase_memory_mb=(0|[1-9][0-9]{0,6}) increase_disk_gib=(0|[1-9][0-9]{0,6})$'
@@ -19,7 +20,11 @@ forge_resource_load_plan() {
       *) continue ;;
     esac
     original_row="$row"
-    app_slug="" app_version="-"
+    app_slug="" app_version="-" apt_index=""
+    if [[ "$row" =~ $apt_pattern ]]; then
+      apt_index="${BASH_REMATCH[2]}"
+      row="${BASH_REMATCH[1]} ${BASH_REMATCH[3]}"
+    fi
     if [[ "$row" =~ $app_pattern ]]; then
       app_slug="${BASH_REMATCH[3]}" app_version="${BASH_REMATCH[4]}"
       [[ "$app_slug" != "-" || "$app_version" == "-" ]] || return 1
@@ -66,6 +71,7 @@ forge_resource_load_plan() {
     FORGE_PLAN_ROWS[$id]="$original_row"
     FORGE_PLAN_APP_SLUG[$id]="$app_slug"
     FORGE_PLAN_APP_VERSION[$id]="$app_version"
+    FORGE_PLAN_APT_INDEX[$id]="$apt_index"
   done < "$FORGE_LOCK_FILE"
   (( complete == 1 ))
 }

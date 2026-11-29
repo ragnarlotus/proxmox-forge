@@ -28,10 +28,11 @@ if [[ "$mode" == version-only ]]; then
 fi
 # In application-only mode, package-managed applications still need fresh
 # package metadata. Keep this call under the inherited Forge lock.
+apt_metadata=""
 if [[ "$package_status" == unchecked ]]; then
   case "$slug" in
     debian|audiobookshelf|plex|wireguard)
-      bash "$script_dir/package-updates.sh" "$vmid" >/dev/null
+      apt_metadata="$(bash "$script_dir/package-updates.sh" "$vmid")"
       case $? in
         0) package_status=0 ;;
         1) package_status=1 ;;
@@ -52,7 +53,12 @@ if [[ "$observation" =~ ^(probe|marker)\ (-|v?[0-9][A-Za-z0-9._+~:-]{0,127})$ ]]
   kind="${BASH_REMATCH[1]}"
   observed="${BASH_REMATCH[2]}"
 fi
+metadata=""
 if version="$(forge_app_read_version "$vmid" "$slug" "$kind" "$observed")"; then
-  printf 'app_slug=%s app_version=%s\n' "$slug" "$version"
+  metadata="app_slug=$slug app_version=$version"
 fi
+if [[ "$apt_metadata" =~ ^apt_index=[0-9a-f]{64}:[0-9a-f]{64}$ ]]; then
+  metadata+="${metadata:+ }$apt_metadata"
+fi
+[[ -z "$metadata" ]] || printf '%s\n' "$metadata"
 exit "$rc"

@@ -159,7 +159,7 @@ esac
 initial_state="$state"
 permanent_limits=()
 permanent_applied=false
-preflight_app_slug="" preflight_app_version="-"
+preflight_app_slug="" preflight_app_version="-" preflight_apt_index=""
 if [[ "${FORGE_RUNTIME_CONFIG_READY:-}" == true || "${FORGE_RESOURCE_PLAN_READY:-}" == true ]]; then
   [[ "${FORGE_RESOURCE_PLAN_READY:-}" == true ]] || fail "resource authorization missing"
   source "$script_dir/resource-decisions.sh" || fail "resource decision helper is unavailable"
@@ -167,6 +167,7 @@ if [[ "${FORGE_RUNTIME_CONFIG_READY:-}" == true || "${FORGE_RESOURCE_PLAN_READY:
     fail "LXC $vmid changed identity or state after resource planning"
   preflight_app_slug="${FORGE_PLAN_APP_SLUG[$vmid]}"
   preflight_app_version="${FORGE_PLAN_APP_VERSION[$vmid]}"
+  preflight_apt_index="${FORGE_PLAN_APT_INDEX[$vmid]}"
   if [[ "${FORGE_PLAN_DECISION[$vmid]}" == skip ]]; then
     skipped_version="-"
     if [[ "${FORGE_PLAN_REASON[$vmid]}" == no_updates_available ]]; then
@@ -631,8 +632,14 @@ fi
 
 if [[ "${CONFIG[UPDATE_LXC_PACKAGES]}" == true ]]; then
   FORGE_APT_ACTIVE=true
+  os_args=("$vmid" "$package_manager")
+  # An unconditional pre-update hook may have changed repositories, indexes
+  # or package state. Never pass reuse evidence across that boundary.
+  if [[ "${hook_planned[pre-update]}" != true && -n "$preflight_apt_index" ]]; then
+    os_args+=("$preflight_apt_index")
+  fi
   bash "$log_capture_script" "$log_file" os_update -- \
-    bash "$os_update_script" "$vmid" "$package_manager"
+    bash "$os_update_script" "${os_args[@]}"
   stage_result=$?
 
   # Inspect only held APT packages with pending upgrades (current APT lists).

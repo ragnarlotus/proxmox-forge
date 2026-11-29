@@ -5,6 +5,7 @@ set -u
 [[ -r "${FORGE_RUNTIME_GUARD:-}" ]] && bash "$FORGE_RUNTIME_GUARD" || exit 2
 [[ $# -eq 1 && ( "$1" == host || "$1" =~ ^[1-9][0-9]*$ ) ]] || exit 2
 target="$1"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 run() {
   if [[ "$target" == host ]]; then
     timeout 120 env LC_ALL=C DEBIAN_FRONTEND=noninteractive "$@" </dev/null 200>&-
@@ -17,7 +18,21 @@ audit="$(run dpkg --audit 2>&1)" || exit 2
 [[ -z "$audit" ]] || exit 2
 # A partially failed refresh can leave old candidate lists behind. Never use
 # those to conclude that there is nothing to install.
+config_before=""
+if [[ "$target" != host ]]; then
+  config_before="$(bash "$script_dir/apt-index-fingerprint.sh" "$target" config 2>/dev/null)" ||
+    config_before=""
+fi
 run apt-get -o APT::Update::Error-Mode=any update >/dev/null 2>&1 || exit 2
+# The availability decision remains independent of this optional evidence.
+# Capture only when the configuration was unchanged across the refresh.
+if [[ "$config_before" =~ ^[0-9a-f]{64}$ ]]; then
+  fingerprint="$(bash "$script_dir/apt-index-fingerprint.sh" "$target" full 2>/dev/null)" ||
+    fingerprint=""
+  if [[ "$fingerprint" =~ ^[0-9a-f]{64}:[0-9a-f]{64}$ && "${fingerprint%%:*}" == "$config_before" ]]; then
+    printf 'apt_index=%s\n' "$fingerprint"
+  fi
+fi
 # A dry-run returns success even if actions are planned. Require the complete
 # English summary and distinguish held/not-upgraded packages from changes.
 upgrade=dist-upgrade

@@ -329,6 +329,28 @@ class ExactlyOnceTests(unittest.TestCase):
         self.assertIn("no updates available", result.stdout)
         self.assertIn("app_before=5.2.2 app_after=5.2.2 app_repository=-", result.stdout)
 
+    def test_index_evidence_reaches_os_stage_only_without_pre_update_hook(self):
+        plan = self.resource_plan()
+        lock = Path(plan["FORGE_LOCK_FILE"])
+        token = "a" * 64 + ":" + "b" * 64
+        lock.write_text(lock.read_text().replace(" decision=", f" apt_index={token} decision="))
+        result, _, calls = self.invoke(**plan)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([c["args"] for c in calls if c["component"] == "os"],
+                         [["111", "apt", token]])
+        self.add_hook("pre-update")
+        self.calls_path.unlink()
+        result, _, calls = self.invoke(**plan)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([c["args"] for c in calls if c["component"] == "os"],
+                         [["111", "apt"]])
+        lock.write_text(lock.read_text().replace(token, "invalid"))
+        self.calls_path.unlink()
+        result, steps, _ = self.invoke(**plan)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("backup", steps)
+        self.assertNotIn("os", steps)
+
     def test_initial_version_is_reused_for_update_and_post_hook_baseline(self):
         self.add_hook("post-update")
         plan = self.resource_plan()

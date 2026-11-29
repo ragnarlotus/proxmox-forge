@@ -101,7 +101,7 @@ printf 'type=lxc vmid=%s name=guest%s state=running template=false\n' "$id" "$id
 if [[ "${TEST_NO_UPDATES:-}" == "$1" ]]; then
   printf 'current app_slug=caddy app_version=v2.11.6\n'
 else
-  printf 'pending\n'
+  printf 'pending%s\n' "${TEST_APT_INDEX:+ apt_index=$TEST_APT_INDEX}"
 fi
 ''')
         write("lib/lxc/resource-requirements.sh", r'''
@@ -147,6 +147,9 @@ fi
 printf 'workflow:%s\n' "$*" >> "$TEST_CALLS"
 for id in "@{FORGE_PLAN_IDS[@]}"; do
   printf 'decision:%s:%s\n' "$id" "@{FORGE_PLAN_DECISION[$id]}" >> "$TEST_CALLS"
+  if [[ -n "@{FORGE_PLAN_APT_INDEX[$id]}" ]]; then
+    printf 'index:%s:%s\n' "$id" "@{FORGE_PLAN_APT_INDEX[$id]}" >> "$TEST_CALLS"
+  fi
   if [[ "@{FORGE_PLAN_APP_VERSION[$id]}" != "-" ]]; then
     printf 'version:%s:%s:%s\n' "$id" "@{FORGE_PLAN_APP_SLUG[$id]}" "@{FORGE_PLAN_APP_VERSION[$id]}" >> "$TEST_CALLS"
   fi
@@ -317,6 +320,19 @@ fi
         self.assertIn("decision:111:ready", self.events())
         self.assertIn("version:100:caddy:v2.11.6", self.events())
         self.assertNotIn("probe:100", self.events())
+
+    def test_verified_index_evidence_survives_persistent_handoff(self):
+        self.config(persistent=True)
+        token = "a" * 64 + ":" + "b" * 64
+        result = self.invoke("update", "all", answers="y\n", TEST_APT_INDEX=token)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("apt_index=" + token, self.lock.read_text())
+        handoff = self.handoff.read_text().strip()
+        result = self.invoke("update", "all", FORGE_PERSISTENT_INNER="1",
+                             FORGE_RESOURCE_HANDOFF=handoff, TEST_WORKER_SCOPE="true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("index:100:" + token, self.events())
+        self.assertIn("index:111:" + token, self.events())
 
     def test_legacy_scripts_require_explicit_migration(self):
         directory = self.repo / "scripts.d" / "100"
