@@ -31,7 +31,12 @@ done
 
 [[ -r /etc/os-release ]] || fail "/etc/os-release is not readable"
 
-hostname_fqdn="$(hostname -f 2>/dev/null)" || fail "could not determine host FQDN"
+if [[ -v FORGE_HOST_FQDN ]]; then
+  hostname_fqdn="$FORGE_HOST_FQDN"
+else
+  hostname_fqdn="$(hostname -f 2>/dev/null)" || fail "could not determine host FQDN"
+fi
+[[ "$hostname_fqdn" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || fail "invalid host FQDN"
 kernel="$(uname -r)" || fail "could not determine running kernel"
 pve_version="$(pveversion | awk -F'[/ ]' 'NR == 1 { print $2; exit }')" || fail "could not determine Proxmox VE version"
 os_id="$(awk -F= '$1 == "ID" { gsub(/"/, "", $2); print $2; exit }' /etc/os-release)"
@@ -39,7 +44,6 @@ os_version="$(awk -F= '$1 == "VERSION_ID" { gsub(/"/, "", $2); print $2; exit }'
 root_free_kb="$(df -Pk / | awk 'NR == 2 { print $4; exit }')" || fail "could not determine root filesystem free space"
 mem_available_kb="$(awk '/^MemAvailable:/ {print $2; exit}' /proc/meminfo)" || fail "could not determine host available memory"
 
-[[ -n "$hostname_fqdn" ]] || fail "host FQDN is empty"
 [[ -n "$kernel" ]] || fail "running kernel is empty"
 [[ -n "$pve_version" ]] || fail "Proxmox VE version is empty"
 [[ -n "$os_id" ]] || fail "operating-system ID is empty"

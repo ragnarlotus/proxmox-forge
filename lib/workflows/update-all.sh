@@ -213,7 +213,11 @@ host_detail=""
 host_failed_stage="-"
 host_recovery="-"
 if [[ "$mode" != lxc && "$mode" != selected ]]; then
-  host_name="$(hostname -f)" || fail "could not read host FQDN for inventory"
+  if [[ -v FORGE_HOST_FQDN ]]; then
+    host_name="$FORGE_HOST_FQDN"
+  else
+    host_name="$(hostname -f)" || fail "could not read host FQDN for inventory"
+  fi
   [[ "$host_name" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || fail "invalid host FQDN"
   if [[ "$update_host_enabled" == true ]]; then
     host_selected=true

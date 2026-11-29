@@ -79,8 +79,12 @@ else
   [[ "${CONFIG[UPDATE_HOST]}" == true ]] || fail "host updates are disabled by configuration"
 fi
 
-hostname_fqdn="$(hostname -f 2>/dev/null)" || fail "could not determine host FQDN"
-[[ -n "$hostname_fqdn" ]] || fail "host FQDN is empty"
+if [[ -v FORGE_HOST_FQDN ]]; then
+  hostname_fqdn="$FORGE_HOST_FQDN"
+else
+  hostname_fqdn="$(hostname -f 2>/dev/null)" || fail "could not determine host FQDN"
+fi
+[[ "$hostname_fqdn" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || fail "invalid host FQDN"
 
 log_file="$(
   bash "$log_init_script" \

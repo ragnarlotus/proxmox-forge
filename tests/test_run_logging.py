@@ -26,7 +26,11 @@ class RunLoggingTests(unittest.TestCase):
         self.bin = self.root / "bin"
         self.bin.mkdir()
         host = self.bin / "hostname"
-        host.write_text('#!/bin/sh\nprintf "bv.deulos.com\\n"\n', encoding="utf-8")
+        host.write_text(
+            '#!/bin/sh\n[ "$1" = -f ] || exit 9\n'
+            'printf "%s\\n" "$1" >> "$TEST_HOSTNAME_CALLS"\n'
+            'printf "%s\\n" "${TEST_HOSTNAME:-bv.deulos.com}"\n', encoding="utf-8")
+        self.hostname_calls = self.root / "hostname-calls"
         host.chmod(0o755)
         self.guard = self.root / "guard.sh"
         self.guard.write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
@@ -35,8 +39,10 @@ class RunLoggingTests(unittest.TestCase):
             "PATH": f"{self.bin}:" + os.environ["PATH"],
             "FORGE_RUNTIME_GUARD": str(self.guard),
             "FORGE_RUN_ID": "20261014T180000-123",
+            "TEST_HOSTNAME_CALLS": str(self.hostname_calls),
         }
         self.env.pop("FORGE_RUN_LOG", None)
+        self.env.pop("FORGE_HOST_FQDN", None)
         self.logs = self.root / "logs"
 
     def command(self, script, *args, env=None):
@@ -52,6 +58,24 @@ class RunLoggingTests(unittest.TestCase):
         path = Path(result.stdout.strip())
         self.assertTrue(path.is_file())
         return path
+
+    def test_shared_fqdn_is_used_by_all_log_scopes_without_requery(self):
+        env = {**self.env, "FORGE_HOST_FQDN": "bv.deulos.com",
+               "TEST_HOSTNAME": "different.example"}
+        for scope, identifier in (("host", "bv.deulos.com"), ("lxc", "111"),
+                                  ("run", self.env["FORGE_RUN_ID"])):
+            result = self.command(INIT, self.logs, "8", scope, identifier, env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(Path(result.stdout.strip()).is_relative_to(
+                self.logs / "bv.deulos.com"))
+        self.assertFalse(self.hostname_calls.exists())
+        for fqdn in ("", "../invalid", "bad name"):
+            result = self.command(INIT, self.logs, "8", "lxc", "111",
+                                  env={**env, "FORGE_HOST_FQDN": fqdn})
+            self.assertNotEqual(result.returncode, 0)
+        result = self.command(INIT, self.logs, "8", "host", "other.example", env=env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.hostname_calls.exists())
 
     def test_host_logs_rotate_with_retention_and_preserve_old_content(self):
         host = self.logs / "bv.deulos.com" / "host"
@@ -331,16 +355,21 @@ class RunLoggingTests(unittest.TestCase):
                 'RUN_CACHE_ROOT="/run/proxmox-forge"', f'RUN_CACHE_ROOT="{self.root / "cache"}"'), encoding="utf-8")
         host = sandbox / "lib/host/update.sh"
         host.parent.mkdir(parents=True, exist_ok=True)
-        host.write_text('#!/bin/bash\nprintf "fake update ran\\n"\nexit 37\n',
-                        encoding="utf-8")
+        host.write_text(
+            '#!/bin/bash\n[[ "$FORGE_HOST_FQDN" == bv.deulos.com ]] || exit 90\n'
+            'bash "$(dirname "$0")/../logging/init.sh" "$TEST_LOG_DIR" 8 host "$FORGE_HOST_FQDN" || exit 91\n'
+            'printf "fake update ran\\n"\nexit 37\n', encoding="utf-8")
         (sandbox / "forge.conf").write_text(
             f'LOG_DIR="{self.logs}"\n', encoding="utf-8")
         result = subprocess.run(
             ["bash", str(cli), "host", "update"],
             capture_output=True, text=True, check=False,
-            env=self.env, cwd=sandbox,
+            env={**self.env, "FORGE_HOST_FQDN": "injected.example",
+                 "TEST_LOG_DIR": str(self.logs)}, cwd=sandbox,
         )
         self.assertEqual(result.returncode, 37, result.stderr)
+        self.assertEqual(self.hostname_calls.read_text().splitlines(), ["-f"])
+        self.assertTrue((self.logs / "bv.deulos.com" / "host" / "common.log").is_file())
         self.assertIn("fake update ran", result.stdout)
         run_logs = list(self.logs.glob("*/runs/*.log"))
         self.assertEqual(len(run_logs), 1, run_logs)

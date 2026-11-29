@@ -49,11 +49,13 @@ class ResourceWorkflowTests(unittest.TestCase):
         self.calls = self.root / "calls"
         self.handoff = self.root / "handoff"
         self.inventory_calls = self.root / "inventory-calls"
+        self.hostname_calls = self.root / "hostname-calls"
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
         self.env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}",
                     "TEST_CALLS": str(self.calls), "TEST_HANDOFF": str(self.handoff),
                     "TEST_INVENTORY_CALLS": str(self.inventory_calls),
+                    "TEST_HOSTNAME_CALLS": str(self.hostname_calls),
                     "TEST_SERVER": str(self.root / "server"),
                     "TEST_ACTIVE": str(self.root / "active"), "FORGE_OUTPUT_MODE": "full"}
         for var in ("FORGE_PERSISTENT_INNER", "FORGE_RESOURCE_HANDOFF", "TMUX",
@@ -77,6 +79,11 @@ forge_app_inspect_launcher() {
 forge_app_load_launcher() {
   read -r FORGE_LAUNCHER_KIND FORGE_LAUNCHER_EXECUTABLE FORGE_LAUNCHER_ADDONS FORGE_LAUNCHER_SLUG <<< "$1"
 }
+''')
+        write(bin_dir / "hostname", r'''
+[[ "$1" == -f ]] || exit 98
+printf '%s\n' "$1" >> "$TEST_HOSTNAME_CALLS"
+printf 'bv.deulos.com\n'
 ''')
         write("lib/lxc/get-environment.sh", "exit 0")
         write("lib/lxc/get-target.sh", r'''
@@ -122,6 +129,7 @@ fi
         workflow = r'''
 source "$(dirname "$0")/../lxc/resource-decisions.sh" || exit 1
 [[ "$FORGE_RESOURCE_PLAN_READY" == true ]] || exit 90
+[[ "$FORGE_HOST_FQDN" == bv.deulos.com ]] || exit 98
 forge_resource_load_plan || exit 91
 source "$(dirname "$0")/../lxc/target-records.sh" || exit 1
 forge_lxc_load_run_snapshot || exit 96
@@ -405,11 +413,14 @@ fi
         handoff = self.handoff.read_text().strip()
         self.assertEqual(self.inventory_calls.read_text().splitlines(), ["--inventory all"])
         self.assertIn("inventory\ttype=lxc vmid=100", self.lock.read_text())
+        self.assertFalse(self.hostname_calls.exists())
         result = self.invoke("update", "all", FORGE_PERSISTENT_INNER="1",
                              FORGE_RESOURCE_HANDOFF=handoff, TEST_WORKER_SCOPE="true")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.inventory_calls.read_text().splitlines(),
                          ["--inventory all", "--inventory all"])
+        self.assertEqual(self.hostname_calls.read_text().splitlines(), ["-f"])
+        self.assertEqual(len(list((self.root / "logs" / "bv.deulos.com" / "runs").glob("*.log"))), 1)
 
     def test_worker_rejects_changed_identity_before_mutation(self):
         self.config(persistent=True)
