@@ -118,7 +118,7 @@ class ScheduledUpdateTests(unittest.TestCase):
                                     FORGE_TEST_SCHEDULED_LXC="111,999")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("authorized scheduled LXC 999 does not exist", result.stderr)
-        self.assertEqual(calls, [])
+        self.assertEqual([c["kind"] for c in calls], ["inventory"])
 
     def test_preflight_fails_before_host_or_lxc_changes(self):
         result, calls = self.invoke("scheduled", FORGE_TEST_SCHEDULED_HOST="true",
