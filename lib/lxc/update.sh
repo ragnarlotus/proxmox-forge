@@ -502,7 +502,7 @@ if [[ "${CONFIG[UPDATE_LXC_APPLICATION]}" == true && "$application_updater" != n
 fi
 
 builtin_planned=false
-if [[ "${CONFIG[UPDATE_LXC_OS]}" == true || "$application_update_planned" == true ]]; then
+if [[ "${CONFIG[UPDATE_LXC_PACKAGES]}" == true || "$application_update_planned" == true ]]; then
   builtin_planned=true
 fi
 mutation_planned=false
@@ -618,7 +618,7 @@ if [[ "${hook_planned[post-update]}" == true && "$builtin_planned" == true ]]; t
   fi
 fi
 
-if [[ "${CONFIG[UPDATE_LXC_OS]}" == true ]]; then
+if [[ "${CONFIG[UPDATE_LXC_PACKAGES]}" == true ]]; then
   FORGE_APT_ACTIVE=true
   bash "$log_capture_script" "$log_file" os_update -- \
     bash "$os_update_script" "$vmid" "$package_manager"

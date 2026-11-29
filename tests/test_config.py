@@ -31,6 +31,7 @@ printf 'EXCLUDE=%s\n' "${CONFIG[EXCLUDE]}"
 printf 'MIN_ROOT_DISK_FREE_MB=%s\n' "${CONFIG[MIN_ROOT_DISK_FREE_MB]}"
 printf 'HEALTH_SCRIPTS_DIR=%s\n' "${CONFIG[HEALTH_SCRIPTS_DIR]}"
 printf 'RUN_HOOKS=%s\n' "${CONFIG[RUN_HOOKS]}"
+printf 'UPDATE_LXC_PACKAGES=%s\n' "${CONFIG[UPDATE_LXC_PACKAGES]}"
 printf 'UPDATE_LXC_IF_PACKAGES_UPDATE=%s\n' "${CONFIG[UPDATE_LXC_IF_PACKAGES_UPDATE]}"
 printf 'UPDATE_LXC_IF_APPLICATION_UPDATE=%s\n' "${CONFIG[UPDATE_LXC_IF_APPLICATION_UPDATE]}"
 printf 'HOOKS_DIR=%s\n' "${CONFIG[HOOKS_DIR]}"
@@ -174,6 +175,23 @@ class ConfigurationTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assert_invalid(f'SCHEDULED_UPDATE_LXC="{value}"\n',
                                     "SCHEDULED_UPDATE_LXC")
+
+    def test_package_stage_setting_rename(self):
+        result = self.load()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("UPDATE_LXC_PACKAGES=true\n", result.stdout)
+        result = self.load("UPDATE_LXC_PACKAGES=false\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("UPDATE_LXC_PACKAGES=false\n", result.stdout)
+        self.assertIn("UPDATE_LXC_IF_PACKAGES_UPDATE=true\n", result.stdout)
+        self.assert_invalid("UPDATE_LXC_PACKAGES=yes\n",
+                            "UPDATE_LXC_PACKAGES must be true or false")
+        for override in ("UPDATE_LXC_OS=false\n",
+                         "UPDATE_LXC_OS=false\nUPDATE_LXC_PACKAGES=true\n"):
+            self.assert_invalid(
+                override,
+                "UPDATE_LXC_OS was renamed to UPDATE_LXC_PACKAGES; rename the key in forge.conf",
+            )
 
     def test_obsolete_resource_threshold_keys_are_rejected(self):
         for old, new in (
