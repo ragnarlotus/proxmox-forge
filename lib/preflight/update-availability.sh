@@ -34,7 +34,7 @@ for category in package application; do
     package) [[ "$packages" == true ]] || continue ;;
     application) [[ "$application" == true ]] || continue ;;
   esac
-  bash "$script_dir/$category-updates.sh" "$vmid"
+  bash "$script_dir/$category-updates.sh" "$vmid" >/dev/null
   case $? in
     0) printf 'pending\n'; exit 0 ;;
     1) ;;

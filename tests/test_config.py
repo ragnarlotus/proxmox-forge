@@ -31,6 +31,8 @@ printf 'EXCLUDE=%s\n' "${CONFIG[EXCLUDE]}"
 printf 'MIN_ROOT_FREE_MB=%s\n' "${CONFIG[MIN_ROOT_FREE_MB]}"
 printf 'HEALTH_SCRIPTS_DIR=%s\n' "${CONFIG[HEALTH_SCRIPTS_DIR]}"
 printf 'RUN_HOOKS=%s\n' "${CONFIG[RUN_HOOKS]}"
+printf 'UPDATE_LXC_IF_PACKAGES_UPDATE=%s\n' "${CONFIG[UPDATE_LXC_IF_PACKAGES_UPDATE]}"
+printf 'UPDATE_LXC_IF_APPLICATION_UPDATE=%s\n' "${CONFIG[UPDATE_LXC_IF_APPLICATION_UPDATE]}"
 printf 'HOOKS_DIR=%s\n' "${CONFIG[HOOKS_DIR]}"
 printf 'MIN_MEM_AVAILABLE_MB=%s\n' "${CONFIG[MIN_MEM_AVAILABLE_MB]}"
 printf 'LXC_UPDATE_TEMP_CORES=%s\n' "${CONFIG[LXC_UPDATE_TEMP_CORES]}"
@@ -292,6 +294,14 @@ class ConfigurationTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assert_invalid(f"LOG_KEEP={value}\n",
                                     "LOG_KEEP must be a positive integer")
+
+    def test_update_availability_conditions_default_on_and_validate(self):
+        for key in ("UPDATE_LXC_IF_PACKAGES_UPDATE", "UPDATE_LXC_IF_APPLICATION_UPDATE"):
+            self.assertIn(f"{key}=true\n", self.load().stdout)
+            self.assert_invalid(f"{key}=invalid\n", f"{key} must be true or false")
+            result = self.load(f"{key}=false\n")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f"{key}=false\n", result.stdout)
 
     def test_hook_defaults_and_legacy_configuration_migration(self):
         result = self.load()

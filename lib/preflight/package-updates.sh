@@ -12,6 +12,9 @@ run() {
     timeout 120 pct exec "$target" -- env LC_ALL=C DEBIAN_FRONTEND=noninteractive "$@" </dev/null 200>&-
   fi
 }
+# An incomplete dpkg transaction must not be interpreted as a confirmed no-op.
+audit="$(run dpkg --audit 2>&1)" || exit 2
+[[ -z "$audit" ]] || exit 2
 # A partially failed refresh can leave old candidate lists behind. Never use
 # those to conclude that there is nothing to install.
 run apt-get -o APT::Update::Error-Mode=any update >/dev/null 2>&1 || exit 2
@@ -28,5 +31,6 @@ for operation in "$upgrade" autoremove; do
     END { if (count!=1) exit 1; print changes ? "pending" : "current" }
   ')" || exit 2
   [[ "$summary" != pending ]] || exit 0
+  if grep -Eq '^(Inst|Remv|Conf) ' <<< "$output"; then exit 0; fi
 done
 exit 1

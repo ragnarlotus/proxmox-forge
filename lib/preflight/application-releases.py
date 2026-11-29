@@ -17,7 +17,7 @@ APP = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}\Z")
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
 GUARD = re.compile(r"\s*(?:if|elif)\s+check_for_gh_release\s+(.+);\s*then\s*(?:#.*)?$")
 # Other release-check APIs are not equivalent to GitHub's designated latest.
-OTHER = re.compile(r"\b(?:check_for_release|check_for_(?:gh_tag|gitlab_release|codeberg_release|gh_branch|gitlab_tag|codeberg_tag))\b")
+OTHER = re.compile(r"\b(?:check_for_release|check_for_(?:gh_tag|gitlab_release|codeberg_release|gh_branch|gitlab_tag|codeberg_tag)|git\s+pull)\b")
 
 
 def command(args, timeout):
