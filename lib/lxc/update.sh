@@ -22,18 +22,6 @@ fail() {
   exit 1
 }
 
-parse_record() {
-  local record="$1"
-  local field key
-
-  RECORD_FIELDS=()
-  for field in $record; do
-    [[ "$field" == *=* ]] || continue
-    key="${field%%=*}"
-    RECORD_FIELDS["$key"]="${field#*=}"
-  done
-}
-
 declare -A RECORD_FIELDS=()
 
 [[ $# -ge 1 && $# -le 2 ]] || fail "usage: update.sh VMID_OR_NAME [explicit|scope]"
@@ -48,6 +36,7 @@ esac
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || fail "could not determine LXC script directory"
 lib_dir="$(cd "$script_dir/.." && pwd)" || fail "could not determine lib directory"
 
+source "$lib_dir/runtime/record-fields.sh" || fail "could not load record parser"
 config_get_script="$lib_dir/config/get.sh"
 target_script="$script_dir/get-target.sh"
 state_script="$script_dir/get-state.sh"
@@ -132,7 +121,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 target_record="$(bash "$target_script" "$target")" || fail "could not resolve LXC target '$target'"
-parse_record "$target_record"
+forge_parse_fields "$target_record" RECORD_FIELDS || fail "invalid LXC target record"
 vmid="${RECORD_FIELDS[vmid]:-}"
 name="${RECORD_FIELDS[name]:-}"
 state="${RECORD_FIELDS[state]:-}"
@@ -464,7 +453,7 @@ fi
 requirements_record="$(grep '^requirements=ok ' "$requirements_output_file" | tail -n 1)"
 rm -f "$requirements_output_file"
 
-parse_record "$requirements_record"
+forge_parse_fields "$requirements_record" RECORD_FIELDS || finish_failed requirements 1 "invalid requirements record"
 package_manager="${RECORD_FIELDS[package_manager]:-}"
 application_updater="${RECORD_FIELDS[application_updater]:-}"
 [[ -n "$package_manager" ]] || finish_failed requirements 1
@@ -538,7 +527,7 @@ if [[ "$mutation_planned" == true ]]; then
     backup_record="$(grep '^backup=success ' "$backup_output_file" | tail -n 1)"
     rm -f "$backup_output_file"
 
-    parse_record "$backup_record"
+    forge_parse_fields "$backup_record" RECORD_FIELDS || finish_failed backup 1 "invalid backup record"
     backup_volume="${RECORD_FIELDS[volume]:-}"
     if [[ -z "$backup_volume" ]]; then
       bash "$log_write_script" "$log_file" ERROR backup_artifact_error \

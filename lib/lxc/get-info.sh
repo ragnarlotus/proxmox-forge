@@ -14,18 +14,6 @@ fail() {
   exit 1
 }
 
-parse_record() {
-  local record="$1"
-  local field key
-
-  RECORD_FIELDS=()
-  for field in $record; do
-    [[ "$field" == *=* ]] || continue
-    key="${field%%=*}"
-    RECORD_FIELDS["$key"]="${field#*=}"
-  done
-}
-
 declare -A RECORD_FIELDS=()
 
 [[ $# -ge 1 && $# -le 3 ]] || fail "usage: get-info.sh VMID_OR_NAME [all] [TARGET_RECORD]"
@@ -37,6 +25,7 @@ target_record="${3:-}"
 [[ -z "$mode" || "$mode" == all ]] || fail "unsupported information mode '$mode'; expected 'all'"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || fail "could not determine script directory"
+source "$script_dir/../runtime/record-fields.sh" || fail "could not load record parser"
 target_script="$script_dir/get-target.sh"
 [[ -r "$target_script" ]] || fail "LXC target helper is not readable: $target_script"
 
@@ -44,7 +33,7 @@ if [[ -z "$target_record" ]]; then
   target_record="$(bash "$target_script" "$target")" || fail "could not resolve LXC target '$target'"
 fi
 
-parse_record "$target_record"
+forge_parse_fields "$target_record" RECORD_FIELDS || fail "invalid LXC target record"
 record_type="${RECORD_FIELDS[type]:-}"
 vmid="${RECORD_FIELDS[vmid]:-}"
 name="${RECORD_FIELDS[name]:-}"
@@ -119,7 +108,7 @@ info_record="$(pct exec "$vmid" -- env FORGE_INFO_MODE="$mode" sh -c '
   printf "\n"
 ' </dev/null 200>&-)" || fail "LXC inspection failed for LXC $vmid ($name)"
 
-parse_record "$info_record"
+forge_parse_fields "$info_record" RECORD_FIELDS || fail "invalid LXC inspection record"
 package_manager="${RECORD_FIELDS[package_manager]:-}"
 dpkg_audit="${RECORD_FIELDS[dpkg_audit]:-}"
 package_process="${RECORD_FIELDS[package_process]:-}"
