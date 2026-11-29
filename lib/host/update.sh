@@ -238,6 +238,7 @@ if (( reboot_check_result == 0 )) && [[ "$reboot_record" =~ ^reboot_required=(ye
     result_warning+="reboot the Proxmox host to activate the newer installed kernel"
   fi
 else
+  reboot_record=""
   if [[ -n "$result_warning" ]]; then result_warning+="; "; fi
   result_warning+="reboot requirement unknown (check exit $reboot_check_result)"
   printf 'WARNING: could not determine host reboot requirement (exit code %s)\n' "$reboot_check_result" >&2
@@ -247,7 +248,7 @@ else
 fi
 
 forge_apt_finalize host
-host_software="$(forge_host_software "$reboot_script")"
+host_software="$(forge_host_software "$reboot_script" "$reboot_record")"
 finished_at="$(date +%s)" || finished_at="$started_at"
 duration_seconds=$((finished_at - started_at))
 
