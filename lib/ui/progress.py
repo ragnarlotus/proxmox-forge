@@ -15,6 +15,7 @@ from urllib.parse import unquote
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "i18n"))
 from translate import tr  # noqa: E402
+from formatting import format_duration  # noqa: E402
 
 # Every LXC uses this fixed set of milestones. An omitted stage counts as
 # completed; recovery-only activities are additional, not planned milestones.
@@ -61,14 +62,7 @@ def table_text(value):
 
 
 def duration_text(seconds):
-    seconds = max(0, int(seconds))
-    minutes, seconds = divmod(seconds, 60)
-    hours, minutes = divmod(minutes, 60)
-    if hours:
-        return f"{hours} h {minutes} m {seconds} s"
-    if minutes:
-        return f"{minutes} m {seconds} s"
-    return f"{seconds} s"
+    return format_duration(max(0, int(seconds)))
 
 
 class Progress:

@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "i18n"))
 from translate import tr  # noqa: E402
+from formatting import format_duration  # noqa: E402
 
 from table import clean, fields, parse, summarize
 
@@ -239,13 +240,7 @@ def available_runs(root, fqdn):
 def duration_text(seconds):
     if seconds is None:
         return tr("history.unknown")
-    minutes, seconds = divmod(seconds, 60)
-    hours, minutes = divmod(minutes, 60)
-    if hours:
-        return f"{hours} h {minutes} m {seconds} s"
-    if minutes:
-        return f"{minutes} m {seconds} s"
-    return f"{seconds} s"
+    return format_duration(seconds)
 
 
 def show_detail(run):
