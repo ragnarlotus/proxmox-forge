@@ -102,6 +102,64 @@ class AvailabilityTests(unittest.TestCase):
             (directory / "hook.sh").unlink()
 
 
+class ApplicationProbeIntegrationTests(unittest.TestCase):
+    def test_real_wrapper_reuses_primary_marker_across_gate_outcomes(self):
+        with tempfile.TemporaryDirectory(prefix="forge-app-preflight-") as tmp:
+            directory = Path(tmp)
+            guard = directory / "guard"
+            guard.write_text("#!/bin/bash\nexit 0\n")
+            calls = directory / "calls"
+            pct = directory / "pct"
+            pct.write_text(
+                '#!/usr/bin/env python3\n'
+                'import os, sys\n'
+                'from pathlib import Path\n'
+                'a = sys.argv[1:]\n'
+                'if a[:3] != ["exec", "111", "--"]: sys.exit(98)\n'
+                'if a[3:5] == ["sh", "-c"] and "head -c 8192" in a[5]:\n'
+                '    kind = "launcher"\n'
+                '    print("present")\n'
+                '    print("https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/trek.sh")\n'
+                'elif a[3:5] == ["sh", "-c"] and a[-1] == "/root/.trek":\n'
+                '    kind = "marker"\n'
+                '    print(os.environ["TEST_VERSION"])\n'
+                'elif a[3:] == ["cat", "/root/.trek"]:\n'
+                '    kind = "duplicate_marker"\n'
+                '    print(os.environ["TEST_VERSION"])\n'
+                'else: sys.exit(98)\n'
+                'with Path(os.environ["TEST_CALLS"]).open("a") as log: log.write(kind + "\\n")\n')
+            curl = directory / "curl"
+            curl.write_text(
+                '#!/usr/bin/env python3\n'
+                'import os, sys\n'
+                'url = sys.argv[-1]\n'
+                'if url.endswith("/ct/trek.sh"):\n'
+                '    print(\'if check_for_gh_release "trek" "org/trek"; then\')\n'
+                'elif url.endswith("/repos/org/trek/releases/latest"):\n'
+                '    if os.environ.get("TEST_OFFLINE") == "true": sys.exit(22)\n'
+                '    print(\'{"tag_name":"v5.2.2","draft":false,"prerelease":false}\')\n'
+                'else: sys.exit(98)\n')
+            for executable in (pct, curl):
+                executable.chmod(0o755)
+            env = {**os.environ, "PATH": f"{directory}:{os.environ['PATH']}",
+                   "FORGE_RUNTIME_GUARD": str(guard), "TEST_CALLS": str(calls)}
+            for version, offline, expected in (
+                    ("5.2.2", "false", "current"),
+                    ("5.2.1", "false", "pending"),
+                    ("5.2.1", "true", "unknown")):
+                with self.subTest(version=version, offline=offline):
+                    calls.unlink(missing_ok=True)
+                    result = subprocess.run(
+                        ["bash", str(PREFLIGHT / "update-availability.sh"),
+                         "111", "false", "true", "false", str(directory / "hooks")],
+                        env={**env, "TEST_VERSION": version, "TEST_OFFLINE": offline},
+                        capture_output=True, text=True, timeout=15)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.strip(),
+                                     f"{expected} app_slug=trek app_version={version}")
+                    self.assertEqual(calls.read_text().splitlines(), ["launcher", "marker"])
+
+
 class PackageProbeTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="forge-package-probe-")
