@@ -38,12 +38,24 @@ if [[ "$packages" == true ]]; then
     *) package_status=2; unknown=true ;;
   esac
 fi
+app_metadata=""
+emit() {
+  printf '%s' "$1"
+  if [[ "$app_metadata" =~ ^app_slug=[a-z0-9_-]+\ app_version=v?[0-9][A-Za-z0-9._+~:-]{0,127}$ ]]; then
+    printf ' %s' "$app_metadata"
+  fi
+  printf '\n'
+}
 if [[ "$application" == true ]]; then
-  bash "$script_dir/application-updates.sh" "$vmid" "$package_status" >/dev/null
+  app_metadata="$(bash "$script_dir/application-updates.sh" "$vmid" "$package_status")"
   case $? in
-    0) printf 'pending\n'; exit 0 ;;
+    0) emit pending; exit 0 ;;
     1) ;;
     *) unknown=true ;;
   esac
+elif [[ "$package_status" == 1 ]]; then
+  # A package-only no-op still deserves an installed version in the table.
+  app_metadata="$(bash "$script_dir/application-updates.sh" "$vmid" "$package_status" version-only)" ||
+    app_metadata=""
 fi
-if [[ "$unknown" == true ]]; then printf 'unknown\n'; else printf 'current\n'; fi
+if [[ "$unknown" == true ]]; then emit unknown; else emit current; fi

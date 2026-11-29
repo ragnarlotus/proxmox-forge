@@ -338,7 +338,7 @@ def package_state(vmid, status, package=None):
     return PENDING if any(int(n) for n in summaries[0]) or re.search(r"^(Inst|Remv|Conf) ", output, re.M) else CURRENT
 
 
-def pihole_state(vmid):
+def pihole_state(vmid, observation=None):
     # Pi-hole's own updatechecker refreshes version metadata only. Do not run
     # pihole -up --check-only: its update script can install dependencies first.
     # Require a fresh cache with all three stable branches and version pairs.
@@ -356,6 +356,8 @@ def pihole_state(vmid):
         if key in fields:
             return UNKNOWN
         fields[key] = value
+    if observation is not None and VERSION.fullmatch(fields.get("CORE_VERSION", "")):
+        observation.update(kind="probe", version=fields["CORE_VERSION"])
     states = []
     for component in ("CORE", "WEB", "FTL"):
         if fields.get(component + "_BRANCH") != "master":
@@ -376,7 +378,7 @@ def combine(states):
     return UNKNOWN if UNKNOWN in states else CURRENT
 
 
-def plex_state(vmid, status):
+def plex_state(vmid, status, observation=None):
     # The reviewed Plex updater also migrates old APT sources and removes
     # plexupdate. Inspect those guards before deciding that APT suffices.
     layout = guest(vmid, "sh", "-c",
@@ -389,9 +391,13 @@ def plex_state(vmid, status):
         return PENDING
     if layout.rstrip("/") != "https://repo.plex.tv/deb":
         return UNKNOWN
-    installed = guest(vmid, "dpkg-query", "-W", "-f=${db:Status-Abbrev}", "plexmediaserver")
-    if not installed.startswith("ii"):
+    installed = guest(vmid, "dpkg-query", "-W",
+                      "-f=${db:Status-Abbrev}\\t${Version}\\n", "plexmediaserver")
+    state, sep, version = installed.partition("\t")
+    if not state.startswith("ii") or not sep or not re.fullmatch(r"v?[0-9][A-Za-z0-9._+~:-]{0,127}", version):
         return UNKNOWN
+    if observation is not None:
+        observation.update(kind="probe", version=version)
     return package_state(vmid, status, "plexmediaserver")
 
 
@@ -434,7 +440,7 @@ def wireguard_state(vmid, script, status):
     return package_state(vmid, status, "wireguard")
 
 
-def inspect_reviewed(vmid, slug, script, package_status):
+def inspect_reviewed(vmid, slug, script, package_status, observation=None):
     expected = REVIEWED_BODIES.get(slug)
     if not expected or slug in ("wireguard_deb", "wgdashboard"):
         return None
@@ -447,17 +453,17 @@ def inspect_reviewed(vmid, slug, script, package_status):
         guest(vmid, "test", "-f", "/etc/default/audiobookshelf")
         return package_state(vmid, package_status, "audiobookshelf")
     if slug == "plex":
-        return plex_state(vmid, package_status)
+        return plex_state(vmid, package_status, observation)
     if slug == "pihole":
-        return pihole_state(vmid)
+        return pihole_state(vmid, observation)
     if slug == "wireguard":
         return wireguard_state(vmid, script, package_status)
     return UNKNOWN
 
 
-def inspect(vmid, slug, package_status=None):
+def inspect(vmid, slug, package_status=None, observation=None):
     script = download("https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/" + slug + ".sh")
-    reviewed = inspect_reviewed(vmid, slug, script, package_status)
+    reviewed = inspect_reviewed(vmid, slug, script, package_status, observation)
     if reviewed is not None:
         return reviewed
     checks, unknown = release_checks(script)
@@ -465,7 +471,11 @@ def inspect(vmid, slug, package_status=None):
         return UNKNOWN
     for app, repo, pin, prefix in checks:
         try:
+            if observation is not None and app == slug:
+                observation.update(kind="marker", version="-")
             installed = marker(vmid, app)
+            if observation is not None and app == slug and installed != "pending":
+                observation.update(kind="marker", version=installed)
             if installed == "pending" or clean(installed) != clean(latest(repo, pin, prefix)):
                 return PENDING
         except (ValueError, OSError, subprocess.SubprocessError):
@@ -479,10 +489,17 @@ def main():
     status = sys.argv[3] if len(sys.argv) == 4 else "unchecked"
     if status not in ("0", "1", "2", "unchecked"):
         return UNKNOWN
+    observation = {}
     try:
-        return inspect(sys.argv[1], sys.argv[2], None if status == "unchecked" else int(status))
+        result = inspect(sys.argv[1], sys.argv[2],
+                         None if status == "unchecked" else int(status), observation)
     except (ValueError, OSError, subprocess.SubprocessError):
-        return UNKNOWN
+        result = UNKNOWN
+    # This is supplementary installed-version evidence, not the decision.
+    # Preserve it even when the upstream availability query was unsuccessful.
+    if observation:
+        print(observation["kind"], observation["version"])
+    return result
 
 
 if __name__ == "__main__":

@@ -159,15 +159,22 @@ esac
 initial_state="$state"
 permanent_limits=()
 permanent_applied=false
+preflight_app_slug="" preflight_app_version="-"
 if [[ "${FORGE_RUNTIME_CONFIG_READY:-}" == true || "${FORGE_RESOURCE_PLAN_READY:-}" == true ]]; then
   [[ "${FORGE_RESOURCE_PLAN_READY:-}" == true ]] || fail "resource authorization missing"
   source "$script_dir/resource-decisions.sh" || fail "resource decision helper is unavailable"
   forge_resource_load_plan && forge_resource_check_identity "$vmid" "$name" "$initial_state" ||
     fail "LXC $vmid changed identity or state after resource planning"
+  preflight_app_slug="${FORGE_PLAN_APP_SLUG[$vmid]}"
+  preflight_app_version="${FORGE_PLAN_APP_VERSION[$vmid]}"
   if [[ "${FORGE_PLAN_DECISION[$vmid]}" == skip ]]; then
+    skipped_version="-"
+    if [[ "${FORGE_PLAN_REASON[$vmid]}" == no_updates_available ]]; then
+      skipped_version="$preflight_app_version"
+    fi
     detail="$(forge_result_encode "$(forge_resource_skip_detail "$vmid")")"
     forge_result_print lxc "$vmid" "$name" false false SKIPPED "${FORGE_PLAN_REASON[$vmid]}" \
-      "" "-" "-" "-" "-" "$detail" || fail "cannot report skipped LXC $vmid"
+      "" "-" "$skipped_version" "$skipped_version" "-" "$detail" || fail "cannot report skipped LXC $vmid"
     forge_result_render "$FORGE_RESULT_LAST_RECORD"
     exit 0
   fi
@@ -463,7 +470,7 @@ application_updater="${RECORD_FIELDS[application_updater]:-}"
 
 # Read current version only from a positively identified Community Scripts
 # updater, with app-specific evidence from installed package/binary metadata.
-forge_app_begin "$vmid" "$application_updater"
+forge_app_begin "$vmid" "$application_updater" "$preflight_app_slug" "$preflight_app_version"
 
 # Freeze the hook phases before backup planning. Only pre-update and update
 # hooks may independently justify a backup; post-update hooks are conditional.
@@ -614,7 +621,11 @@ if [[ "${hook_planned[post-update]}" == true && "$builtin_planned" == true ]]; t
     builtin_unknown=true
   fi
   if [[ "$application_update_planned" == true ]]; then
-    builtin_app_before="$(forge_app_begin "$vmid" "$application_updater"; printf '%s\n' "$FORGE_APP_BEFORE")"
+    if [[ "${hook_planned[pre-update]}" == true ]]; then
+      builtin_app_before="$(forge_app_begin "$vmid" "$application_updater"; printf '%s\n' "$FORGE_APP_BEFORE")"
+    else
+      builtin_app_before="$FORGE_APP_BEFORE"
+    fi
   fi
 fi
 
