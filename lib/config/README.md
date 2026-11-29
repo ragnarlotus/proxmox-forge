@@ -10,6 +10,8 @@ Forge uses a versioned-defaults plus local-overrides model:
 
 `forge.conf.default` is the complete source of default values and should not be edited for host-specific customization. `forge.conf`, when present, is loaded afterwards and only needs to contain values that differ from the defaults.
 
+Every CLI invocation (including help, back and self-update) verifies the default file against the installed Git commit before loading configuration or dispatching commands. Local working-tree or staged changes, a missing or replaced file, or an unavailable Git baseline stop execution with an error. No remote access or automatic restoration is performed. Review changes, transfer intended overrides to `forge.conf`, and restore the default file from `HEAD` before retrying.
+
 Example local override:
 
 ```bash
