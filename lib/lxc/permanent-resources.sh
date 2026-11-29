@@ -43,19 +43,13 @@ set_cores=0 set_memory=0 set_disk=0
 if (( cores < required_cores )); then
   (( approved_cores == required_cores )) || fail "LXC $vmid CPU deficit is not authorized"
   set_cores="$required_cores"
-  host_cores="$(getconf _NPROCESSORS_ONLN)" || fail "cannot read host CPU count"
-  [[ "$host_cores" =~ ^[1-9][0-9]*$ ]] || fail "invalid host CPU count"
-  (( set_cores <= host_cores )) || fail "LXC $vmid requested CPU count exceeds host CPUs"
+  forge_check_host_cpu_capacity "$vmid" "$set_cores" || exit 1
 fi
 if (( memory < required_memory )); then
   (( approved_memory == required_memory )) || fail "LXC $vmid memory deficit is not authorized"
   set_memory="$required_memory"
-  host_available="$(awk '/^MemAvailable:/ { print $2; exit }' /proc/meminfo)" ||
-    fail "cannot read host available memory"
-  [[ "$host_available" =~ ^[0-9]{1,15}$ ]] || fail "invalid host available memory"
   delta=$((set_memory - memory))
-  (( host_available >= (delta + min_host_free) * 1024 )) ||
-    fail "LXC $vmid needs $delta additional MiB; insufficient host memory"
+  forge_check_host_memory_capacity "$vmid" "$delta" "$min_host_free" || exit 1
 fi
 if (( disk_bytes < required_bytes )); then
   (( approved_disk == required_disk )) || fail "LXC $vmid rootfs deficit is not authorized"
