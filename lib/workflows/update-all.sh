@@ -22,12 +22,15 @@ fail() {
   exit 1
 }
 
-(( $# >= 1 )) || fail "usage: update-all.sh all|lxc|scheduled|selected VMID VMID..."
+(( $# >= 1 )) || fail "usage: update-all.sh all|lxc|scheduled VMID_CSV|selected VMID VMID..."
 mode="$1"
 shift
 case "$mode" in
-  all|lxc|scheduled)
+  all|lxc)
     (( $# == 0 )) || fail "unexpected targets for update mode '$mode'"
+    ;;
+  scheduled)
+    (( $# == 1 )) || fail "scheduled updates require a resolved VMID allowlist"
     ;;
   selected)
     (( $# >= 2 )) || fail "selected updates require at least two explicit VMIDs"
@@ -91,11 +94,22 @@ if [[ "$mode" == scheduled ]]; then
   export FORGE_SCHEDULED_MODE=scheduled
   update_host_enabled="${CONFIG[SCHEDULED_UPDATE_HOST]}"
   lxc_updates_enabled=false
-  [[ -z "${CONFIG[SCHEDULED_UPDATE_LXC]}" ]] || lxc_updates_enabled=true
+  scheduled_allowlist="$1"
+  [[ -z "$scheduled_allowlist" || "$scheduled_allowlist" =~ ^[1-9][0-9]*(,[1-9][0-9]*)*$ ]] ||
+    fail "invalid resolved scheduled VMID allowlist"
+  [[ -z "$scheduled_allowlist" ]] || lxc_updates_enabled=true
+  [[ -z "${CONFIG[SCHEDULED_UPDATE_LXC]}" && -z "$scheduled_allowlist" ||
+     -n "${CONFIG[SCHEDULED_UPDATE_LXC]}" && -n "$scheduled_allowlist" ]] ||
+    fail "resolved scheduled scope does not match configuration"
+  IFS=',' read -r -a authorized_ids <<< "$scheduled_allowlist"
+  for id in "${authorized_ids[@]}"; do
+    [[ -z "${requested_set[$id]+x}" ]] || fail "duplicate scheduled LXC VMID $id"
+    requested_set[$id]=true
+  done
   if [[ "$update_host_enabled" != true && "$lxc_updates_enabled" != true ]]; then
     fail "scheduled updates have no authorized targets; configure SCHEDULED_UPDATE_HOST or SCHEDULED_UPDATE_LXC"
   fi
-  selection_args=("$update_stopped_lxc" "${CONFIG[EXCLUDE]}" "${CONFIG[SCHEDULED_UPDATE_LXC]}")
+  selection_args=("$update_stopped_lxc" "${CONFIG[EXCLUDE]}" "$scheduled_allowlist")
 elif [[ "$mode" == selected ]]; then
   # Explicit selections ignore automatic scope/exclusions, like one TARGET.
   # Include stopped guests in the explicit inventory, regardless of config.
@@ -180,11 +194,8 @@ fi
 
 # Reject stale authorized VMIDs before host or guest mutation.
 # Excluded and template guests are skipped; stopped guests follow the configured policy.
-if [[ "$mode" == scheduled && -n "${CONFIG[SCHEDULED_UPDATE_LXC]}" ]]; then
-  IFS=',' read -r -a authorized_ids <<< "${CONFIG[SCHEDULED_UPDATE_LXC]}"
+if [[ "$mode" == scheduled ]]; then
   for scheduled_id in "${authorized_ids[@]}"; do
-    scheduled_id="${scheduled_id#"${scheduled_id%%[![:space:]]*}"}"
-    scheduled_id="${scheduled_id%"${scheduled_id##*[![:space:]]}"}"
     [[ -n "${result_name[$scheduled_id]+x}" ]] ||
       fail "authorized scheduled LXC $scheduled_id does not exist; no updates started"
   done
