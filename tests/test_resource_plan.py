@@ -90,6 +90,7 @@ class ResourcePlanTests(unittest.TestCase):
         lxc.mkdir(parents=True)
         self.script = lxc / "resource-plan.sh"
         self.script.symlink_to(ROOT / "lib/lxc/resource-plan.sh")
+        (lxc / "readiness.sh").symlink_to(ROOT / "lib/lxc/readiness.sh")
         (lxc.parent / "i18n").symlink_to(ROOT / "lib/i18n")
         (lxc.parent / "config").symlink_to(ROOT / "lib/config")
         (lxc.parent / "results").symlink_to(ROOT / "lib/results")
