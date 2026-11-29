@@ -133,10 +133,10 @@ class CompactProgressTests(unittest.TestCase):
     def test_final_table_survives_compact_mode_without_losing_columns(self):
         table = (
             "Resultados finales de Forge\n"
-            "VMID | Nombre     | APT | Versión software   | Cambios | Resultado\n"
-            "-----+------------+-----+--------------------+---------+----------------\n"
-            "101  | pihole     | 2   | v6.4.3 → v6.4.4   | [1]     | OK\n"
-            "105  | caddy      | 0   | v2.11.6           | [2]     | ERROR: health\n"
+            "VMID | Nombre     | Paquetes | Versión de aplicación | Cambios | Resultado\n"
+            "-----+------------+----------+-----------------------+---------+----------------\n"
+            "101  | pihole     | 2        | v6.4.3 → v6.4.4       | [1]     | OK\n"
+            "105  | caddy      | 0        | v2.11.6               | [2]     | ERROR: health\n"
             "\n"
             "Enlaces del historial de cambios:\n"
             "  [1] Cambios: https://github.com/pi-hole/pi-hole\n"

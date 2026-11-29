@@ -103,6 +103,8 @@ class HistoryTests(unittest.TestCase):
         human = self.query("status")
         self.assertEqual(human.returncode, 0, human.stderr)
         self.assertIn("Result: PARTIAL", human.stdout)
+        self.assertIn("Packages upgraded:", human.stdout)
+        self.assertIn("Application version:", human.stdout)
         self.assertIn("Recovery: success", human.stdout)
         self.assertIn("Backup: backups:vzdump-lxc-101-", human.stdout)
 

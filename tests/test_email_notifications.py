@@ -71,6 +71,7 @@ class BulkNotificationTests(unittest.TestCase):
         email = messages[0]["email"]
         self.assertTrue(email.startswith("To: root\nSubject: [Proxmox Forge] [MANUAL] PARTIAL - update results\n"))
         self.assertIn("Content-Type: text/plain; charset=UTF-8\n", email)
+        self.assertIn("| Packages | Application version |", email)
         self.assertIn("result_global status=PARTIAL", email)
         self.assertIn("Failed and blocked targets (1):", email)
         self.assertIn("  111 | guest111 | ERROR", email)
