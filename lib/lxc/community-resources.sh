@@ -17,7 +17,7 @@ fail() {
 }
 
 [[ ( $# -eq 1 || $# -eq 2 ) && "$1" =~ ^[1-9][0-9]*$ ]] ||
-  fail "usage: community-resources.sh VMID"
+  fail "usage: community-resources.sh VMID [LAUNCHER_RECORD]"
 vmid="$1"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 source "$script_dir/../results/application.sh" || exit 1

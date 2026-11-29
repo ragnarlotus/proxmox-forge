@@ -118,7 +118,7 @@ class ApplicationProbeIntegrationTests(unittest.TestCase):
                 'if a[:3] != ["exec", "111", "--"]: sys.exit(98)\n'
                 'if a[3:5] == ["sh", "-c"] and "head -c 8192" in a[5]:\n'
                 '    kind = "launcher"\n'
-                '    print("present")\n'
+                '    print("present true false")\n'
                 '    print("https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/trek.sh")\n'
                 'elif a[3:5] == ["sh", "-c"] and a[-1] == "/root/.trek":\n'
                 '    kind = "marker"\n'
@@ -158,6 +158,30 @@ class ApplicationProbeIntegrationTests(unittest.TestCase):
                     self.assertEqual(result.stdout.strip(),
                                      f"{expected} app_slug=trek app_version={version}")
                     self.assertEqual(calls.read_text().splitlines(), ["launcher", "marker"])
+                    calls.unlink()
+                    reused = subprocess.run(
+                        ["bash", str(PREFLIGHT / "update-availability.sh"),
+                         "111", "false", "true", "false", str(directory / "hooks"),
+                         "official true false trek"],
+                        env={**env, "TEST_VERSION": version, "TEST_OFFLINE": offline},
+                        capture_output=True, text=True, timeout=15)
+                    self.assertEqual(reused.returncode, 0, reused.stderr)
+                    self.assertEqual(reused.stdout, result.stdout)
+                    self.assertEqual(calls.read_text().splitlines(), ["marker"])
+            for record, expected in (("absent false false -", "current"),
+                                     ("official false false trek", "current"),
+                                     ("official true true trek", "unknown"),
+                                     ("unrelated true false -", "unknown"),
+                                     ("unreadable true false -", "unknown"),
+                                     ("error false false -", "unknown"),
+                                     ("malformed true false -", "unknown")):
+                calls.unlink(missing_ok=True)
+                result = subprocess.run(
+                    ["bash", str(PREFLIGHT / "update-availability.sh"),
+                     "111", "false", "true", "false", str(directory / "hooks"), record],
+                    env=env, capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.stdout.strip(), expected)
+                self.assertFalse(calls.exists())
 
 
 class PackageProbeTests(unittest.TestCase):

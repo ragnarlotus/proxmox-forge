@@ -13,7 +13,7 @@ fail() {
   printf 'ERROR: %s\n' "$*" >&2
   exit 1
 }
-[[ ( $# -eq 1 || $# -eq 2 ) && "$1" =~ ^[1-9][0-9]*$ ]] || fail "usage: resource-requirements.sh VMID"
+[[ ( $# -eq 1 || $# -eq 2 ) && "$1" =~ ^[1-9][0-9]*$ ]] || fail "usage: resource-requirements.sh VMID [LAUNCHER_RECORD]"
 vmid="$1"
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 
