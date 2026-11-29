@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from git_fixture import commit_defaults
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -32,6 +34,7 @@ class ResourceWorkflowTests(unittest.TestCase):
             dest = self.repo / path
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / path, dest)
+        commit_defaults(self.repo)
         self.cli = self.repo / "forge"
         self.lock = self.root / "lock"
         self.cli.write_text(self.cli.read_text().replace(
