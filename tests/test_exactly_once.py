@@ -175,6 +175,7 @@ class ExactlyOnceTests(unittest.TestCase):
                 )
             elif path == "results/apt.sh":
                 target.write_text(
+                    f'source "{ROOT / "lib/results/apt.sh"}"\n'
                     'FORGE_APT_DIR=""; FORGE_APT_ACTIVE=false\n'
                     'FORGE_APT_COUNT="-"; FORGE_APT_FINISHED=false\n'
                     'forge_apt_snapshot_sorted() { printf "package\\t1.0\\n" > "$2"; }\n'
@@ -857,6 +858,15 @@ class ExactlyOnceTests(unittest.TestCase):
         self.assertEqual(steps.count("held"), 1)
         self.assertLess(steps.index("held"), steps.index("application"))
         self.assertNotIn("os", steps)
+
+    def test_application_only_held_package_failure_is_nonfatal(self):
+        result, steps, _ = self.invoke(FORGE_TEST_OS="false", FORGE_TEST_FAIL_STAGE="held")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(steps.count("held"), 1)
+        self.assertLess(steps.index("held"), steps.index("application"))
+        self.assertNotIn("os", steps)
+        self.assertIn("WARNING: could not inspect held APT packages for LXC 111", result.stderr)
+        self.assertIn("held-package inspection failed", result.stdout)
 
     def test_application_only_still_reports_installed_package_changes(self):
         result, steps, _ = self.invoke(FORGE_TEST_OS="false", FORGE_TEST_APT_COUNT="5")

@@ -655,17 +655,7 @@ if [[ "${CONFIG[UPDATE_LXC_PACKAGES]}" == true ]]; then
 
   # Inspect only held APT packages with pending upgrades (current APT lists).
   # This is informational and cannot prove why a Community Script failed.
-  bash "$log_capture_script" "$log_file" held_packages -- \
-    bash "$held_packages_script" "$vmid"
-  held_result=$?
-  if (( held_result != 0 )); then
-    if [[ -n "$result_warning" ]]; then result_warning+="; "; fi
-    result_warning+="held-package inspection failed (exit $held_result)"
-    printf 'WARNING: could not inspect held APT packages for LXC %s (exit code %s)\n' "$vmid" "$held_result" >&2
-    bash "$log_write_script" "$log_file" WARN held_packages \
-      "vmid=$vmid" "status=unknown" "exit_code=$held_result" || \
-      printf 'ERROR: could not log LXC held-package warning\n' >&2
-  fi
+  forge_apt_inspect_held "$vmid" "$log_file" "$log_capture_script" "$log_write_script" "$held_packages_script"
   if (( stage_result != 0 )); then
     run_recovery os_update "$stage_result"
     finish_failed os_update "$stage_result"
@@ -675,17 +665,7 @@ else
   if [[ "$application_update_planned" == true ]]; then
     # Inspect only held APT packages with pending upgrades (current APT lists).
     # This is informational and cannot prove why a Community Script failed.
-    bash "$log_capture_script" "$log_file" held_packages -- \
-      bash "$held_packages_script" "$vmid"
-    held_result=$?
-    if (( held_result != 0 )); then
-      if [[ -n "$result_warning" ]]; then result_warning+="; "; fi
-    result_warning+="held-package inspection failed (exit $held_result)"
-    printf 'WARNING: could not inspect held APT packages for LXC %s (exit code %s)\n' "$vmid" "$held_result" >&2
-      bash "$log_write_script" "$log_file" WARN held_packages \
-        "vmid=$vmid" "status=unknown" "exit_code=$held_result" || \
-        printf 'ERROR: could not log LXC held-package warning\n' >&2
-    fi
+    forge_apt_inspect_held "$vmid" "$log_file" "$log_capture_script" "$log_write_script" "$held_packages_script"
   else
     record_skipped_stage held_packages no_applicable_apt_update
   fi
