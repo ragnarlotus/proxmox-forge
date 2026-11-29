@@ -6,6 +6,13 @@
 
 All `lib/**/*.sh` files are internal implementation components and require the runtime context inherited from the owning `forge` process. They are deliberately not standalone command-line entry points.
 
+Each update owner resolves and validates the local host FQDN once before opening
+the run log, exports it to its guarded components, and ignores any externally
+supplied value. In persistent mode only the actual tmux worker resolves it
+after lock handoff; the authorization launcher does not need it. Host identity,
+requirements, bulk results and log paths reuse that observation. Host backups
+still obtain the distinct short hostname independently.
+
 The active lock is held on file descriptor 200 throughout an invocation.
 Forge's internal helpers inherit it to validate the runtime guard. Every `pct exec` boundary closes descriptor 200 **for the
 spawned guest command only**, after its owning Forge helper has passed that
