@@ -211,6 +211,18 @@ class ResourcePlanTests(unittest.TestCase):
         self.assertEqual((row["decision"], row["app_slug"], row["app_version"]),
                          ("ready", "caddy", "v2.11.6"))
 
+    def test_index_evidence_survives_plan_without_changing_availability(self):
+        self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=true\n")
+        token = "a" * 64 + ":" + "b" * 64
+        result = self.invoke("100", PLAN_AVAILABILITY="pending apt_index=" + token)
+        row = self.decisions(result)[0]
+        self.assertEqual(row["apt_index"], token)
+        self.assertEqual(row["decision"], "ready")
+        result = self.invoke("100", PLAN_AVAILABILITY="unknown apt_index=invalid")
+        row = self.decisions(result)[0]
+        self.assertNotIn("apt_index", row)
+        self.assertEqual(row["decision"], "ready")
+
     def test_one_launcher_read_for_pending_and_unconditional_paths(self):
         for availability in ("pending", "unknown", "hooks", "current"):
             with self.subTest(availability=availability):

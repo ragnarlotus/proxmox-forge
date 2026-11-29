@@ -31,6 +31,9 @@ grep -Fxq "LISTS='/var/lib/apt/lists/'" <<< "$paths"
 grep -Fxq "SOURCES='/etc/apt/sources.list'" <<< "$paths"
 grep -Fxq "PARTS='/etc/apt/sources.list.d/'" <<< "$paths"
 [[ -d /etc/apt && -d /var/lib/apt/lists && ! -L /var/lib/apt/lists ]]
+effective="$(apt-config dump)"
+# apt-get can apply binary-specific directory overrides not resolved by apt-config.
+if grep -Eiq '^Binary::apt-get::(Dir|RootDir)([ :]|$)' <<< "$effective"; then exit 1; fi
 roots=(/etc/apt)
 [[ ! -d /usr/share/keyrings ]] || roots+=(/usr/share/keyrings)
 # Hash effective settings and the contents of the small configuration/key
@@ -39,7 +42,7 @@ roots=(/etc/apt)
 config="$(
   {
     printf '%s\n' "$paths"
-    apt-config dump || exit 1
+    printf '%s\n' "$effective"
     find -L "${roots[@]}" -type f -print0 | sort -z | xargs -0 -r sha256sum -- || exit 1
   } | sha256sum
 )"
