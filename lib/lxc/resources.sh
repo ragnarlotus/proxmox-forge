@@ -23,13 +23,14 @@ state_file="$3"
 [[ -f "$state_file" && ! -L "$state_file" ]] || fail "resource state file must exist"
 command -v pct >/dev/null 2>&1 || fail "pct is unavailable"
 
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || fail "could not determine LXC script directory"
+source "$script_dir/resource-config.sh" || fail "could not load resource configuration helper"
+
 read_limits() {
-  local data
-  data="$(pct config "$vmid" --current 1)" || return 1
-  current_cores="$(printf '%s\n' "$data" | sed -n 's/^cores:[[:space:]]*//p' | head -n 1)"
-  current_memory="$(printf '%s\n' "$data" | sed -n 's/^memory:[[:space:]]*//p' | head -n 1)"
-  [[ -z "$current_cores" || "$current_cores" =~ ^[1-9][0-9]*$ ]] || return 1
-  [[ -z "$current_memory" || "$current_memory" =~ ^[1-9][0-9]*$ ]] || return 1
+  local cores memory rootfs
+  forge_read_explicit_resource_config "$vmid" || return 1
+  current_cores="$cores"
+  current_memory="$memory"
 }
 
 case "$action" in
@@ -52,22 +53,15 @@ case "$action" in
     if (( requested_cores > 0 )); then
       [[ -n "$current_cores" ]] || fail "LXC $vmid has no explicit cores limit; refusing to infer an original value"
       if (( requested_cores > current_cores )); then
-        host_cores="$(getconf _NPROCESSORS_ONLN)" || fail "cannot read host CPU count"
-        [[ "$host_cores" =~ ^[1-9][0-9]*$ ]] || fail "invalid host CPU count"
-        (( requested_cores <= host_cores )) ||
-          fail "LXC $vmid requested $requested_cores cores exceeds $host_cores host CPUs"
+        forge_check_host_cpu_capacity "$vmid" "$requested_cores" || exit 1
         set_cores="$requested_cores"
       fi
     fi
     if (( requested_memory > 0 )); then
       [[ -n "$current_memory" ]] || fail "LXC $vmid has no explicit memory limit; refusing to infer an original value"
       if (( requested_memory > current_memory )); then
-        host_available_kb="$(awk '/^MemAvailable:/ { print $2; exit }' /proc/meminfo)" ||
-          fail "cannot read host available memory"
-        [[ "$host_available_kb" =~ ^[0-9]+$ ]] || fail "invalid host available memory"
         delta_mb=$((requested_memory - current_memory))
-        (( host_available_kb >= (delta_mb + min_host_free) * 1024 )) ||
-          fail "LXC $vmid needs an additional $delta_mb MiB; host available memory would fall below $min_host_free MiB"
+        forge_check_host_memory_capacity "$vmid" "$delta_mb" "$min_host_free" || exit 1
         set_memory="$requested_memory"
       fi
     fi
