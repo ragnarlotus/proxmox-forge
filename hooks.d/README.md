@@ -14,7 +14,7 @@ hooks.d/
 - **update**: run for eligible LXCs after the built-in updates, even if no built-in update was needed. Use for application updates not provided by Community Scripts.
 - **post-update**: run after the update phase only if the built-in stages made a verified installed package or application-version change. A successful no-op or changes made by hooks themselves do not qualify. If no change can be confirmed and the evidence is incomplete, the workflow fails and follows the configured recovery policy rather than silently skipping a required hook.
 
-All hooks run inside the guest using Bash, only regular files ending in `.sh`, in lexical order within each phase. The guest's original running/stopped state, target selection, resource authorization and recovery rules are preserved. Any pre-update or update hook requires the same-run backup; a post-update hook alone does not justify a backup. Hook failure stops later stages and invokes the existing recovery policy.
+All hooks run inside the guest using Bash, only regular files ending in `.sh` (including hidden names, excluding symlinks), in lexical order within each phase. Discovery and guest execution use the shared internal script helper. The guest's original running/stopped state, target selection, resource authorization and recovery rules are preserved. Any pre-update or update hook requires the same-run backup; a post-update hook alone does not justify a backup. Hook failure stops later stages and invokes the existing recovery policy.
 
 ## Migration
 
