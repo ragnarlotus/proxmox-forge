@@ -195,6 +195,24 @@ class ExitCodeTests(unittest.TestCase):
         self.assertEqual(self.calls(), ["custom", "custom"])
         self.assertIn("hooks=success vmid=111 phase=update count=2", result.stdout)
 
+    def test_hook_discovery_preserves_order_hidden_files_and_nonregular_filter(self):
+        target = self.directory / "hooks.d" / "111" / "update"
+        target.mkdir(parents=True)
+        for name, marker in (("02 second.sh", "second-marker"),
+                             (".hidden.sh", "hidden-marker"),
+                             ("01-first.sh", "first-marker")):
+            (target / name).write_text(f"printf '{marker}\\n'\n")
+        (target / "link.sh").symlink_to(target / "01-first.sh")
+        (target / "directory.sh").mkdir()
+        (target / "notes.txt").write_text("exit 99\n")
+        result = self.execute("lib/lxc/update/hooks.sh", "111",
+                              str(self.directory / "hooks.d"), "update")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), ["custom"] * 3)
+        self.assertLess(result.stdout.index("hidden-marker"), result.stdout.index("first-marker"))
+        self.assertLess(result.stdout.index("first-marker"), result.stdout.index("second-marker"))
+        self.assertIn("hooks=success vmid=111 phase=update count=3", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
