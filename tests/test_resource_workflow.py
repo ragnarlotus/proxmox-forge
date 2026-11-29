@@ -38,7 +38,9 @@ class ResourceWorkflowTests(unittest.TestCase):
         self.cli = self.repo / "forge"
         self.lock = self.root / "lock"
         self.cli.write_text(self.cli.read_text().replace(
-            'LOCK_FILE="/run/lock/proxmox-forge.lock"', f'LOCK_FILE="{self.lock}"'))
+            'LOCK_FILE="/run/lock/proxmox-forge.lock"', f'LOCK_FILE="{self.lock}"').replace(
+            'RUN_CACHE_ROOT="/run/proxmox-forge"', f'RUN_CACHE_ROOT="{self.root / "cache"}"'))
+        self.cache = self.root / "cache"
         persistent = self.repo / "lib/runtime/persistent.sh"
         persistent.write_text(persistent.read_text().replace(
             'FORGE_PERSISTENT_STATE_DIR="/run/lock/proxmox-forge-f131-$uid"',
@@ -100,6 +102,10 @@ fi
 ''')
         write("lib/lxc/resource-requirements.sh", r'''
 printf 'probe:%s\n' "$1" >> "$TEST_CALLS"
+if [[ "${TEST_CACHE_PROBE:-}" == true ]]; then
+  (umask 077; printf 'definition\n' > "$FORGE_DEFINITION_CACHE/trek.sh")
+fi
+if [[ "${TEST_FAIL_PROBE:-}" == true ]]; then exit 1; fi
 if [[ -n "${TEST_PROBE_GATE:-}" ]]; then
   while [[ ! -e "$TEST_PROBE_GATE" ]]; do sleep 0.05; done
 fi
@@ -113,6 +119,11 @@ fi
 source "$(dirname "$0")/../lxc/resource-decisions.sh" || exit 1
 [[ "$FORGE_RESOURCE_PLAN_READY" == true ]] || exit 90
 forge_resource_load_plan || exit 91
+if [[ "${TEST_CACHE_PROBE:-}" == true ]]; then
+  [[ "$(cat "$FORGE_DEFINITION_CACHE/trek.sh")" == definition ]] || exit 95
+  printf '%s\n' "$FORGE_DEFINITION_CACHE" > "$TEST_HANDOFF.cache"
+fi
+if [[ "${TEST_FAIL_WORKFLOW:-}" == true ]]; then exit 42; fi
 if [[ "${FORGE_UI_UNIFIED:-}" == true && "$#" -gt 1 ]]; then
   printf 'preflight=check name=revalidate_scope\n'
   printf 'preflight=check name=root_space\n'
@@ -347,6 +358,38 @@ fi
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("no updates started", result.stderr)
                 self.assertEqual(self.events(), [])
+
+    def test_cache_lifecycle_direct_failure_and_abandoned_runs(self):
+        self.cache.mkdir(mode=0o700)
+        stale = self.cache / "20261128T100000-1234"
+        stale.mkdir(mode=0o700)
+        (stale / "old.sh").write_text("old")
+        outside = self.root / "unrelated"
+        outside.write_text("keep")
+        (stale / "link").symlink_to(outside)
+        result = self.invoke("update", "all", TEST_CACHE_PROBE="true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(list(self.cache.iterdir()), [])
+        self.assertEqual(outside.read_text(), "keep")
+        result = self.invoke("update", "all", TEST_CACHE_PROBE="true", TEST_FAIL_WORKFLOW="true")
+        self.assertEqual(result.returncode, 42, result.stderr)
+        self.assertEqual(list(self.cache.iterdir()), [])
+
+    def test_persistent_worker_reuses_exact_foreground_cache(self):
+        self.config(persistent=True)
+        result = self.invoke("update", "all", answers="y\n", TEST_CACHE_PROBE="true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        handoff = self.handoff.read_text().strip()
+        directory = self.cache / handoff / "community-scripts"
+        self.assertEqual((directory / "trek.sh").read_text(), "definition\n")
+        self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
+        self.assertEqual((directory / "trek.sh").stat().st_mode & 0o777, 0o600)
+        result = self.invoke("update", "all", FORGE_PERSISTENT_INNER="1",
+                             FORGE_RESOURCE_HANDOFF=handoff, TEST_WORKER_SCOPE="true",
+                             TEST_CACHE_PROBE="true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(Path(str(self.handoff) + ".cache").read_text().strip(), str(directory))
+        self.assertEqual(list(self.cache.iterdir()), [])
 
     def test_persistent_handoff_consumed_once(self):
         self.config(persistent=True)

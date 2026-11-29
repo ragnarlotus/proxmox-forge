@@ -37,7 +37,7 @@ class ForgeSelfUpdateTests(unittest.TestCase):
         self.assertIn(LOCK_MARKER, forge)
         forge = forge.replace(
             LOCK_MARKER, f'LOCK_FILE="{self.root / "forge.lock"}"', 1
-        )
+        ).replace('RUN_CACHE_ROOT="/run/proxmox-forge"', f'RUN_CACHE_ROOT="{self.root / "cache"}"')
         (self.checkout / "forge").write_text(forge)
         (self.checkout / "forge").chmod(0o755)
         (self.checkout / "forge.conf.default").write_bytes(

@@ -32,7 +32,8 @@ class ShowConfigTests(unittest.TestCase):
         # global lock location is replaced with a private test path.
         cli = (ROOT / "forge").read_text(encoding="utf-8")
         self.assertIn(LOCK_DEFAULT, cli)
-        cli = cli.replace(LOCK_DEFAULT, f'LOCK_FILE="{self.directory / "forge.lock"}"', 1)
+        cli = cli.replace(LOCK_DEFAULT, f'LOCK_FILE="{self.directory / "forge.lock"}"', 1).replace(
+            'RUN_CACHE_ROOT="/run/proxmox-forge"', f'RUN_CACHE_ROOT="{self.directory / "cache"}"')
         entry = checkout / "forge"
         entry.write_text(cli, encoding="utf-8")
         entry.chmod(0o755)

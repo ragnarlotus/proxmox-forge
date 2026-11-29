@@ -87,7 +87,8 @@ class ApplicationVersionTests(unittest.TestCase):
             '        log.write(" ".join(sys.argv[1:])+"\\n")\n'
             'if os.environ.get("APP_TEST_CURL_FAIL") or "APP_TEST_METADATA" not in os.environ:\n'
             '    sys.exit(22)\n'
-            'print(os.environ["APP_TEST_METADATA"])\n',
+            'print(os.environ["APP_TEST_METADATA"])\n'
+            'print("200")\n',
             encoding="utf-8",
         )
         curl.chmod(0o755)

@@ -306,7 +306,8 @@ class HistoryTests(unittest.TestCase):
         script = sandbox / "forge"
         script.write_text(script.read_text().replace(
             'LOCK_FILE="/run/lock/proxmox-forge.lock"',
-            f'LOCK_FILE="{self.root / "forge.lock"}"'), encoding="utf-8")
+            f'LOCK_FILE="{self.root / "forge.lock"}"').replace(
+                'RUN_CACHE_ROOT="/run/proxmox-forge"', f'RUN_CACHE_ROOT="{self.root / "cache"}"'), encoding="utf-8")
         (sandbox / "forge.conf").write_text(f'LOG_DIR="{self.logs}"\n', encoding="utf-8")
         binaries = self.root / "bin"
         binaries.mkdir()
