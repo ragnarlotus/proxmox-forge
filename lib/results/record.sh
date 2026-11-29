@@ -162,6 +162,7 @@ forge_result_text() {
         host_disabled) msg="SKIPPED: host updates disabled" ;;
         insufficient_resources) msg="SKIPPED: insufficient resources" ;;
         resource_inspection_failed) msg="SKIPPED: could not determine Community Scripts resource requirements" ;;
+        no_updates_available) msg="SKIPPED: no updates available" ;;
         *) msg="SKIPPED: $reason" ;;
       esac ;;
     NOT_RUN)

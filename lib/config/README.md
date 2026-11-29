@@ -72,6 +72,8 @@ required before LXC mutation even if automatic rollback is disabled.
 | `EXCLUDE` | Empty string or comma-separated VMIDs/exact LXC names | Remove matching LXCs from automatic listing and both bulk update commands **before** preflight, backup or update. Case-sensitive; no partial or wildcard matching. Does not affect explicit `forge lxc update TARGET` or host updates. Entries for absent LXCs are inactive. Example: `EXCLUDE="108,share"`. |
 | `UPDATE_LXC_OS` | Boolean: `true` or `false` | Run the LXC OS/package-manager stage. |
 | `UPDATE_LXC_APPLICATION` | Boolean: `true` or `false` | Run the detected Community Scripts application updater. |
+| `UPDATE_LXC_IF_PACKAGES_UPDATE` | Boolean: `true` or `false` | Let pending package changes trigger the entire LXC workflow (default true). |
+| `UPDATE_LXC_IF_APPLICATION_UPDATE` | Boolean: `true` or `false` | Let pending application releases trigger the entire LXC workflow (default true). |
 | `RUN_HOOKS` | Boolean: `true` or `false` | Run local `hooks.d/<VMID>/<phase>/*.sh` hooks. |
 | `LXC_UPDATE_TEMP_CORES` | Integer 0–8192, default `0` | Temporarily raise an LXC's configured core limit to this minimum during its update; `0` disables this adjustment. |
 | `LXC_UPDATE_TEMP_MEMORY_MB` | Integer 0–1048576, default `0` | Temporarily raise an LXC's configured RAM limit to this minimum in MiB; `0` disables this adjustment. |
@@ -88,3 +90,5 @@ required before LXC mutation even if automatic rollback is disabled.
 | `LOG_KEEP` | Positive integer (`>= 1`) | Number of timestamped logs retained independently per LXC, per-run logs and each host `common`/`error` log stream (active file included). |
 
 Migration: replace any explicit `RUN_CUSTOM_SCRIPTS`/`CUSTOM_SCRIPTS_DIR` overrides with `RUN_HOOKS`/`HOOKS_DIR` and classify each old script according to [the hooks guide](../../hooks.d/README.md). Old config keys are rejected rather than silently ignored.
+
+The two `UPDATE_LXC_IF_*_UPDATE` conditions are ORed, independently of which built-in stages are enabled. Both false preserves unconditional selection. Enabled pre-update/update hooks independently trigger the protected workflow. If an enabled check is indeterminate, Forge retains the protected update instead of silently missing changes. The gate is for LXCs, not the host.
