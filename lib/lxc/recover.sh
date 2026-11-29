@@ -32,6 +32,7 @@ primary_result="$6"
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || fail "could not determine LXC script directory"
 lib_dir="$(cd "$script_dir/.." && pwd)" || fail "could not determine lib directory"
 
+source "$script_dir/readiness.sh" || fail "could not load LXC readiness helper"
 state_script="$script_dir/get-state.sh"
 backup_restore_script="$lib_dir/backup/lxc/restore.sh"
 health_script="$script_dir/health.sh"
@@ -149,17 +150,7 @@ if (( recovery_result != 0 )); then
 fi
 
 # Wait for the restored guest to accept commands, then reuse the normal health check.
-ready=false
-deadline=$((SECONDS + 30))
-while (( SECONDS < deadline )); do
-  if timeout 2 pct exec "$vmid" -- true </dev/null 200>&- >/dev/null 2>&1; then
-    ready=true
-    break
-  fi
-  sleep 1
-done
-
-if [[ "$ready" == true ]]; then
+if forge_lxc_wait_ready "$vmid" "$SECONDS" true; then
   bash "$log_capture_script" "$log_file" recovery_health -- bash "$health_script" "$vmid"
   recovery_result=$?
 else
