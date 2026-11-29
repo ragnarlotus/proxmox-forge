@@ -82,6 +82,7 @@ class HostResultDetailsTests(unittest.TestCase):
                 dest.write_text(CAPTURE, encoding="utf-8")
             elif path == "results/apt.sh":
                 dest.write_text(
+                    f'source "{ROOT / "lib/results/apt.sh"}"\n'
                     'FORGE_APT_COUNT="-"; FORGE_APT_ACTIVE=false\n'
                     'forge_apt_cleanup() { :; }\n'
                     'forge_apt_begin() { :; }\n'
