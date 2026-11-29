@@ -92,6 +92,15 @@ class ResourceRequirementsTests(unittest.TestCase):
         self.assertEqual(row["current_memory_mb"], "512")
         self.assertEqual(row["resources"], "insufficient")
 
+    def test_duplicate_or_invalid_explicit_limits_fail_closed(self):
+        for limits in ("cores: 2\\ncores: 4\\nmemory: 4096",
+                       "cores: 2\\nmemory: 4096\\nmemory: 8192",
+                       "cores: 99999999\\nmemory: 4096"):
+            with self.subTest(limits=limits):
+                result = self.probe(limits + "\\nrootfs: local-lvm:disk,size=8G")
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(result.stdout, "")
+
     def test_invalid_rootfs_capacity_fails_closed(self):
         for rootfs in ("local-lvm:disk", "local-lvm:disk,size=0G", "local-lvm:disk,size=oops",
                        "local-lvm:disk,size=8G,size=9G"):
