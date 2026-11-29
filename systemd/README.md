@@ -19,11 +19,11 @@ SCHEDULED_UPDATE_LXC=""
 ```
 
 Both defaults authorize nothing; `forge update scheduled` refuses execution.
-The local administrator may set, for example, `SCHEDULED_UPDATE_LXC="107,112"`
-to authorize those **exact VMIDs**, but this is only an example, not a
-recommendation to update those services unattended. Names and wildcards are
-not accepted; duplicate or invalid IDs fail validation. A configured VMID
-that no longer exists blocks the whole run before mutations. Non-template guests only; `EXCLUDE` still takes precedence.
+The local administrator may set, for example, `SCHEDULED_UPDATE_LXC="107,audiobookshelf"`
+to authorize exact VMIDs or hostnames (mixed lists are accepted). This is only
+an example, not a recommendation to update those services unattended. Wildcards
+are not accepted. Missing or ambiguous targets and duplicate resolved VMIDs
+block the whole run before mutations. Non-template guests only; `EXCLUDE` still takes precedence.
 `UPDATE_STOPPED_LXC=false` (default) excludes stopped guests; `true` permits
 only authorized stopped guests to start temporarily and return to stopped
 state. `UPDATE_HOST` does not widen the scheduled scope.
