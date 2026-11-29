@@ -14,7 +14,7 @@ fail() {
   exit 1
 }
 
-[[ $# -eq 2 || $# -eq 3 ]] || fail "usage: root-space.sh host|VMID MIN_ROOT_FREE_MB [ROOT_FREE_KB]"
+[[ $# -eq 2 || $# -eq 3 ]] || fail "usage: root-space.sh host|VMID MIN_ROOT_DISK_FREE_MB [ROOT_FREE_KB]"
 target="$1"
 min_mb="$2"
 [[ "$min_mb" =~ ^[1-9][0-9]*$ ]] || fail "invalid minimum root free space (MiB): '$min_mb'"

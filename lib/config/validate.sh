@@ -35,8 +35,8 @@ CONFIG_REQUIRED_KEYS=(
   ROLLBACK_ON_FAILURE
   HEALTH_CHECK
   HEALTH_SCRIPTS_DIR
-  MIN_ROOT_FREE_MB
-  MIN_MEM_AVAILABLE_MB
+  MIN_ROOT_DISK_FREE_MB
+  MIN_RAM_AVAILABLE_MB
   LOG_DIR
   LOG_KEEP
 )
@@ -190,6 +190,14 @@ config_validate() {
       return 1
     fi
     case "$key" in
+      MIN_ROOT_FREE_MB)
+        config_validate_fail "MIN_ROOT_FREE_MB was renamed to MIN_ROOT_DISK_FREE_MB; rename the key in forge.conf"
+        return 1
+        ;;
+      MIN_MEM_AVAILABLE_MB)
+        config_validate_fail "MIN_MEM_AVAILABLE_MB was renamed to MIN_RAM_AVAILABLE_MB; rename the key in forge.conf"
+        return 1
+        ;;
       RUN_CUSTOM_SCRIPTS|CUSTOM_SCRIPTS_DIR)
         config_validate_fail "$key was replaced by RUN_HOOKS and HOOKS_DIR; migrate forge.conf and local scripts to hooks.d/<VMID>/<phase>/"
         return 1
@@ -243,12 +251,12 @@ config_validate() {
     return 1
   }
 
-  [[ "${CONFIG[MIN_ROOT_FREE_MB]}" =~ ^[1-9][0-9]*$ ]] || {
-    config_validate_fail "MIN_ROOT_FREE_MB must be a positive integer (MiB)"
+  [[ "${CONFIG[MIN_ROOT_DISK_FREE_MB]}" =~ ^[1-9][0-9]*$ ]] || {
+    config_validate_fail "MIN_ROOT_DISK_FREE_MB must be a positive integer (MiB)"
     return 1
   }
-  (( ${#CONFIG[MIN_ROOT_FREE_MB]} <= 7 && CONFIG[MIN_ROOT_FREE_MB] <= 1048576 )) || {
-    config_validate_fail "MIN_ROOT_FREE_MB must not exceed 1048576 MiB"
+  (( ${#CONFIG[MIN_ROOT_DISK_FREE_MB]} <= 7 && CONFIG[MIN_ROOT_DISK_FREE_MB] <= 1048576 )) || {
+    config_validate_fail "MIN_ROOT_DISK_FREE_MB must not exceed 1048576 MiB"
     return 1
   }
 
@@ -267,12 +275,12 @@ config_validate() {
     return 1
   }
 
-  [[ "${CONFIG[MIN_MEM_AVAILABLE_MB]}" =~ ^[1-9][0-9]*$ ]] || {
-    config_validate_fail "MIN_MEM_AVAILABLE_MB must be a positive integer (MiB)"
+  [[ "${CONFIG[MIN_RAM_AVAILABLE_MB]}" =~ ^[1-9][0-9]*$ ]] || {
+    config_validate_fail "MIN_RAM_AVAILABLE_MB must be a positive integer (MiB)"
     return 1
   }
-  (( ${#CONFIG[MIN_MEM_AVAILABLE_MB]} <= 7 && CONFIG[MIN_MEM_AVAILABLE_MB] <= 1048576 )) || {
-    config_validate_fail "MIN_MEM_AVAILABLE_MB must not exceed 1048576 MiB"
+  (( ${#CONFIG[MIN_RAM_AVAILABLE_MB]} <= 7 && CONFIG[MIN_RAM_AVAILABLE_MB] <= 1048576 )) || {
+    config_validate_fail "MIN_RAM_AVAILABLE_MB must not exceed 1048576 MiB"
     return 1
   }
 

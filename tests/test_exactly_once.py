@@ -204,7 +204,7 @@ class ExactlyOnceTests(unittest.TestCase):
                     '    [CREATE_BACKUP_BEFORE_LXC_UPDATE]=true\n'
                     '    [ROLLBACK_ON_FAILURE]=true\n'
                     '    [HEALTH_CHECK]=true\n'
-                    '    [MIN_MEM_AVAILABLE_MB]=128\n'
+                    '    [MIN_RAM_AVAILABLE_MB]=128\n'
                     '    [LXC_UPDATE_TEMP_CORES]="${FORGE_TEST_TEMP_CORES:-0}"\n'
                     '    [LXC_UPDATE_TEMP_MEMORY_MB]="${FORGE_TEST_TEMP_MEMORY_MB:-0}"\n'
                     '  )\n'

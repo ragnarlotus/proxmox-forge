@@ -351,7 +351,7 @@ for vmid in "${vmids[@]}"; do
   if [[ "${result_state[$vmid]}" == stopped ]]; then
     continue
   fi
-  bash "$root_space_script" "$vmid" "${CONFIG[MIN_ROOT_FREE_MB]}" || {
+  bash "$root_space_script" "$vmid" "${CONFIG[MIN_ROOT_DISK_FREE_MB]}" || {
     result_not_run_detail="LXC $vmid root space preflight failed"
     fail "LXC $vmid root space preflight failed; no updates started"
   }
@@ -363,7 +363,7 @@ for vmid in "${vmids[@]}"; do
   if [[ "${result_state[$vmid]}" == stopped ]]; then
     continue
   fi
-  bash "$memory_script" "$vmid" "${CONFIG[MIN_MEM_AVAILABLE_MB]}" || {
+  bash "$memory_script" "$vmid" "${CONFIG[MIN_RAM_AVAILABLE_MB]}" || {
     result_not_run_detail="LXC $vmid memory preflight failed"
     fail "LXC $vmid memory preflight failed; no updates started"
   }

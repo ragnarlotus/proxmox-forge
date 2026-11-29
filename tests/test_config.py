@@ -28,13 +28,13 @@ printf 'PERSISTENT_UPDATE_SESSION=%s\n' "${CONFIG[PERSISTENT_UPDATE_SESSION]}"
 printf 'SCHEDULED_UPDATE_HOST=%s\n' "${CONFIG[SCHEDULED_UPDATE_HOST]}"
 printf 'SCHEDULED_UPDATE_LXC=%s\n' "${CONFIG[SCHEDULED_UPDATE_LXC]}"
 printf 'EXCLUDE=%s\n' "${CONFIG[EXCLUDE]}"
-printf 'MIN_ROOT_FREE_MB=%s\n' "${CONFIG[MIN_ROOT_FREE_MB]}"
+printf 'MIN_ROOT_DISK_FREE_MB=%s\n' "${CONFIG[MIN_ROOT_DISK_FREE_MB]}"
 printf 'HEALTH_SCRIPTS_DIR=%s\n' "${CONFIG[HEALTH_SCRIPTS_DIR]}"
 printf 'RUN_HOOKS=%s\n' "${CONFIG[RUN_HOOKS]}"
 printf 'UPDATE_LXC_IF_PACKAGES_UPDATE=%s\n' "${CONFIG[UPDATE_LXC_IF_PACKAGES_UPDATE]}"
 printf 'UPDATE_LXC_IF_APPLICATION_UPDATE=%s\n' "${CONFIG[UPDATE_LXC_IF_APPLICATION_UPDATE]}"
 printf 'HOOKS_DIR=%s\n' "${CONFIG[HOOKS_DIR]}"
-printf 'MIN_MEM_AVAILABLE_MB=%s\n' "${CONFIG[MIN_MEM_AVAILABLE_MB]}"
+printf 'MIN_RAM_AVAILABLE_MB=%s\n' "${CONFIG[MIN_RAM_AVAILABLE_MB]}"
 printf 'LXC_UPDATE_TEMP_CORES=%s\n' "${CONFIG[LXC_UPDATE_TEMP_CORES]}"
 printf 'LXC_UPDATE_TEMP_MEMORY_MB=%s\n' "${CONFIG[LXC_UPDATE_TEMP_MEMORY_MB]}"
 printf 'LOG_KEEP=%s\n' "${CONFIG[LOG_KEEP]}"
@@ -94,8 +94,8 @@ class ConfigurationTests(unittest.TestCase):
         self.assertIn("NOTIFY_MANUAL=errors\n", result.stdout)
         self.assertIn("NOTIFY_SCHEDULED=all\n", result.stdout)
         self.assertIn("EXCLUDE=\n", result.stdout)
-        self.assertIn("MIN_ROOT_FREE_MB=1024\n", result.stdout)
-        self.assertIn("MIN_MEM_AVAILABLE_MB=128\n", result.stdout)
+        self.assertIn("MIN_ROOT_DISK_FREE_MB=1024\n", result.stdout)
+        self.assertIn("MIN_RAM_AVAILABLE_MB=128\n", result.stdout)
         self.assertIn("LOG_KEEP=8\n", result.stdout)
         self.assertIn("LANGUAGE=en\n", result.stdout)
         self.assertIn("HEALTH_SCRIPTS_DIR=/opt/proxmox-forge/health.d\n", result.stdout)
@@ -175,21 +175,35 @@ class ConfigurationTests(unittest.TestCase):
                 self.assert_invalid(f'SCHEDULED_UPDATE_LXC="{value}"\n',
                                     "SCHEDULED_UPDATE_LXC")
 
+    def test_obsolete_resource_threshold_keys_are_rejected(self):
+        for old, new in (
+            ("MIN_ROOT_FREE_MB", "MIN_ROOT_DISK_FREE_MB"),
+            ("MIN_MEM_AVAILABLE_MB", "MIN_RAM_AVAILABLE_MB"),
+        ):
+            with self.subTest(key=old):
+                result = self.load(f"{old}=256\n")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"{old} was renamed to {new}", result.stderr)
+                self.assertIn("forge.conf", result.stderr)
+                result = self.load(f"{old}=256\n{new}=512\n")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"{old} was renamed to {new}", result.stderr)
+
     def test_free_space_threshold_validation(self):
-        result = self.load("MIN_ROOT_FREE_MB=512\n")
+        result = self.load("MIN_ROOT_DISK_FREE_MB=512\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("MIN_ROOT_FREE_MB=512\n", result.stdout)
+        self.assertIn("MIN_ROOT_DISK_FREE_MB=512\n", result.stdout)
         for invalid in ("0", "-1", "1.5", "not-a-number", "1048577"):
             with self.subTest(invalid=invalid):
-                self.assert_invalid(f"MIN_ROOT_FREE_MB={invalid}\n", "MIN_ROOT_FREE_MB")
+                self.assert_invalid(f"MIN_ROOT_DISK_FREE_MB={invalid}\n", "MIN_ROOT_DISK_FREE_MB")
 
     def test_available_memory_threshold_validation(self):
-        result = self.load("MIN_MEM_AVAILABLE_MB=256\n")
+        result = self.load("MIN_RAM_AVAILABLE_MB=256\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("MIN_MEM_AVAILABLE_MB=256\n", result.stdout)
+        self.assertIn("MIN_RAM_AVAILABLE_MB=256\n", result.stdout)
         for invalid in ("0", "-1", "1.5", "abc", "1048577"):
             with self.subTest(invalid=invalid):
-                self.assert_invalid(f"MIN_MEM_AVAILABLE_MB={invalid}\n", "MIN_MEM_AVAILABLE_MB")
+                self.assert_invalid(f"MIN_RAM_AVAILABLE_MB={invalid}\n", "MIN_RAM_AVAILABLE_MB")
 
     def test_temporary_resource_config(self):
         result = self.load()

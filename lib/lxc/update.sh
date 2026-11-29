@@ -354,7 +354,7 @@ run_recovery() {
     # authorized limits after a successful restore, never the temporary floor.
     if [[ "$permanent_applied" == true ]]; then
       bash "$log_capture_script" "$log_file" permanent_resource_recovery -- \
-        bash "$script_dir/permanent-resources.sh" "$vmid" "${permanent_limits[@]}" "${CONFIG[MIN_MEM_AVAILABLE_MB]:-128}"
+        bash "$script_dir/permanent-resources.sh" "$vmid" "${permanent_limits[@]}" "${CONFIG[MIN_RAM_AVAILABLE_MB]:-128}"
       recovery_code=$?
       if (( recovery_code != 0 )); then
         result_recovery="failed:$recovery_code"
@@ -560,7 +560,7 @@ fi
 # The temporary helper subsequently captures these new permanent limits.
 if [[ "$mutation_planned" == true && ${#permanent_limits[@]} -gt 0 ]]; then
   bash "$log_capture_script" "$log_file" permanent_resources -- \
-    bash "$script_dir/permanent-resources.sh" "$vmid" "${permanent_limits[@]}" "${CONFIG[MIN_MEM_AVAILABLE_MB]:-128}"
+    bash "$script_dir/permanent-resources.sh" "$vmid" "${permanent_limits[@]}" "${CONFIG[MIN_RAM_AVAILABLE_MB]:-128}"
   stage_result=$?
   if (( stage_result != 0 )); then
     if (( stage_result == 3 )); then run_recovery permanent_resources "$stage_result"; fi
@@ -581,7 +581,7 @@ if [[ "$mutation_planned" == true && ( "$temp_cores" != 0 || "$temp_memory" != 0
   resource_cleanup_pending=true
   bash "$log_capture_script" "$log_file" resource_apply -- \
     bash "$resource_script" apply "$vmid" "$resource_state_file" \
-      "$temp_cores" "$temp_memory" "${CONFIG[MIN_MEM_AVAILABLE_MB]:-128}"
+      "$temp_cores" "$temp_memory" "${CONFIG[MIN_RAM_AVAILABLE_MB]:-128}"
   stage_result=$?
   if (( stage_result != 0 )); then
     if ! restore_temp_resources; then

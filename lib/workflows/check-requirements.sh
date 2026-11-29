@@ -66,9 +66,9 @@ mem_available_kb="${info_fields[mem_available_kb]:-}"
 [[ -n "$package_process" ]] || fail "LXC information returned no package_process"
 [[ -n "$application_updater" ]] || fail "LXC information returned no application_updater"
 [[ -n "$root_free_kb" ]] || fail "LXC information returned no root_free_kb"
-bash "$root_space_script" "$vmid" "${CONFIG[MIN_ROOT_FREE_MB]}" "$root_free_kb" || fail "LXC $vmid root space preflight failed"
+bash "$root_space_script" "$vmid" "${CONFIG[MIN_ROOT_DISK_FREE_MB]}" "$root_free_kb" || fail "LXC $vmid root space preflight failed"
 [[ -n "$mem_available_kb" ]] || fail "LXC information returned no mem_available_kb"
-bash "$memory_script" "$vmid" "${CONFIG[MIN_MEM_AVAILABLE_MB]}" "$mem_available_kb" || fail "LXC $vmid memory preflight failed"
+bash "$memory_script" "$vmid" "${CONFIG[MIN_RAM_AVAILABLE_MB]}" "$mem_available_kb" || fail "LXC $vmid memory preflight failed"
 
 [[ "$package_manager" != unknown ]] || fail "LXC $vmid has no supported package manager"
 
