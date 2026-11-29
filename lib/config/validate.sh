@@ -21,7 +21,7 @@ CONFIG_REQUIRED_KEYS=(
   NOTIFY_MANUAL
   NOTIFY_SCHEDULED
   EXCLUDE
-  UPDATE_LXC_OS
+  UPDATE_LXC_PACKAGES
   UPDATE_LXC_APPLICATION
   UPDATE_LXC_IF_PACKAGES_UPDATE
   UPDATE_LXC_IF_APPLICATION_UPDATE
@@ -48,7 +48,7 @@ CONFIG_BOOLEAN_KEYS=(
   UPDATE_STOPPED_LXC
   SCHEDULED_UPDATE_HOST
   EMAIL_NOTIFICATIONS
-  UPDATE_LXC_OS
+  UPDATE_LXC_PACKAGES
   UPDATE_LXC_APPLICATION
   UPDATE_LXC_IF_PACKAGES_UPDATE
   UPDATE_LXC_IF_APPLICATION_UPDATE
@@ -190,6 +190,10 @@ config_validate() {
       return 1
     fi
     case "$key" in
+      UPDATE_LXC_OS)
+        config_validate_fail "UPDATE_LXC_OS was renamed to UPDATE_LXC_PACKAGES; rename the key in forge.conf"
+        return 1
+        ;;
       MIN_ROOT_FREE_MB)
         config_validate_fail "MIN_ROOT_FREE_MB was renamed to MIN_ROOT_DISK_FREE_MB; rename the key in forge.conf"
         return 1

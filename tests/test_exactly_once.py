@@ -199,7 +199,7 @@ class ExactlyOnceTests(unittest.TestCase):
                     '    [HOOKS_DIR]="$FORGE_TEST_SCRIPTS"\n'
                     '    [RUN_HOOKS]="$FORGE_TEST_CUSTOM_SCRIPTS"\n'
                     '    [UPDATE_STOPPED_LXC]="${FORGE_TEST_UPDATE_STOPPED_LXC:-false}"\n'
-                    '    [UPDATE_LXC_OS]="$FORGE_TEST_OS"\n'
+                    '    [UPDATE_LXC_PACKAGES]="$FORGE_TEST_OS"\n'
                     '    [UPDATE_LXC_APPLICATION]="$FORGE_TEST_APPLICATION"\n'
                     '    [CREATE_BACKUP_BEFORE_LXC_UPDATE]=true\n'
                     '    [ROLLBACK_ON_FAILURE]=true\n'

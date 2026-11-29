@@ -42,7 +42,7 @@ CHECK_FORGE_UPDATES_BEFORE_UPDATE=true
 # -----------------------------------------------------------------------------
 
 # Update LXC operating system packages.
-UPDATE_LXC_OS=true
+UPDATE_LXC_PACKAGES=true
 
 # Run supported Community Scripts application updates.
 UPDATE_LXC_APPLICATION=true
