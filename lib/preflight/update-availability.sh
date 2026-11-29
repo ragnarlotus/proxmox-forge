@@ -31,25 +31,15 @@ if [[ "$hooks" == true ]]; then
 fi
 unknown=false
 package_status=unchecked
-if [[ "$packages" == true ]]; then
-  bash "$script_dir/package-updates.sh" "$vmid" >/dev/null
-  case $? in
-    0) printf 'pending\n'; exit 0 ;;
-    1) package_status=1 ;;
-    *) package_status=2; unknown=true ;;
-  esac
-fi
-app_metadata=""
-emit() {
-  printf '%s' "$1"
-  if [[ "$app_metadata" =~ ^app_slug=[a-z0-9_-]+\ app_version=v?[0-9][A-Za-z0-9._+~:-]{0,127}$ ]]; then
-    printf ' %s' "$app_metadata"
-  fi
-  printf '\n'
-}
-if [[ "$application" == true ]]; then
+apt_metadata="" if [[ "$application" == true ]]; then
   app_metadata="$(bash "$script_dir/application-updates.sh" "$vmid" "$package_status" availability "$launcher")"
-  case $? in
+  app_status=$?
+  # Application-only package-managed checks may have refreshed APT themselves.
+  if [[ "$app_metadata" =~ ^(.*\ )?(apt_index=[0-9a-f]{64}:[0-9a-f]{64})$ ]]; then
+    [[ "$package_status" != unchecked ]] || apt_metadata="${BASH_REMATCH[2]}"
+    app_metadata="${BASH_REMATCH[1]% }"
+  fi
+  case "$app_status" in
     0) emit pending; exit 0 ;;
     1) ;;
     *) unknown=true ;;

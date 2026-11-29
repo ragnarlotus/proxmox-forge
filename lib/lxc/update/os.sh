@@ -29,9 +29,10 @@ run_update_command() {
   fi
 }
 
-[[ $# -ge 1 && $# -le 2 ]] || fail "usage: os.sh VMID [PACKAGE_MANAGER]"
+[[ $# -ge 1 && $# -le 3 ]] || fail "usage: os.sh VMID [PACKAGE_MANAGER [APT_INDEX]]"
 vmid="$1"
 package_manager="${2:-}"
+apt_index="${3:-}"
 [[ "$vmid" =~ ^[0-9]+$ ]] || fail "VMID must be numeric"
 
 command -v pct >/dev/null 2>&1 || fail "pct is not available"
@@ -48,10 +49,22 @@ fi
 
 case "$package_manager" in
   apt)
-    run_update_command "apt-get update" \
-      pct exec "$vmid" -- \
-        env DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none NEEDRESTART_MODE=a \
-        apt-get update </dev/null
+    reused=false
+    if [[ "$apt_index" =~ ^[0-9a-f]{64}:[0-9a-f]{64}$ ]]; then
+      script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" ||
+        fail "could not resolve package update directory"
+      current="$(bash "$script_dir/../../preflight/apt-index-fingerprint.sh" "$vmid" full 2>/dev/null)" ||
+        current=""
+      [[ "$current" != "$apt_index" ]] || reused=true
+    fi
+    if [[ "$reused" == true ]]; then
+      printf 'apt_index_refresh=reused vmid=%s\n' "$vmid"
+    else
+      run_update_command "apt-get update" \
+        pct exec "$vmid" -- \
+          env DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none NEEDRESTART_MODE=a \
+          apt-get update </dev/null
+    fi
 
     run_update_command "apt-get dist-upgrade" \
       pct exec "$vmid" -- \
