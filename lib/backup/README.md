@@ -66,7 +66,7 @@ same rules in either case.
 
 Forge does not maintain a second, competing LXC backup policy. Proxmox remains authoritative.
 
-For each selected LXC, Forge reads enabled Proxmox backup jobs and requires exactly one applicable job. It builds a one-target `vzdump` command from the job options exposed by the installed `vzdump` CLI. Proxmox remains authoritative for backup storage, mode, compression and retention.
+For each selected LXC, Forge reads enabled Proxmox backup jobs and requires exactly one applicable job. It builds a one-target `vzdump` command from the job options exposed by the installed `vzdump` CLI. Proxmox remains authoritative for backup storage, mode, compression and retention. The read-only Python helper `backup-jobs.py` shares enabled-job and node selection between host storage discovery, LXC backup parameter generation and recovery conflict checks. Per-VMID selection and exclusions apply only to LXC jobs; Bash retains all backup execution and recovery orchestration.
 
 The important guarantees are:
 
