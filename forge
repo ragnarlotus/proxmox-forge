@@ -43,6 +43,27 @@ LOCK_FILE="/run/lock/proxmox-forge.lock"
 LOCK_FD=200
 PERSISTENT_SCRIPT="$FORGE_DIR/lib/runtime/persistent.sh"
 
+# Refuse local edits before loading configuration or dispatching any command.
+# Compare the actual bytes and staged blob to the installed commit, not the
+# remote branch or Git status (which can hide assume-unchanged files).
+check_default_config_integrity() {
+  local top expected actual staged
+  command -v git >/dev/null 2>&1 || fail "Git is required to verify forge.conf.default"
+  top="$(git -C "$FORGE_DIR" rev-parse --show-toplevel)" ||
+    fail "cannot verify forge.conf.default against the installed Git commit"
+  [[ "$(cd "$top" && pwd -P)" == "$(cd "$FORGE_DIR" && pwd -P)" ]] ||
+    fail "cannot verify forge.conf.default outside the Forge Git checkout"
+  expected="$(git -C "$FORGE_DIR" rev-parse --verify HEAD:forge.conf.default)" ||
+    fail "cannot read forge.conf.default from the installed Git commit"
+  if [[ ! -f "$CONFIG_FILE" || -L "$CONFIG_FILE" || ! -r "$CONFIG_FILE" ]] ||
+     ! actual="$(git -C "$FORGE_DIR" hash-object --no-filters -- "$CONFIG_FILE")" ||
+     ! staged="$(git -C "$FORGE_DIR" rev-parse --verify :forge.conf.default)" ||
+     [[ "$actual" != "$expected" || "$staged" != "$expected" ]]; then
+    fail "forge.conf.default differs from the installed commit or is unavailable. Move local overrides to forge.conf and restore forge.conf.default from HEAD after reviewing your changes. No files were restored automatically."
+  fi
+}
+check_default_config_integrity
+
 [[ -r "$PERSISTENT_SCRIPT" ]] || {
   printf 'ERROR: Forge persistent session helper is not readable: %s\n' "$PERSISTENT_SCRIPT" >&2
   exit 1
