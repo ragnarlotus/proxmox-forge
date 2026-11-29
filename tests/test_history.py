@@ -4,6 +4,8 @@
 import json
 import os
 from pathlib import Path
+
+from git_fixture import commit_defaults
 import shutil
 import subprocess
 import tempfile
@@ -298,6 +300,7 @@ class HistoryTests(unittest.TestCase):
             dest = sandbox / part
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / part, dest)
+        commit_defaults(sandbox)
         script = sandbox / "forge"
         script.write_text(script.read_text().replace(
             'LOCK_FILE="/run/lock/proxmox-forge.lock"',
