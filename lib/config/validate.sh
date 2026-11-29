@@ -143,8 +143,8 @@ config_validate_exclude() {
   done
 }
 
-# Schedule authorization must name exact, unique numeric VMIDs only.
-# Unknown VMIDs are rejected by the scheduled workflow before any update.
+# Syntax only: exact VMIDs or names. The shared runtime resolver checks
+# existence, ambiguity and aliases resolving to the same VMID.
 config_validate_scheduled_lxc() {
   local value="${CONFIG[SCHEDULED_UPDATE_LXC]}" entry
   local -a entries=()
@@ -158,12 +158,18 @@ config_validate_scheduled_lxc() {
   IFS=',' read -r -a entries <<< "$value"
   for entry in "${entries[@]}"; do
     entry="$(config_trim_value "$entry")"
-    [[ "$entry" =~ ^[1-9][0-9]*$ && ${#entry} -le 9 ]] || {
-      config_validate_fail "SCHEDULED_UPDATE_LXC requires numeric VMIDs without leading zeroes (got '$entry')"
+    if [[ "$entry" =~ ^[0-9]+$ ]]; then
+      [[ "$entry" =~ ^[1-9][0-9]*$ && ${#entry} -le 9 ]] || {
+        config_validate_fail "SCHEDULED_UPDATE_LXC contains an invalid VMID (got '$entry')"
+        return 1
+      }
+    fi
+    [[ "$entry" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || {
+      config_validate_fail "SCHEDULED_UPDATE_LXC contains an invalid VMID/name (got '$entry')"
       return 1
     }
     [[ -z "${seen[$entry]+x}" ]] || {
-      config_validate_fail "SCHEDULED_UPDATE_LXC contains duplicate VMID '$entry'"
+      config_validate_fail "SCHEDULED_UPDATE_LXC contains duplicate entry '$entry'"
       return 1
     }
     seen["$entry"]=1

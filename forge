@@ -332,7 +332,36 @@ check_lxc_conflicts() {
 # Obtain authorization for the complete LXC scope before any update or
 # persistent worker is launched. The guarded lock file is also the single
 # use handoff; a changed configuration/scope or lost handoff fails closed.
-declare -a prepared_ids=()
+# Resolve both manual and scheduled identifiers through get-target.sh.
+declare -a resolved_ids=() prepared_ids=()
+scheduled_allowlist=""
+resolve_lxc_ids() {
+  local policy="$1" target record vmid
+  shift
+  local -A resolved_seen=()
+  resolved_ids=()
+  for target in "$@"; do
+    if [[ "$policy" == explicit && "$target" == all ]]; then
+      fail "'all' cannot be combined with explicit LXC targets"
+    fi
+    record="$(bash "$LXC_GET_TARGET_SCRIPT" "$target")" || {
+      if [[ "$policy" == scheduled ]]; then
+        fail "could not resolve authorized scheduled LXC '$target'; no updates started"
+      fi
+      fail "could not resolve LXC target '$target'; no updates started"
+    }
+    [[ "$record" =~ (^|[[:space:]])vmid=([1-9][0-9]*) ]] || fail "invalid LXC target record"
+    vmid="${BASH_REMATCH[2]}"
+    if [[ "$policy" == explicit ]]; then
+      [[ "$record" =~ (^|[[:space:]])template=false($|[[:space:]]) ]] ||
+        fail "LXC $vmid is a template and cannot be updated"
+    fi
+    [[ -z "${resolved_seen[$vmid]+x}" ]] ||
+      fail "LXC $vmid was selected more than once; no updates started"
+    resolved_seen[$vmid]=true
+    resolved_ids+=("$vmid")
+  done
+}
 prepare_lxc_resource_plan() {
   case "${1:-}:${2:-}" in
     lxc:update|update:all|update:scheduled) ;;
@@ -360,18 +389,8 @@ prepare_lxc_resource_plan() {
       if [[ "$3" == all ]]; then
         [[ $# -eq 3 ]] || fail "'all' cannot be combined with explicit LXC targets"
       else
-        for target in "${@:3}"; do
-          [[ "$target" != all ]] || fail "'all' cannot be combined with explicit LXC targets"
-          record="$(bash "$LXC_GET_TARGET_SCRIPT" "$target")" ||
-            fail "could not resolve LXC target '$target'; no updates started"
-          [[ "$record" =~ (^|[[:space:]])vmid=([1-9][0-9]*) ]] || fail "invalid LXC target record"
-          vmid="${BASH_REMATCH[2]}"
-          [[ "$record" =~ (^|[[:space:]])template=false($|[[:space:]]) ]] ||
-            fail "LXC $vmid is a template and cannot be updated"
-          [[ -z "${seen[$vmid]+x}" ]] || fail "LXC $vmid was selected more than once; no updates started"
-          seen[$vmid]=true
-          prepared_ids+=("$vmid")
-        done
+        resolve_lxc_ids explicit "${@:3}"
+        prepared_ids=("${resolved_ids[@]}")
       fi
       ;;
     update:all)
@@ -387,18 +406,19 @@ prepare_lxc_resource_plan() {
         ensure_lxc_environment
         local -a authorized=()
         IFS=',' read -r -a authorized <<< "${CONFIG[SCHEDULED_UPDATE_LXC]}"
-        for target in "${authorized[@]}"; do
+        for vmid in "${!authorized[@]}"; do
+          target="${authorized[$vmid]}"
           target="${target#"${target%%[![:space:]]*}"}"
-          target="${target%"${target##*[![:space:]]}"}"
-          bash "$LXC_GET_TARGET_SCRIPT" "$target" >/dev/null ||
-            fail "authorized scheduled LXC $target does not exist; no updates started"
+          authorized[$vmid]="${target%"${target##*[![:space:]]}"}"
         done
+        resolve_lxc_ids scheduled "${authorized[@]}"
+        scheduled_allowlist="$(IFS=,; printf '%s' "${resolved_ids[*]}")"
       fi
-      selection_args+=("${CONFIG[SCHEDULED_UPDATE_LXC]}")
+      selection_args+=("$scheduled_allowlist")
       ;;
     *) return 0 ;;
   esac
-  if (( ${#prepared_ids[@]} == 0 )) && [[ "$mode" != unattended || -n "${CONFIG[SCHEDULED_UPDATE_LXC]}" ]]; then
+  if (( ${#prepared_ids[@]} == 0 )) && [[ "$mode" != unattended || -n "$scheduled_allowlist" ]]; then
     records="$(bash "$LXC_LIST_TARGETS_SCRIPT" "${selection_args[@]}")" ||
       fail "could not select automatic LXCs"
     while IFS= read -r line; do
@@ -558,11 +578,12 @@ run_update_all() {
     [[ "${CONFIG[SCHEDULED_UPDATE_HOST]}" == true || -n "${CONFIG[SCHEDULED_UPDATE_LXC]}" ]] ||
       fail "scheduled updates have no authorized targets"
     export FORGE_SCHEDULED_MODE=scheduled
-    [[ -z "${CONFIG[SCHEDULED_UPDATE_LXC]}" ]] || ensure_lxc_environment
+    [[ -z "$scheduled_allowlist" ]] || ensure_lxc_environment
+    bash "$UPDATE_ALL_SCRIPT" "$mode" "$scheduled_allowlist"
   else
     ensure_lxc_environment
+    bash "$UPDATE_ALL_SCRIPT" "$mode"
   fi
-  bash "$UPDATE_ALL_SCRIPT" "$mode"
 }
 
 # F228: read the retained logs only; neither query creates a log nor invokes a target.

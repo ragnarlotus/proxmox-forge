@@ -26,8 +26,8 @@ lxc_is_excluded() {
   return 1
 }
 
-# Scheduled authorization accepts exact VMIDs only. The configuration
-# validator rejects names, duplicates, wildcards and malformed entries.
+# The entry point has already resolved scheduled names to unique VMIDs.
+# Only canonical numeric identities reach this selection predicate.
 lxc_is_scheduled() {
   local wanted="$1" allowed="$2" entry
   local -a entries=()

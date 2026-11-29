@@ -61,6 +61,7 @@ class ResourceWorkflowTests(unittest.TestCase):
 case "$1" in
   100|guest100) id=100 ;;
   111|guest111) id=111 ;;
+  ambiguous) printf 'ERROR: ambiguous LXC name\n' >&2; exit 1 ;;
   *) exit 1 ;;
 esac
 printf 'type=lxc vmid=%s name=guest%s state=running template=false\n' "$id" "$id"
@@ -308,7 +309,22 @@ fi
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("Authorize the necessary", result.stderr)
         self.assertEqual(self.events(), ["conflicts:100 111", "probe:100", "probe:111",
-                                        "workflow:scheduled", "decision:100:skip", "decision:111:ready"])
+                                        "workflow:scheduled 100,111", "decision:100:skip", "decision:111:ready"])
+
+    def test_scheduled_mixed_names_resolved_before_dispatch(self):
+        self.config(extra='SCHEDULED_UPDATE_LXC="guest100, 111"\n')
+        result = self.invoke("update", "scheduled")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("workflow:scheduled 100,111", self.events())
+
+    def test_scheduled_resolution_errors_block_entire_scope(self):
+        for targets in ("100,guest100", "guest111,missing", "ambiguous"):
+            with self.subTest(targets=targets):
+                self.config(extra=f'SCHEDULED_UPDATE_HOST=true\nSCHEDULED_UPDATE_LXC="{targets}"\n')
+                result = self.invoke("update", "scheduled")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("no updates started", result.stderr)
+                self.assertEqual(self.events(), [])
 
     def test_persistent_handoff_consumed_once(self):
         self.config(persistent=True)

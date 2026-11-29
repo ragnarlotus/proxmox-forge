@@ -156,10 +156,10 @@ Scheduled and noninteractive runs never prompt or update Forge automatically.
 ## `forge update scheduled`
 
 Executes only explicitly authorized targets: `SCHEDULED_UPDATE_HOST=true`
-for the local host, and/or exact numeric VMIDs in `SCHEDULED_UPDATE_LXC`.
+for the local host, and/or exact VMIDs or hostnames in `SCHEDULED_UPDATE_LXC` (mixed lists accepted).
 Both settings default to no authorization; an empty scheduled scope fails before
-any updates. `EXCLUDE` still applies; stopped/template LXCs are always skipped.
-An obsolete authorized VMID fails before host or LXC mutation. Manual selection
+any updates. `EXCLUDE` and `UPDATE_STOPPED_LXC` still apply; templates are always skipped.
+Missing, ambiguous or duplicate resolved targets fail before host or LXC mutation. Manual selection
 flags do not expand this scope. Same preflights, backups, recovery and global lock as manual bulk updates; scheduled output remains verbose, whereas interactive manual updates use the compact view.
 
 The optional systemd service/timer definitions are shipped in
