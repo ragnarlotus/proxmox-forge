@@ -31,6 +31,7 @@ class LxcInspectionTests(unittest.TestCase):
             "workflows/check-requirements.sh",
             "preflight/root-space.sh",
             "preflight/memory.sh",
+            "preflight/capacity-values.sh",
         )
         for path in paths:
             dest = self.lib / path
