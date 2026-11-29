@@ -54,6 +54,15 @@ class ResourceTests(unittest.TestCase):
         pct = binary / "pct"
         pct.write_text(FAKE_PCT)
         pct.chmod(0o755)
+        for name, body in (
+            ("getconf", '#!/bin/bash\n[[ "$*" == _NPROCESSORS_ONLN ]] || exit 98\n'
+                        'printf "%s\\n" "${TEST_HOST_CORES:-16}"\n'),
+            ("awk", '#!/bin/bash\n[[ "$2" == /proc/meminfo ]] || exit 98\n'
+                    'printf "%s\\n" "${TEST_HOST_MEMORY_KB:-16777216}"\n'),
+        ):
+            tool = binary / name
+            tool.write_text(body)
+            tool.chmod(0o755)
         guard = self.root / "guard.sh"
         guard.write_text("#!/bin/sh\nexit 0\n")
         self.state = self.root / "saved.state"
@@ -133,6 +142,29 @@ class ResourceTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("host available memory", result.stderr)
         self.assertFalse(any(x[0] == "set" for x in self.pct_calls()))
+
+    def test_host_capacity_exact_boundary_and_invalid_observations(self):
+        # 512 MiB additional RAM + 128 MiB host reserve.
+        for extra in ({"TEST_HOST_CORES": "1"}, {"TEST_HOST_CORES": "invalid"},
+                      {"TEST_HOST_MEMORY_KB": "655359"},
+                      {"TEST_HOST_MEMORY_KB": "invalid"}):
+            with self.subTest(extra=extra):
+                result = self.run_resource("apply", 2, 1024, 128, **extra)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(self.state.read_text(), "")
+                self.assertFalse(any(x[0] == "set" for x in self.pct_calls()))
+        result = self.run_resource("apply", 2, 1024, 128,
+                                   TEST_HOST_CORES="2", TEST_HOST_MEMORY_KB="655360")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_ambiguous_or_invalid_explicit_limits_block_mutation(self):
+        for cores in ("1\\ncores: 2", "invalid", "99999999"):
+            with self.subTest(cores=cores):
+                self.config.write_text(json.dumps({"cores": cores, "memory": 512}))
+                result = self.run_resource("apply", 2, 1024, 128)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(self.state.read_text(), "")
+                self.assertFalse(any(x[0] == "set" for x in self.pct_calls()))
 
     def test_missing_original_limit_blocks_instead_of_guessing(self):
         self.config.write_text(json.dumps({"memory": 512}))
