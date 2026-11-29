@@ -181,10 +181,13 @@ def emit_failures(rows, width, enabled):
 
 def compact_widths(values, width):
     """Fit six aligned columns inside a conventional 60-165-column terminal."""
-    minimums = [4, 4, 3, 19, 9, 6]  # Header sizes; total including separators = 60.
-    maximums = [6, 20, 5, 29, 9, 44]
+    # Keep the package heading intact; wrap the version heading only as needed
+    # on the narrowest terminals (the 60-column minimum remains unchanged).
+    minimums = [4, 4, 8, min(19, max(14, width - 46)), 9, 6]
+    maximums = [6, 20, 8, 29, 9, 44]
+    labels = headers()
     desired = [
-        min(maximums[i], max([minimums[i], *(len(c[i]) for c in values)]))
+        min(maximums[i], max([minimums[i], len(labels[i]), *(len(c[i]) for c in values)]))
         for i in range(6)
     ]
     sizes = minimums[:]
@@ -251,9 +254,9 @@ def emit(rows, width, enabled):
     # Full 6-column grid only where URL and diagnostics remain readable.
     full = width >= 166
     if full:
-        caps = (6, 24, 5, 29, 58, min(70, max(32, width - 130)))
+        caps = (6, 24, 8, 29, 58, min(70, max(32, width - 133)))
         sizes = [
-            min(cap, max(len(headers()[i]), *(len(v[i]) for v in values)))
+            min(cap, max([len(headers()[i]), *(len(v[i]) for v in values)]))
             for i, cap in enumerate(caps)
         ]
         def output(cells):

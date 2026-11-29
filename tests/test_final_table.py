@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 RENDERER = ROOT / "lib/results/table.py"
-HEADER = "VMID | Name | APT | Software version"
+HEADER = "VMID | Name | Packages | Application version"
 
 
 def record(vmid="101", name="pihole", status="OK", reason="completed",
@@ -51,6 +51,9 @@ class ConsoleTableTests(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(out.stdout.count("Forge final results"), 1)
         self.assertIn(HEADER, out.stdout)
+        wide = self.render([], width=205)
+        self.assertEqual(wide.returncode, 0, wide.stderr)
+        self.assertIn(HEADER, wide.stdout)
         self.assertIn("Totals: targets=0 selected=0 attempted=0 "
                       "OK=0 ERROR=0 SKIPPED=0 NOT_RUN=0", out.stdout)
 
@@ -277,6 +280,7 @@ class ConsoleTableTests(unittest.TestCase):
                 self.assertLessEqual(len(header), len(separator))
                 self.assertLessEqual(len(header), width)
                 self.assertEqual(header.count("|"), 5)
+                self.assertIn("| Packages |", header)
                 self.assertEqual(separator.count("+"), 5)
                 self.assertIn("Changelog: https://github.com/immich-app/immich",
                               result.stdout)
