@@ -15,6 +15,8 @@ import time
 import unittest
 from pathlib import Path
 
+from git_fixture import commit_defaults
+
 ROOT = Path(__file__).resolve().parents[1]
 PRESENTER = ROOT / "lib/ui/progress.py"
 
@@ -447,6 +449,7 @@ class CompactProgressTests(unittest.TestCase):
                 dst = sandbox / part
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / part, dst)
+            commit_defaults(sandbox)
             cli = sandbox / "forge"
             cli.write_text(cli.read_text().replace(
                 'LOCK_FILE="/run/lock/proxmox-forge.lock"',
