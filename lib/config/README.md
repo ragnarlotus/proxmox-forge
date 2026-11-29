@@ -34,13 +34,18 @@ Rules:
 - each non-empty `HOST_BACKUP_EXTRA_PATHS` entry must be an absolute path;
 - `EXCLUDE` must be empty or comma-separated exact VMIDs/hostnames. Spaces around entries are accepted; empty entries, wildcards and spaces inside names are rejected;
 - `LOG_KEEP` must be a positive integer;
-- `MIN_ROOT_FREE_MB` and `MIN_MEM_AVAILABLE_MB` must each be integers from 1 to 1048576 MiB.
+- `MIN_ROOT_DISK_FREE_MB` and `MIN_RAM_AVAILABLE_MB` must each be integers from 1 to 1048576 MiB.
 
 Run `forge show-config` to print the validated effective settings (defaults merged with local overrides) in alphabetical order. Each line is a shell-escaped `KEY=value` assignment followed by `# source=default` or `# source=override`. An override is marked even if it repeats the default value. Sensitive-looking keys (passwords, tokens, secrets and credentials) are redacted. This read-only command does not query Proxmox guest state or run the `validate-config` LXC recovery-policy preflight; it only validates configuration syntax and values.
 
 Because `forge.conf` is Git-ignored, normal `git pull --ff-only` updates do not replace local overrides. Target-specific contents below `hooks.d/` and `health.d/` are also ignored except for their README files.
 
 ## Current configuration keys
+
+`MIN_ROOT_FREE_MB` and `MIN_MEM_AVAILABLE_MB` have been renamed to
+`MIN_ROOT_DISK_FREE_MB` and `MIN_RAM_AVAILABLE_MB` respectively. Rename any
+local overrides in `forge.conf`, keeping their values. The previous keys are
+rejected (including when the new keys are also present); there are no aliases.
 
 `UPDATE_RUNNING_LXC` has been removed. If it was set in local `forge.conf`,
 remove that override before using this release. The default
@@ -86,8 +91,8 @@ required before LXC mutation even if automatic rollback is disabled.
 | `ROLLBACK_ON_FAILURE` | Boolean: `true` or `false` | Attempt same-run guest recovery after eligible update/health failures. |
 | `HEALTH_CHECK` | Boolean: `true` or `false` | Verify target health after mutation, including optional functional scripts. |
 | `HEALTH_SCRIPTS_DIR` | Absolute path | Directory containing optional `<VMID>/*.sh` guest functional checks (default `/opt/proxmox-forge/health.d`). Missing per-target directory means generic health checks only. |
-| `MIN_ROOT_FREE_MB` | Integer from 1 to 1048576, default 1024 | Minimum free space on `/` before updating host or LXC. |
-| `MIN_MEM_AVAILABLE_MB` | Integer from 1 to 1048576, default 128 | Minimum `MemAvailable` in MiB before host or LXC updates; fail closed when unavailable. |
+| `MIN_ROOT_DISK_FREE_MB` | Integer from 1 to 1048576, default 1024 | Minimum free space on `/` before updating host or LXC. |
+| `MIN_RAM_AVAILABLE_MB` | Integer from 1 to 1048576, default 128 | Minimum `MemAvailable` in MiB before host or LXC updates; fail closed when unavailable. |
 | `LOG_DIR` | Absolute path | Base Forge log directory. |
 | `LOG_KEEP` | Positive integer (`>= 1`) | Number of timestamped logs retained independently per LXC, per-run logs and each host `common`/`error` log stream (active file included). |
 

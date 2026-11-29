@@ -14,7 +14,7 @@ fail() {
   exit 1
 }
 
-[[ $# -eq 2 || $# -eq 3 ]] || fail "usage: memory.sh host|VMID MIN_MEM_AVAILABLE_MB [MEM_AVAILABLE_KB]"
+[[ $# -eq 2 || $# -eq 3 ]] || fail "usage: memory.sh host|VMID MIN_RAM_AVAILABLE_MB [MEM_AVAILABLE_KB]"
 target="$1"
 minimum_mb="$2"
 [[ "$minimum_mb" =~ ^[1-9][0-9]*$ ]] || fail "invalid minimum available memory (MiB): '$minimum_mb'"

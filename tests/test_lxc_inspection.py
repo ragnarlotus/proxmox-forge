@@ -44,7 +44,7 @@ class LxcInspectionTests(unittest.TestCase):
         get_config = self.lib / "config/get.sh"
         get_config.parent.mkdir(parents=True, exist_ok=True)
         get_config.write_text(
-            'config_get() { declare -gA CONFIG=([MIN_ROOT_FREE_MB]=1024 [MIN_MEM_AVAILABLE_MB]=128); }\n',
+            'config_get() { declare -gA CONFIG=([MIN_ROOT_DISK_FREE_MB]=1024 [MIN_RAM_AVAILABLE_MB]=128); }\n',
             encoding="utf-8",
         )
 

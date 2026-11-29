@@ -168,7 +168,7 @@ class ShowConfigTests(unittest.TestCase):
         self.assertEqual(rows["LOG_KEEP"], ("12", "override"))
         self.assertEqual(rows["UPDATE_HOST"], ("true", "override"))
         self.assertEqual(rows["EXCLUDE"], (" 108, share ", "override"))
-        self.assertEqual(rows["MIN_ROOT_FREE_MB"], ("1024", "default"))
+        self.assertEqual(rows["MIN_ROOT_DISK_FREE_MB"], ("1024", "default"))
 
     def test_bad_config_has_no_effective_output(self):
         self.config_path.write_text("LOG_KEEP=-1\n", encoding="utf-8")

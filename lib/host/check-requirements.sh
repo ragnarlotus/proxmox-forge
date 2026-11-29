@@ -45,8 +45,8 @@ mem_available_kb="$(awk '/^MemAvailable:/ {print $2; exit}' /proc/meminfo)" || f
 [[ -n "$os_id" ]] || fail "operating-system ID is empty"
 [[ -n "$os_version" ]] || fail "operating-system version is empty"
 [[ "$root_free_kb" =~ ^[0-9]+$ ]] || fail "root filesystem free-space value is invalid"
-bash "$root_space_script" host "${CONFIG[MIN_ROOT_FREE_MB]}" "$root_free_kb" || fail "host root space preflight failed"
-bash "$memory_script" host "${CONFIG[MIN_MEM_AVAILABLE_MB]}" "$mem_available_kb" || fail "host memory preflight failed"
+bash "$root_space_script" host "${CONFIG[MIN_ROOT_DISK_FREE_MB]}" "$root_free_kb" || fail "host root space preflight failed"
+bash "$memory_script" host "${CONFIG[MIN_RAM_AVAILABLE_MB]}" "$mem_available_kb" || fail "host memory preflight failed"
 
 pve_major="${pve_version%%.*}"
 [[ "$pve_major" == 9 ]] || fail "unsupported Proxmox VE major version '$pve_major'"

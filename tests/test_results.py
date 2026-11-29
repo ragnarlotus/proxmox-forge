@@ -178,8 +178,8 @@ class ResultAggregationTests(unittest.TestCase):
                     '    [NOTIFY_MANUAL]="${FORGE_TEST_NOTIFY_MANUAL:-errors}"\n'
                     '    [NOTIFY_SCHEDULED]="${FORGE_TEST_NOTIFY_SCHEDULED:-all}"\n'
                     '    [EXCLUDE]="$FORGE_TEST_EXCLUDE"\n'
-                    '    [MIN_ROOT_FREE_MB]=1024\n'
-                    '    [MIN_MEM_AVAILABLE_MB]=128\n'
+                    '    [MIN_ROOT_DISK_FREE_MB]=1024\n'
+                    '    [MIN_RAM_AVAILABLE_MB]=128\n'
                     '  )\n'
                     '}\n', encoding="utf-8",
                 )
