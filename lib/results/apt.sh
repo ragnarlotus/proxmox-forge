@@ -1,5 +1,5 @@
 #!/bin/bash
-# Description: Read-only dpkg package snapshots and durable APT upgrade counts.
+# Description: Shared APT result observations, held-package warnings and durable upgrade counts.
 # Source only from a guarded Forge update workflow.
 
 FORGE_APT_DIR=""
@@ -110,4 +110,35 @@ forge_apt_cleanup() {
     rm -rf -- "$FORGE_APT_DIR"
     FORGE_APT_DIR=""
   fi
+}
+
+# Report the held-package stage once, without overriding the primary update
+# outcome. Append nonfatal diagnostics to the caller's result_warning.
+forge_apt_inspect_held() {
+  local target="$1" log_file="$2" capture_script="$3" write_script="$4" held_script="$5"
+  local held_result label identity scope
+
+  bash "$capture_script" "$log_file" held_packages -- bash "$held_script" "$target"
+  held_result=$?
+  if (( held_result == 0 )); then
+    return 0
+  fi
+
+  if [[ -n "$result_warning" ]]; then result_warning+="; "; fi
+  result_warning+="held-package inspection failed (exit $held_result)"
+  if [[ "$target" == host ]]; then
+    label="on Proxmox host"
+    identity="type=host"
+    scope=host
+  else
+    label="for LXC $target"
+    identity="vmid=$target"
+    scope=LXC
+  fi
+  printf 'WARNING: could not inspect held APT packages %s (exit code %s)\n' \
+    "$label" "$held_result" >&2
+  bash "$write_script" "$log_file" WARN held_packages \
+    "$identity" "status=unknown" "exit_code=$held_result" || \
+    printf 'ERROR: could not log %s held-package warning\n' "$scope" >&2
+  return 0
 }
