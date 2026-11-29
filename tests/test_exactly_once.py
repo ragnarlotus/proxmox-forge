@@ -83,6 +83,10 @@ else:
     if name == "hooks.sh":
         component = {"pre-update": "pre-hook", "update": "custom", "post-update": "post-hook"}[args[2]]
     record(component, args)
+    if os.environ.get("FORGE_TEST_PACKAGE_STATE"):
+        changes = json.loads(os.environ.get("FORGE_TEST_PACKAGE_CHANGES", "{}"))
+        if component in changes:
+            Path(os.environ["FORGE_TEST_PACKAGE_STATE"]).write_text(changes[component])
     if component == os.environ.get("FORGE_TEST_FAIL_STAGE") or (
         component == "recover" and os.environ.get("FORGE_TEST_FAIL_RECOVERY") == "true"
     ):
@@ -119,7 +123,9 @@ class ExactlyOnceTests(unittest.TestCase):
             '    out.write(json.dumps({"component":"pct","args":args}) + "\\n")\n'
             'if action=="start": state.write_text("running")\n'
             'elif action=="shutdown": state.write_text("stopped")\n'
-            'elif action=="exec": pass\n'
+            'elif action=="exec":\n'
+            '    if args[3:4] == ["dpkg-query"] and os.environ.get("FORGE_TEST_PACKAGE_STATE"):\n'
+            '        print(Path(os.environ["FORGE_TEST_PACKAGE_STATE"]).read_text(), end="")\n'
             'else: sys.exit(92)\n',
             encoding="utf-8",
         )
@@ -169,7 +175,7 @@ class ExactlyOnceTests(unittest.TestCase):
                 )
             elif path == "results/apt.sh":
                 target.write_text(
-                    'FORGE_APT_ACTIVE=false\n'
+                    'FORGE_APT_DIR=""; FORGE_APT_ACTIVE=false\n'
                     'FORGE_APT_COUNT="-"; FORGE_APT_FINISHED=false\n'
                     'forge_apt_snapshot_sorted() { printf "package\\t1.0\\n" > "$2"; }\n'
                     'forge_apt_state_changed() { return "${FORGE_TEST_BUILTIN_APT_STATUS:-0}"; }\n'
@@ -206,6 +212,7 @@ class ExactlyOnceTests(unittest.TestCase):
                     '    [CREATE_BACKUP_BEFORE_LXC_UPDATE]=true\n'
                     '    [ROLLBACK_ON_FAILURE]=true\n'
                     '    [HEALTH_CHECK]=true\n'
+                    '    [HEALTH_SCRIPTS_DIR]="$FORGE_TEST_HEALTH_DIR"\n'
                     '    [MIN_RAM_AVAILABLE_MB]=128\n'
                     '    [LXC_UPDATE_TEMP_CORES]="${FORGE_TEST_TEMP_CORES:-0}"\n'
                     '    [LXC_UPDATE_TEMP_MEMORY_MB]="${FORGE_TEST_TEMP_MEMORY_MB:-0}"\n'
@@ -240,6 +247,7 @@ class ExactlyOnceTests(unittest.TestCase):
             "FORGE_TEST_LOG": str(self.root / "update.log"),
             "FORGE_TEST_LOG_DIR": str(self.root),
             "FORGE_TEST_SCRIPTS": str(self.root / "custom"),
+            "FORGE_TEST_HEALTH_DIR": str(self.root / "health"),
             "FORGE_TEST_OS": "true",
             "FORGE_TEST_APPLICATION": "true",
             "FORGE_TEST_CUSTOM_SCRIPTS": "true",
@@ -392,6 +400,80 @@ class ExactlyOnceTests(unittest.TestCase):
         for phase in ("pre-update", "update", "post-update"):
             self.assertEqual(sum(c["args"][-1:] == [phase] for c in calls
                                  if c["component"] in ("pre-hook", "custom", "post-hook")), 1)
+
+    def real_package_observations(self):
+        # Replace just the package-measurement mock; the real orchestrator,
+        # helper and fake pct now exercise the actual dpkg snapshot count.
+        helper = self.root / "lib/results/apt.sh"
+        helper.unlink()
+        helper.symlink_to(ROOT / "lib/results/apt.sh")
+        self.add_hook("post-update")
+        state = self.root / "packages"
+        state.write_text("package\t1.0\tii \n")
+        return state
+
+    def package_run(self, state, changes=None, **extra):
+        self.calls_path.unlink(missing_ok=True)
+        state.write_text("package\t1.0\tii \n")
+        result, steps, calls = self.invoke(
+            FORGE_TEST_PACKAGE_STATE=str(state),
+            FORGE_TEST_PACKAGE_CHANGES=json.dumps(changes or {}),
+            FORGE_TEST_APP_BEFORE="1.0", FORGE_TEST_APP_AFTER="1.0", **extra)
+        reads = [i for i, c in enumerate(calls)
+                 if c["component"] == "pct" and c["args"][3:4] == ["dpkg-query"]]
+        return result, steps, calls, reads
+
+    def test_package_snapshots_shared_when_no_intervening_mutation(self):
+        state = self.real_package_observations()
+        (self.root / "custom/111/update/01-example.sh").unlink()
+        result, steps, calls, reads = self.package_run(state)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(reads), 2)
+        self.assertNotIn("post-hook", steps)
+        self.assertIn("apt_upgraded=0", result.stdout)
+        backup = next(i for i, c in enumerate(calls) if c["component"] == "backup")
+        os_update = next(i for i, c in enumerate(calls) if c["component"] == "os")
+        self.assertLess(backup, reads[0])
+        self.assertLess(reads[0], os_update)
+
+    def test_package_snapshots_refresh_after_hooks_and_custom_health(self):
+        state = self.real_package_observations()
+        # A pre-hook gets its own before-state; a later hook and a custom
+        # health script can both change the final upgrade count.
+        self.add_hook("pre-update")
+        result, steps, calls, reads = self.package_run(
+            state, {"pre-hook": "package\t2.0\tii \n"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(reads), 4)
+        self.assertNotIn("post-hook", steps)
+        self.assertIn("apt_upgraded=1", result.stdout)
+        (self.root / "custom/111/pre-update/01-hook.sh").unlink()
+        (self.root / "custom/111/update/01-example.sh").unlink()
+        result, steps, calls, reads = self.package_run(
+            state, {"os": "package\t2.0\tii \n", "post-hook": "package\t1.0\tii \n"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(reads), 3)
+        self.assertIn("post-hook", steps)
+        self.assertIn("apt_upgraded=0", result.stdout)
+        health_dir = self.root / "health/111"
+        health_dir.mkdir(parents=True)
+        (health_dir / "check.sh").touch()
+        result, steps, calls, reads = self.package_run(
+            state, {"health": "package\t2.0\tii \n"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(reads), 3)
+        self.assertNotIn("post-hook", steps)
+        self.assertIn("apt_upgraded=1", result.stdout)
+
+    def test_package_snapshot_after_recovery_never_reuses_pre_recovery_state(self):
+        state = self.real_package_observations()
+        result, steps, calls, reads = self.package_run(
+            state, {"os": "package\t2.0\tii \n", "recover": "package\t1.0\tii \n"},
+            FORGE_TEST_FAIL_STAGE="health")
+        self.assertEqual(result.returncode, 42, result.stderr)
+        self.assertEqual(len(reads), 3)
+        self.assertIn("recover", steps)
+        self.assertIn("apt_upgraded=0", result.stdout)
 
     def test_post_update_requires_confirmed_builtin_change(self):
         self.add_hook("post-update")

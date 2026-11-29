@@ -69,23 +69,28 @@ forge_apt_begin() {
     FORGE_APT_DIR=""
     return 1
   }
-  if ! forge_apt_snapshot "$target" > "$FORGE_APT_DIR/before"; then
+  if ! forge_apt_snapshot_sorted "$target" "$FORGE_APT_DIR/before"; then
     forge_apt_cleanup
     return 1
   fi
-  [[ -s "$FORGE_APT_DIR/before" ]] || {
-    forge_apt_cleanup
-    return 1
-  }
+
 }
 
 forge_apt_finalize() {
-  local target="$1" value
+  local target="$1" value after="${2:-}"
   [[ "$FORGE_APT_FINISHED" != true ]] || return 0
   FORGE_APT_FINISHED=true
   if [[ "$FORGE_APT_ACTIVE" == true && -n "$FORGE_APT_DIR" ]]; then
-    if forge_apt_snapshot "$target" > "$FORGE_APT_DIR/after"; then
-      value="$(forge_apt_delta "$FORGE_APT_DIR/before" "$FORGE_APT_DIR/after" "$FORGE_APT_DIR/changed")"
+    # The caller supplies a verified observation only when no intervening
+    # stage can have changed packages. Failed/empty observations are not reused.
+    if [[ ! -s "$after" ]]; then
+      after="$FORGE_APT_DIR/after"
+      if ! forge_apt_snapshot_sorted "$target" "$after"; then
+        after=""
+      fi
+    fi
+    if [[ -n "$after" ]]; then
+      value="$(forge_apt_delta "$FORGE_APT_DIR/before" "$after" "$FORGE_APT_DIR/changed")"
       if [[ "$value" =~ ^[0-9]+$ ]]; then
         FORGE_APT_COUNT="$value"
       fi
