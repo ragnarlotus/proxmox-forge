@@ -85,6 +85,14 @@ UPDATE_LXC_OS=true
 # is present and supported.
 UPDATE_LXC_APPLICATION=true
 
+# Gate the complete LXC update on pending changes in either enabled category.
+# These conditions are independent of the stages UPDATE_LXC_OS and
+# UPDATE_LXC_APPLICATION. Both false disables the availability gate.
+# Enabled pre-update/update hooks always require a protected update.
+# An indeterminate enabled check retains the existing protected workflow.
+UPDATE_LXC_IF_PACKAGES_UPDATE=true
+UPDATE_LXC_IF_APPLICATION_UPDATE=true
+
 # Run local hooks in hooks.d/<VMID>/{pre-update,update,post-update}/.
 # Pre-update and update hooks run for eligible LXCs even without package/app
 # changes; post-update hooks require a confirmed package or application change.

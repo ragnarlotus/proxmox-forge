@@ -312,6 +312,20 @@ class ExactlyOnceTests(unittest.TestCase):
         self.assertIn("selected=false attempted=false status=SKIPPED reason=insufficient_resources", result.stdout)
         self.assertIn("2048/4096 MiB", result.stdout)
 
+    def test_no_updates_plan_never_starts_guest_or_creates_backup(self):
+        plan = self.root / "no-updates-plan"
+        plan.write_text(
+            "plan\tresource_plan vmid=111 name=share initial_state=stopped "
+            "decision=skip reason=no_updates_available\n"
+            "meta\tresource_plan_complete\ttrue\n")
+        result, steps, _ = self.invoke(FORGE_RESOURCE_PLAN_READY="true",
+                                       FORGE_LOCK_FILE=str(plan),
+                                       FORGE_TEST_INITIAL_STATE="stopped")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(steps, [])
+        self.assertIn("selected=false attempted=false status=SKIPPED reason=no_updates_available", result.stdout)
+        self.assertIn("no updates available", result.stdout)
+
     def test_runtime_update_requires_resource_plan(self):
         result, steps, _ = self.invoke(FORGE_RUNTIME_CONFIG_READY="true")
         self.assertNotEqual(result.returncode, 0)

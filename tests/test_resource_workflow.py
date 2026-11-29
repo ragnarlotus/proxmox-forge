@@ -73,6 +73,13 @@ for id in 100 111; do
 done
 ''')
         write("lib/config/conflicts.sh", r'''printf 'conflicts:%s\n' "$*" >> "$TEST_CALLS"''')
+        write("lib/preflight/update-availability.sh", r'''
+if [[ "${TEST_NO_UPDATES:-}" == "$1" ]]; then
+  printf 'current\n'
+else
+  printf 'pending\n'
+fi
+''')
         write("lib/lxc/resource-requirements.sh", r'''
 printf 'probe:%s\n' "$1" >> "$TEST_CALLS"
 if [[ -n "${TEST_PROBE_GATE:-}" ]]; then
@@ -255,6 +262,20 @@ fi
                 proc.kill()
                 proc.wait()
             os.close(master)
+
+    def test_no_updates_skip_is_frozen_before_persistent_handoff(self):
+        self.config(persistent=True)
+        result = self.invoke("update", "all", answers="", TEST_NO_UPDATES="100")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("probe:100", self.events())
+        self.assertIn("reason=no_updates_available", self.lock.read_text())
+        handoff = self.handoff.read_text().strip()
+        result = self.invoke("update", "all", FORGE_PERSISTENT_INNER="1",
+                             FORGE_RESOURCE_HANDOFF=handoff, TEST_WORKER_SCOPE="true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("decision:100:skip", self.events())
+        self.assertIn("decision:111:ready", self.events())
+        self.assertNotIn("probe:100", self.events())
 
     def test_legacy_scripts_require_explicit_migration(self):
         directory = self.repo / "scripts.d" / "100"

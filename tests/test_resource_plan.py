@@ -80,6 +80,16 @@ class ResourcePlanTests(unittest.TestCase):
         self.script = lxc / "resource-plan.sh"
         self.script.symlink_to(ROOT / "lib/lxc/resource-plan.sh")
         (lxc.parent / "i18n").symlink_to(ROOT / "lib/i18n")
+        (lxc.parent / "config").symlink_to(ROOT / "lib/config")
+        (self.root / "forge.conf.default").symlink_to(ROOT / "forge.conf.default")
+        self.config = self.root / "forge.conf"
+        self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=false\n"
+                               "UPDATE_LXC_IF_APPLICATION_UPDATE=false\n")
+        preflight = lxc.parent / "preflight"
+        preflight.mkdir()
+        (preflight / "update-availability.sh").write_text(
+            '#!/bin/bash\n'
+            'printf "%s\\n" "${PLAN_AVAILABILITY:-pending}"\n')
         fake = self.root / "fake.py"
         fake.write_text(FAKE)
         tools = self.root / "bin"
@@ -134,6 +144,28 @@ class ResourcePlanTests(unittest.TestCase):
     def assert_restored(self):
         self.assertEqual(json.loads(self.states_file.read_text()), self.initial)
         self.assertFalse(any(c[0] == "pct" and c[1] not in ("start", "shutdown", "exec") for c in self.calls()))
+
+    def test_current_target_skips_resource_inspection_and_restores_stopped_guest(self):
+        self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=true\n"
+                               "UPDATE_LXC_IF_APPLICATION_UPDATE=true\n")
+        result = self.invoke("111", "100", PLAN_DEFICIENT="111,100",
+                             PLAN_AVAILABILITY="current")
+        rows = self.decisions(result)
+        self.assertEqual([(r["decision"], r["reason"]) for r in rows],
+                         [("skip", "no_updates_available")] * 2)
+        self.assertNotIn("Authorize", result.stderr)
+        self.assertFalse(any(c[0] == "requirements" for c in self.calls()))
+        self.assert_restored()
+
+    def test_unknown_availability_and_unconditional_hooks_keep_resource_planning(self):
+        self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=true\n")
+        for availability in ("unknown", "hooks", "pending", "invalid"):
+            with self.subTest(availability=availability):
+                result = self.invoke("100", PLAN_DEFICIENT="100", answers="y\n",
+                                     PLAN_AVAILABILITY=availability)
+                self.assertEqual(self.decisions(result)[0]["decision"], "approved")
+                self.assertIn(["requirements", "100"], self.calls())
+                self.assert_restored()
 
     def test_manual_accept_and_refuse_in_order_with_no_resource_mutation(self):
         result = self.invoke("111", "100", "115", answers="y\nn\n",

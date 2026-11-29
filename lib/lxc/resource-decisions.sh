@@ -42,7 +42,7 @@ forge_resource_load_plan() {
       decision="${BASH_REMATCH[4]}" reason="${BASH_REMATCH[5]}"
       case "$decision:$reason" in
         ready:not_community_scripts) ;;
-        skip:resource_inspection_failed) ;;
+        skip:resource_inspection_failed|skip:no_updates_available) ;;
         *) return 1 ;;
       esac
     else
@@ -79,6 +79,7 @@ forge_resource_skip_detail() {
   case "${FORGE_PLAN_REASON[$id]}" in
     insufficient_resources) printf 'SKIPPED: insufficient resources; %s' "${FORGE_PLAN_DETAIL[$id]}" ;;
     resource_inspection_failed) printf 'SKIPPED: could not determine Community Scripts resource requirements' ;;
+    no_updates_available) printf 'SKIPPED: no updates available' ;;
     *) return 1 ;;
   esac
 }

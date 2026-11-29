@@ -19,6 +19,10 @@ shift
   fail "LXC recovery conflicts must be checked before resource planning"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
+source "$script_dir/../config/get.sh" || fail "cannot load update availability configuration"
+config_get "$script_dir/../../forge.conf.default" || fail "cannot read update availability configuration"
+check_packages="${CONFIG[UPDATE_LXC_IF_PACKAGES_UPDATE]}"
+check_application="${CONFIG[UPDATE_LXC_IF_APPLICATION_UPDATE]}"
 declare -A names=() initial_states=()
 declare -a ids=("$@")
 for vmid in "${ids[@]}"; do
@@ -144,7 +148,11 @@ for vmid in "${ids[@]}"; do
   name="${names[$vmid]}"
   initial_state="${initial_states[$vmid]}"
   ((index+=1))
-  tr resource.plan.checking "index=$index" "total=${#ids[@]}" "vmid=$vmid" "name=$name" >&2 || exit 1
+  if [[ "$check_packages" == true || "$check_application" == true ]]; then
+    tr update.plan.checking "index=$index" "total=${#ids[@]}" "vmid=$vmid" "name=$name" >&2 || exit 1
+  else
+    tr resource.plan.checking "index=$index" "total=${#ids[@]}" "vmid=$vmid" "name=$name" >&2 || exit 1
+  fi
   state="$(bash "$script_dir/get-state.sh" "$vmid")" ||
     fail "cannot revalidate state of LXC $vmid"
   [[ "$state" == "$initial_state" ]] ||
@@ -159,6 +167,23 @@ for vmid in "${ids[@]}"; do
       printf '%s decision=skip reason=resource_inspection_failed\n' "$prefix"
       continue
     fi
+  fi
+
+  if [[ "$check_packages" == true || "$check_application" == true ]]; then
+    availability="$(bash "$script_dir/../preflight/update-availability.sh" \
+      "$vmid" "$check_packages" "$check_application" "${CONFIG[RUN_HOOKS]}" "${CONFIG[HOOKS_DIR]}")" ||
+      availability=unknown
+    case "$availability" in
+      current)
+        restore_guest || fail "cannot restore stopped LXC $vmid after update inspection"
+        tr update.plan.current >&2 || exit 1
+        printf '%s decision=skip reason=no_updates_available\n' "$prefix"
+        continue
+        ;;
+      pending|hooks) tr "update.plan.$availability" >&2 || exit 1 ;;
+      *) tr update.plan.unknown >&2 || exit 1 ;;
+    esac
+    tr resource.plan.checking "index=$index" "total=${#ids[@]}" "vmid=$vmid" "name=$name" >&2 || exit 1
   fi
 
   record="$(bash "$script_dir/resource-requirements.sh" "$vmid")"
