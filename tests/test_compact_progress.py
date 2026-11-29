@@ -453,7 +453,8 @@ class CompactProgressTests(unittest.TestCase):
             cli = sandbox / "forge"
             cli.write_text(cli.read_text().replace(
                 'LOCK_FILE="/run/lock/proxmox-forge.lock"',
-                f'LOCK_FILE="{base / "forge.lock"}"'), encoding="utf-8")
+                f'LOCK_FILE="{base / "forge.lock"}"').replace(
+                'RUN_CACHE_ROOT="/run/proxmox-forge"', f'RUN_CACHE_ROOT="{base / "cache"}"'), encoding="utf-8")
             host = sandbox / "lib/host/update.sh"
             host.parent.mkdir(parents=True, exist_ok=True)
             host.write_text(

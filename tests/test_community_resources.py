@@ -64,7 +64,9 @@ from pathlib import Path
 a = sys.argv[1:]
 with Path(os.environ["PROBE_PCT_CALLS"]).open("a") as f:
     f.write(json.dumps(a[:4]) + "\\n")
-if a[:5] == ["exec", "115", "--", "sh", "-c"]:
+if a[:5] == ["exec", "115", "--", "sh", "-c"] and a[-1] == "/root/.trek":
+    print(os.environ.get("PROBE_VERSION", "5.2.1"))
+elif a[:5] == ["exec", "115", "--", "sh", "-c"]:
     if os.environ.get("PROBE_INSPECTION_ERROR"):
         sys.exit(93)
     if os.environ.get("PROBE_ABSENT"):
@@ -90,6 +92,9 @@ import json, os, sys
 from pathlib import Path
 url = sys.argv[-1]
 prefix = "https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/"
+if url == "https://api.github.com/repos/org/trek/releases/latest":
+    print('{"tag_name":"v5.2.2","draft":false,"prerelease":false}')
+    sys.exit(0)
 if not url.startswith(prefix) or not url.endswith(".sh"):
     sys.exit(94)
 slug = url[len(prefix):-3]
@@ -169,6 +174,62 @@ class CommunityResourcesTests(unittest.TestCase):
             with self.subTest(record=record):
                 self.assertEqual(self.probe(launcher_record=record).returncode, expected)
         self.assertFalse(self.pct_calls.exists())
+
+    def test_all_three_consumers_share_one_download_and_cached_bytes(self):
+        cache = self.root / "cache"
+        cache.mkdir(mode=0o700)
+        definition = ('# Source: https://example.org | Github: https://github.com/org/trek\n'
+                      + TREK.replace("function update_script() { exit 91; }",
+                                     'if check_for_gh_release "trek" "org/trek"; then\nfi'))
+        env = {**self.env, "FORGE_DEFINITION_CACHE": str(cache),
+               "PROBE_DEFINITIONS": json.dumps({"trek": definition})}
+        app = subprocess.run(
+            ["bash", str(ROOT / "lib/preflight/application-updates.sh"), "115",
+             "1", "availability", "official true false trek"],
+            env=env, capture_output=True, text=True)
+        self.assertEqual(app.returncode, 0, app.stderr)
+        self.assertEqual(app.stdout.strip(), "app_slug=trek app_version=5.2.1")
+        self.assert_resources(self.probe(launcher_record="official true false trek",
+                                         FORGE_DEFINITION_CACHE=str(cache),
+                                         PROBE_NETWORK_ERROR="1"), 2, 4096, 8)
+        url = subprocess.run(
+            ["bash", "-c", 'source "$1"; forge_app_repository trek', "_",
+             str(ROOT / "lib/results/application.sh")],
+            env={**env, "PROBE_NETWORK_ERROR": "1"}, capture_output=True, text=True)
+        self.assertEqual(url.stdout.strip(), "https://github.com/org/trek")
+        self.assertEqual(self.curl_calls.read_text().splitlines(), ["trek"])
+        self.assertEqual((cache / "trek.sh").stat().st_mode & 0o777, 0o600)
+        self.assertEqual((cache / "trek.sh").read_text().strip(), definition.strip())
+
+    def test_rename_and_failed_requests_are_cached_without_network_retry(self):
+        cache = self.root / "cache"
+        cache.mkdir(mode=0o700)
+        for slug in ("alpine-example", "alpine-example", "example"):
+            self.assert_resources(
+                self.probe(slug=slug, os_id="alpine", definitions={"example": DUAL_OS},
+                           FORGE_DEFINITION_CACHE=str(cache)), 1, 256, 1)
+        self.assertEqual(self.curl_calls.read_text().splitlines(), ["alpine-example", "example"])
+        self.assertEqual((cache / "alpine-example.status").read_text(), "404\n")
+        for _ in range(2):
+            result = self.probe(slug="alpine-other", FORGE_DEFINITION_CACHE=str(cache),
+                                PROBE_NETWORK_ERROR="1")
+            self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(self.curl_calls.read_text().splitlines(),
+                         ["alpine-example", "example", "alpine-other"])
+
+    def test_unsafe_cached_file_or_directory_is_rejected(self):
+        cache = self.root / "cache"
+        cache.mkdir(mode=0o700)
+        target = self.root / "outside"
+        target.write_text(TREK)
+        (cache / "trek.sh").symlink_to(target)
+        self.assertEqual(self.probe(FORGE_DEFINITION_CACHE=str(cache)).returncode, 1)
+        self.assertFalse(self.curl_calls.exists())
+        (cache / "trek.sh").unlink()
+        cache.chmod(0o755)
+        self.assertEqual(self.probe(FORGE_DEFINITION_CACHE=str(cache)).returncode, 1)
+        self.assertFalse(self.curl_calls.exists())
+        self.assertEqual(target.read_text(), TREK)
 
     def test_os_dependent_defaults(self):
         for os_id, expected in (("debian", (4, 6144, 20)),

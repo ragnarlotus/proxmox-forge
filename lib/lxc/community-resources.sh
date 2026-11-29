@@ -34,35 +34,10 @@ case "$FORGE_LAUNCHER_KIND" in
   official) slug="$FORGE_LAUNCHER_SLUG" ;;
   *) fail "cannot identify an official Community Scripts updater in LXC $vmid" ;;
 esac
-command -v curl >/dev/null 2>&1 || fail "curl is unavailable"
-
-# Follow the official helper's script rename conventions. Fetch from the
-# canonical official repository; do not follow redirects or execute on the host.
-# Only a missing script permits trying a successor, not a network failure.
-candidates=("$slug")
-[[ "$slug" != alpine-* ]] || candidates+=("${slug#alpine-}")
-without_version="$(printf '%s' "$slug" | sed -E 's/-v[0-9]+$//')"
-[[ "$without_version" == "$slug" ]] || candidates+=("$without_version")
-[[ "$slug" != pbs ]] || candidates+=(proxmox-backup-server)
-
-definition=""
-for name in "${candidates[@]}"; do
-  [[ "$name" =~ ^[a-z0-9_-]+$ ]] || continue
-  response="$(curl --fail --silent --show-error \
-    --connect-timeout 3 --max-time 10 --max-filesize 1048576 \
-    --proto '=https' --write-out '\n%{http_code}' \
-    "https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/$name.sh")"
-  rc=$?
-  http_status="${response##*$'\n'}"
-  if (( rc == 22 )) && [[ "$http_status" == 404 ]]; then
-    continue
-  fi
-  (( rc == 0 )) && [[ "$http_status" == 200 ]] ||
-    fail "cannot download the official resource definition for LXC $vmid ($name)"
-  definition="${response%$'\n'*}"
-  break
-done
-[[ -n "$definition" ]] || fail "no official application definition found for LXC $vmid"
+# Resolve the canonical definition once per run, including official renames.
+definition="$(forge_app_definition "$slug")" ||
+  fail "cannot download the official resource definition for LXC $vmid ($slug)"
+name="$slug"
 
 # Keep only application declarations: omit the remote bootstrap, header_info,
 # variables(), update_script(), start and the rest of the installation/update.

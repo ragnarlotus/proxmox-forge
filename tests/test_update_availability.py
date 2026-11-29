@@ -135,6 +135,7 @@ class ApplicationProbeIntegrationTests(unittest.TestCase):
                 'url = sys.argv[-1]\n'
                 'if url.endswith("/ct/trek.sh"):\n'
                 '    print(\'if check_for_gh_release "trek" "org/trek"; then\')\n'
+                '    print("200")\n'
                 'elif url.endswith("/repos/org/trek/releases/latest"):\n'
                 '    if os.environ.get("TEST_OFFLINE") == "true": sys.exit(22)\n'
                 '    print(\'{"tag_name":"v5.2.2","draft":false,"prerelease":false}\')\n'
@@ -266,13 +267,11 @@ class ReleaseProbeTests(unittest.TestCase):
         for installed, expected in (("1.2.3", releases.CURRENT),
                                     ("1.2.2", releases.PENDING),
                                     ("pending", releases.PENDING)):
-            with patch.object(releases, "download", return_value=script), \
-                    patch.object(releases, "marker", return_value=installed), \
+            with patch.object(releases, "marker", return_value=installed), \
                     patch.object(releases, "latest", return_value="v1.2.3"):
-                self.assertEqual(releases.inspect("111", "app"), expected)
-        with patch.object(releases, "download", return_value=script), \
-                patch.object(releases, "marker", side_effect=ValueError("missing")):
-            self.assertEqual(releases.inspect("111", "app"), releases.UNKNOWN)
+                self.assertEqual(releases.inspect("111", "app", script=script), expected)
+        with patch.object(releases, "marker", side_effect=ValueError("missing")):
+            self.assertEqual(releases.inspect("111", "app", script=script), releases.UNKNOWN)
 
     def test_release_inspection_exports_only_primary_installed_version(self):
         script = ('if check_for_gh_release "dependency" "org/dep"; then\n'
@@ -281,17 +280,15 @@ class ReleaseProbeTests(unittest.TestCase):
                                            ("1.2.3", releases.CURRENT, "1.2.3"),
                                            ("pending", releases.PENDING, "-")):
             observed = {}
-            with patch.object(releases, "download", return_value=script), \
-                    patch.object(releases, "marker", side_effect=["1.2.3", installed]) as marker, \
+            with patch.object(releases, "marker", side_effect=["1.2.3", installed]) as marker, \
                     patch.object(releases, "latest", return_value="v1.2.3"):
-                self.assertEqual(releases.inspect("111", "app", observation=observed), status)
+                self.assertEqual(releases.inspect("111", "app", observation=observed, script=script), status)
                 self.assertEqual(observed, {"kind": "marker", "version": version})
                 self.assertEqual(marker.call_count, 2)
-        with patch.object(releases, "download", return_value=script), \
-                patch.object(releases, "marker", side_effect=["1.2.3", "1.2.2"]), \
+        with patch.object(releases, "marker", side_effect=["1.2.3", "1.2.2"]), \
                 patch.object(releases, "latest", side_effect=["v1.2.3", ValueError("offline")]):
             observed = {}
-            self.assertEqual(releases.inspect("111", "app", observation=observed), releases.UNKNOWN)
+            self.assertEqual(releases.inspect("111", "app", observation=observed, script=script), releases.UNKNOWN)
             self.assertEqual(observed, {"kind": "marker", "version": "1.2.2"})
 
     def test_pin_queries_exact_tag_not_latest(self):
@@ -331,18 +328,16 @@ class ReviewedUpdaterTests(unittest.TestCase):
     def test_reviewed_package_updaters_reuse_current_apt_result(self):
         for slug in ("debian", "audiobookshelf"):
             with self.subTest(slug=slug), \
-                    patch.object(releases, "download", return_value=self.script(slug)), \
                     patch.object(releases, "guest", return_value="") as guest:
-                self.assertEqual(releases.inspect("111", slug, releases.CURRENT), releases.CURRENT)
+                self.assertEqual(releases.inspect("111", slug, releases.CURRENT, script=self.script(slug)), releases.CURRENT)
                 self.assertEqual(guest.call_count, 1)
                 self.assertFalse(any("apt-get" in c.args for c in guest.call_args_list))
-                self.assertEqual(releases.inspect("111", slug, releases.UNKNOWN), releases.UNKNOWN)
+                self.assertEqual(releases.inspect("111", slug, releases.UNKNOWN, script=self.script(slug)), releases.UNKNOWN)
 
     def test_reviewed_body_change_does_not_skip(self):
         script = self.script("audiobookshelf").replace("apt_update_safe", "unknown_migration\napt_update_safe")
-        with patch.object(releases, "download", return_value=script), \
-                patch.object(releases, "guest") as guest:
-            self.assertEqual(releases.inspect("111", "audiobookshelf", releases.CURRENT), releases.UNKNOWN)
+        with patch.object(releases, "guest") as guest:
+            self.assertEqual(releases.inspect("111", "audiobookshelf", releases.CURRENT, script=script), releases.UNKNOWN)
             guest.assert_not_called()
 
     def test_targeted_package_check_when_only_application_condition_enabled(self):

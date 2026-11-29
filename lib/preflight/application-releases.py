@@ -461,8 +461,7 @@ def inspect_reviewed(vmid, slug, script, package_status, observation=None):
     return UNKNOWN
 
 
-def inspect(vmid, slug, package_status=None, observation=None):
-    script = download("https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/" + slug + ".sh")
+def inspect(vmid, slug, package_status=None, observation=None, *, script):
     reviewed = inspect_reviewed(vmid, slug, script, package_status, observation)
     if reviewed is not None:
         return reviewed
@@ -491,8 +490,13 @@ def main():
         return UNKNOWN
     observation = {}
     try:
+        # The guarded Bash wrapper supplies the shared definition as data.
+        script = sys.stdin.read(1048578)
+        if not script.strip() or len(script) > 1048577:
+            return UNKNOWN
         result = inspect(sys.argv[1], sys.argv[2],
-                         None if status == "unchecked" else int(status), observation)
+                         None if status == "unchecked" else int(status), observation,
+                         script=script)
     except (ValueError, OSError, subprocess.SubprocessError):
         result = UNKNOWN
     # This is supplementary installed-version evidence, not the decision.

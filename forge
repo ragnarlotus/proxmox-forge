@@ -3,7 +3,7 @@
 
 set -u
 # Never inherit an external path as the authoritative log for a new run.
-unset FORGE_RUN_LOG FORGE_SCHEDULED_MODE FORGE_RESOURCE_PLAN_READY FORGE_UI_UNIFIED
+unset FORGE_RUN_LOG FORGE_SCHEDULED_MODE FORGE_RESOURCE_PLAN_READY FORGE_UI_UNIFIED FORGE_DEFINITION_CACHE
 
 fail() {
   printf 'ERROR: %s\n' "$*" >&2
@@ -40,6 +40,7 @@ CONFIG_FILE="$FORGE_DIR/forge.conf.default"
 LOCAL_CONFIG_FILE="$FORGE_DIR/forge.conf"
 RUNTIME_GUARD_SCRIPT="$FORGE_DIR/lib/runtime/require-context.sh"
 LOCK_FILE="/run/lock/proxmox-forge.lock"
+RUN_CACHE_ROOT="/run/proxmox-forge"
 LOCK_FD=200
 PERSISTENT_SCRIPT="$FORGE_DIR/lib/runtime/persistent.sh"
 
@@ -155,6 +156,7 @@ fi
 # A persistent LXC worker consumes the previous launcher's plan exactly once.
 # Read it under the newly acquired lock, before replacing run metadata.
 handoff_config="" handoff_plan="" handoff_valid=false
+handoff_cache_id="" run_cache_dir=""
 if [[ "${FORGE_PERSISTENT_INNER:-}" == 1 && -n "${FORGE_RESOURCE_HANDOFF:-}" ]]; then
   if grep -Fq "/system.slice/$FORGE_PERSISTENT_UNIT" "/proc/$BASHPID/cgroup" &&
      grep -Fxq $'meta\trun_id\t'"$FORGE_RESOURCE_HANDOFF" "$LOCK_FILE" &&
@@ -163,9 +165,51 @@ if [[ "${FORGE_PERSISTENT_INNER:-}" == 1 && -n "${FORGE_RESOURCE_HANDOFF:-}" ]];
     handoff_config="$(grep '^config' "$LOCK_FILE")"
     handoff_plan="$(awk -F '\t' '$1=="plan" || ($1=="meta" && $2=="resource_plan_complete")' "$LOCK_FILE")"
     handoff_valid=true
+    handoff_cache_id="$FORGE_RESOURCE_HANDOFF"
   fi
 fi
 unset FORGE_RESOURCE_HANDOFF
+
+# The CLI alone owns the disposable definition cache. Keep the previous run's
+# directory only for an authenticated, single-use resource-plan handoff.
+prepare_definition_cache() {
+  local needed=false cache_id entry
+  case "${1:-}:${2:-}" in
+    lxc:update|update:all|update:scheduled) needed=true ;;
+  esac
+  [[ "$needed" == true || -e "$RUN_CACHE_ROOT" || -L "$RUN_CACHE_ROOT" ]] || return 0
+  [[ ! -L "$RUN_CACHE_ROOT" ]] || fail "unsafe Forge runtime cache directory"
+  if [[ ! -e "$RUN_CACHE_ROOT" ]]; then
+    [[ -z "$handoff_cache_id" ]] || fail "missing persistent definition cache"
+    (umask 077; mkdir -m 0700 -- "$RUN_CACHE_ROOT") || fail "cannot create Forge runtime cache"
+  fi
+  [[ -d "$RUN_CACHE_ROOT" && "$(stat -c '%u:%a' -- "$RUN_CACHE_ROOT")" == "$EUID:700" ]] ||
+    fail "Forge runtime cache is not a private, owned directory"
+  cache_id="${handoff_cache_id:-$run_id}"
+  [[ "$cache_id" =~ ^[0-9]{8}T[0-9]{6}-[1-9][0-9]*$ ]] || fail "invalid runtime cache identifier"
+
+  # The global lock excludes other runs. Remove abandoned run directories,
+  # never follow symlinks or delete files outside the dedicated root.
+  for entry in "$RUN_CACHE_ROOT"/*; do
+    [[ "${entry##*/}" =~ ^[0-9]{8}T[0-9]{6}-[1-9][0-9]*$ ]] || continue
+    [[ "${entry##*/}" != "$cache_id" ]] || continue
+    [[ -d "$entry" && ! -L "$entry" && "$(stat -c '%u:%a' -- "$entry")" == "$EUID:700" ]] ||
+      fail "unsafe abandoned Forge cache directory"
+    rm -rf -- "$entry" || fail "cannot remove abandoned Forge cache"
+  done
+  [[ "$needed" == true ]] || return 0
+  entry="$RUN_CACHE_ROOT/$cache_id"
+  if [[ -z "$handoff_cache_id" ]]; then
+    (umask 077; mkdir -m 0700 -- "$entry" && mkdir -m 0700 -- "$entry/community-scripts") ||
+      fail "cannot create private definition cache for this run"
+  fi
+  [[ -d "$entry" && ! -L "$entry" && "$(stat -c '%u:%a' -- "$entry")" == "$EUID:700" &&
+     -d "$entry/community-scripts" && ! -L "$entry/community-scripts" &&
+     "$(stat -c '%u:%a' -- "$entry/community-scripts")" == "$EUID:700" ]] ||
+    fail "missing or unsafe persistent definition cache"
+  run_cache_dir="$entry"
+  export FORGE_DEFINITION_CACHE="$entry/community-scripts"
+}
 
 cleanup_run_state() {
   local exit_code=$? finished_epoch="" duration_seconds=""
@@ -199,6 +243,9 @@ cleanup_run_state() {
       fi
     fi
   fi
+  if [[ -n "$run_cache_dir" ]]; then
+    rm -rf -- "$run_cache_dir" || printf 'WARNING: could not remove Forge definition cache\n' >&2
+  fi
   # The parent still owns the run lock while the compact pipeline drains.
   if [[ "${FORGE_UI_UNIFIED:-}" != true ]]; then
     : > "$LOCK_FILE" 2>/dev/null || true
@@ -225,6 +272,7 @@ export FORGE_RUNTIME_GUARD="$RUNTIME_GUARD_SCRIPT"
 unset FORGE_RUNTIME_CONFIG_READY
 unset FORGE_LXC_ENVIRONMENT_READY
 unset FORGE_LXC_BACKUP_ONLY_VMIDS
+prepare_definition_cache "$@"
 
 HELP_SCRIPT="$FORGE_DIR/lib/cli/help.sh"
 CONFIG_GET_SCRIPT="$FORGE_DIR/lib/config/get.sh"
