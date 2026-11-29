@@ -6,6 +6,7 @@ set -u
 [[ $# -eq 1 && ( "$1" == host || "$1" =~ ^[1-9][0-9]*$ ) ]] || exit 2
 target="$1"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 2
+source "$script_dir/../runtime/apt-commands.sh" || exit 2
 run() {
   if [[ "$target" == host ]]; then
     timeout 120 env LC_ALL=C DEBIAN_FRONTEND=noninteractive "$@" </dev/null 200>&-
@@ -35,8 +36,7 @@ if [[ "$config_before" =~ ^[0-9a-f]{64}$ ]]; then
 fi
 # A dry-run returns success even if actions are planned. Require the complete
 # English summary and distinguish held/not-upgraded packages from changes.
-upgrade=dist-upgrade
-[[ "$target" != host ]] || upgrade=full-upgrade
+upgrade="$(forge_apt_upgrade_operation "$target")" || exit 2
 for operation in "$upgrade" autoremove; do
   output="$(run apt-get -s "$operation" 2>&1)" || exit 2
   summary="$(printf '%s\n' "$output" | awk '
