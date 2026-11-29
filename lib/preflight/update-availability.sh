@@ -15,18 +15,14 @@ if [[ "$packages" == false && "$application" == false ]]; then
   exit 0
 fi
 if [[ "$hooks" == true ]]; then
+  source "$script_dir/../lxc/script-files.sh" || exit 2
   for phase in pre-update update; do
-    directory="$hooks_dir/$vmid/$phase"
-    if [[ -d "$directory" ]]; then
-      file="$(find "$directory" -maxdepth 1 -type f -name '*.sh' -print -quit)" || {
-        printf 'unknown\n'
-        exit 0
-      }
-      if [[ -n "$file" ]]; then
-        printf 'hooks\n'
-        exit 0
-      fi
-    fi
+    forge_lxc_has_hooks "$hooks_dir/$vmid/$phase"
+    case $? in
+      0) printf 'hooks\n'; exit 0 ;;
+      1) ;;
+      *) printf 'unknown\n'; exit 0 ;;
+    esac
   done
 fi
 unknown=false

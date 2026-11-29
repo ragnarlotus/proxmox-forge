@@ -29,6 +29,8 @@ class AvailabilityTests(unittest.TestCase):
         self.hooks = self.root / "hooks"
         self.preflight = self.root / "preflight"
         self.preflight.mkdir()
+        (self.root / "lxc").mkdir()
+        (self.root / "lxc/script-files.sh").symlink_to(ROOT / "lib/lxc/script-files.sh")
         (self.preflight / "update-availability.sh").symlink_to(
             PREFLIGHT / "update-availability.sh")
         for kind in ("package", "application"):
@@ -120,6 +122,12 @@ class AvailabilityTests(unittest.TestCase):
             self.assertEqual(self.gate(True, True), ("hooks", []))
             self.assertEqual(self.gate(True, True, hooks=False)[0], "current")
             (directory / "hook.sh").unlink()
+            (directory / "link.sh").symlink_to(post / "post.sh")
+            (directory / "nested.sh").mkdir()
+            self.assertEqual(self.gate(True, True)[0], "current")
+            (directory / ".hidden.sh").touch()
+            self.assertEqual(self.gate(True, True), ("hooks", []))
+            (directory / ".hidden.sh").unlink()
 
 
 class ApplicationProbeIntegrationTests(unittest.TestCase):

@@ -55,7 +55,7 @@ class FunctionalRecoveryTests(unittest.TestCase):
         self.base = Path(self.temp.name)
         lxc = self.base / "lib" / "lxc"
         lxc.mkdir(parents=True)
-        for name in ("recover.sh", "health.sh", "health-scripts.sh"):
+        for name in ("recover.sh", "health.sh", "health-scripts.sh", "script-files.sh"):
             (lxc / name).symlink_to(ROOT / "lib/lxc" / name)
         (lxc / "get-state.sh").write_text(
             "#!/bin/bash\nprintf 'running\\n'\n", encoding="utf-8",

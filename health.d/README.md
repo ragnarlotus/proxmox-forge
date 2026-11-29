@@ -3,7 +3,7 @@
 Optional, per-target checks live in `health.d/<VMID>/*.sh` on the Proxmox host.
 
 - The default path is `/opt/proxmox-forge/health.d`; `HEALTH_SCRIPTS_DIR` can override it.
-- Only regular, non-symlink `.sh` files in the matching VMID directory run, in filename order. Other content is ignored.
+- Only regular, non-symlink, non-hidden `.sh` files in the matching VMID directory run, in filename order. Other content is ignored.
 - Scripts are streamed to `pct exec <VMID> -- bash -s --` and run **inside the guest**; no copy is installed.
 - They run after Forge's generic running/systemd checks when a health stage is performed, including the health check after automatic rollback.
 - Missing or empty directories add no functional checks. `HEALTH_CHECK=false` disables the normal post-update health stage.

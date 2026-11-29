@@ -477,13 +477,14 @@ forge_app_begin "$vmid" "$application_updater" "$preflight_app_slug" "$preflight
 # Freeze the hook phases before backup planning. Only pre-update and update
 # hooks may independently justify a backup; post-update hooks are conditional.
 if [[ "${CONFIG[RUN_HOOKS]}" == true ]]; then
+  source "$script_dir/script-files.sh" || finish_failed requirements 1 "cannot load script helpers"
   for phase in pre-update update post-update; do
-    hook_dir="${CONFIG[HOOKS_DIR]}/$vmid/$phase"
-    if [[ -d "$hook_dir" ]]; then
-      hook_file="$(find "$hook_dir" -maxdepth 1 -type f -name '*.sh' -print -quit)" ||
-        finish_failed requirements 1 "cannot inspect $phase hooks"
-      [[ -z "$hook_file" ]] || hook_planned[$phase]=true
-    fi
+    forge_lxc_has_hooks "${CONFIG[HOOKS_DIR]}/$vmid/$phase"
+    case $? in
+      0) hook_planned[$phase]=true ;;
+      1) ;;
+      *) finish_failed requirements 1 "cannot inspect $phase hooks" ;;
+    esac
   done
 fi
 

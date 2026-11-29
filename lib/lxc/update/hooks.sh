@@ -31,13 +31,10 @@ if [[ ! -d "$target_dir" ]]; then
   exit 0
 fi
 
-# Preserve errors from discovery instead of treating them as an empty phase.
-list_file="$(mktemp)" || fail "cannot create hook list"
-trap 'rm -f -- "$list_file"' EXIT
-set -o pipefail
-find "$target_dir" -maxdepth 1 -type f -name '*.sh' -print0 | LC_ALL=C sort -z > "$list_file" ||
-  fail "cannot enumerate $phase hooks"
-mapfile -d '' -t scripts < "$list_file"
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || fail "could not determine hook directory"
+source "$script_dir/../script-files.sh" || fail "could not load script helpers"
+declare -a scripts=()
+forge_lxc_list_scripts "$target_dir" hook || fail "cannot enumerate $phase hooks"
 
 if (( ${#scripts[@]} == 0 )); then
   printf 'hooks=skipped vmid=%s phase=%s reason=no_scripts\n' "$vmid" "$phase"
@@ -45,20 +42,7 @@ if (( ${#scripts[@]} == 0 )); then
 fi
 
 for script in "${scripts[@]}"; do
-  script_name="${script##*/}"
-
-  printf 'hook=start vmid=%s phase=%s script=%s\n' "$vmid" "$phase" "$script_name"
-
-  pct exec "$vmid" -- bash -s -- < "$script" 200>&-
-  script_result=$?
-
-  if (( script_result != 0 )); then
-    printf 'ERROR: hook failed for LXC %s: %s (exit code: %s)\n' \
-      "$vmid" "$script_name" "$script_result" >&2
-    exit "$script_result"
-  fi
-
-  printf 'hook=success vmid=%s phase=%s script=%s\n' "$vmid" "$phase" "$script_name"
+  forge_lxc_run_script "$vmid" "$script" hook "$phase" || exit $?
 done
 
 printf 'hooks=success vmid=%s phase=%s count=%s\n' "$vmid" "$phase" "${#scripts[@]}"
