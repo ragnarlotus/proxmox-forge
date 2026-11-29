@@ -334,6 +334,10 @@ if [[ "${FORGE_RUNTIME_CONFIG_READY:-}" == true || "${FORGE_RESOURCE_PLAN_READY:
       result_status[$vmid]=SKIPPED
       result_reason[$vmid]="${FORGE_PLAN_REASON[$vmid]}"
       result_detail[$vmid]="$(forge_result_encode "$(forge_resource_skip_detail "$vmid")")"
+      if [[ "${FORGE_PLAN_REASON[$vmid]}" == no_updates_available ]]; then
+        result_app_before[$vmid]="${FORGE_PLAN_APP_VERSION[$vmid]}"
+        result_app_after[$vmid]="${FORGE_PLAN_APP_VERSION[$vmid]}"
+      fi
     else
       [[ "$mode" != scheduled || "${FORGE_PLAN_DECISION[$vmid]}" != approved ]] ||
         fail "unattended resource increase refused"

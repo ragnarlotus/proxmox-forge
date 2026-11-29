@@ -79,7 +79,7 @@ done
         write("lib/config/conflicts.sh", r'''printf 'conflicts:%s\n' "$*" >> "$TEST_CALLS"''')
         write("lib/preflight/update-availability.sh", r'''
 if [[ "${TEST_NO_UPDATES:-}" == "$1" ]]; then
-  printf 'current\n'
+  printf 'current app_slug=caddy app_version=v2.11.6\n'
 else
   printf 'pending\n'
 fi
@@ -115,6 +115,9 @@ fi
 printf 'workflow:%s\n' "$*" >> "$TEST_CALLS"
 for id in "@{FORGE_PLAN_IDS[@]}"; do
   printf 'decision:%s:%s\n' "$id" "@{FORGE_PLAN_DECISION[$id]}" >> "$TEST_CALLS"
+  if [[ "@{FORGE_PLAN_APP_VERSION[$id]}" != "-" ]]; then
+    printf 'version:%s:%s:%s\n' "$id" "@{FORGE_PLAN_APP_SLUG[$id]}" "@{FORGE_PLAN_APP_VERSION[$id]}" >> "$TEST_CALLS"
+  fi
 done
 '''.replace('@{', '$' + '{')
         write("lib/workflows/update-all.sh", workflow)
@@ -273,12 +276,14 @@ fi
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("probe:100", self.events())
         self.assertIn("reason=no_updates_available", self.lock.read_text())
+        self.assertIn("app_slug=caddy app_version=v2.11.6", self.lock.read_text())
         handoff = self.handoff.read_text().strip()
         result = self.invoke("update", "all", FORGE_PERSISTENT_INNER="1",
                              FORGE_RESOURCE_HANDOFF=handoff, TEST_WORKER_SCOPE="true")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("decision:100:skip", self.events())
         self.assertIn("decision:111:ready", self.events())
+        self.assertIn("version:100:caddy:v2.11.6", self.events())
         self.assertNotIn("probe:100", self.events())
 
     def test_legacy_scripts_require_explicit_migration(self):

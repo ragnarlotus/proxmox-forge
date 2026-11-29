@@ -269,6 +269,31 @@ class ResultAggregationTests(unittest.TestCase):
         self.assertEqual(rows["115"]["status"], "OK")
         self.assertIn("2048/4096 MiB", result.stdout)
 
+    def test_no_updates_result_reuses_preflight_installed_version(self):
+        plan = self.resource_plan([
+            self.plan_row("100", "skip", "no_updates_available").replace(
+                " decision=", " app_slug=caddy app_version=v2.11.6 decision="),
+            self.plan_row("111", "skip", "no_updates_available"),
+            self.plan_row("115"),
+        ])
+        result, calls = self.invoke("all", **plan)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = {row["vmid"]: row for row in self.inventory(result)}
+        self.assertEqual((rows["100"]["status"], rows["100"]["app_before"],
+                          rows["100"]["app_after"], rows["100"]["app_repository"]),
+                         ("SKIPPED", "v2.11.6", "v2.11.6", "-"))
+        self.assertEqual((rows["111"]["app_before"], rows["111"]["app_after"]), ("-", "-"))
+        self.assertEqual([c["args"][0] for c in calls if c["kind"] == "lxc"], ["115"])
+        self.assertRegex(result.stdout, r"(?m)^100\s+\|\s+guest100\s+\|\s+—\s+\|\s+v2\.11\.6\s+\|")
+        self.assertNotIn("Changelog links:", result.stdout)
+
+    def test_malformed_plan_version_cannot_reach_updates(self):
+        rows = [self.plan_row("100").replace(" decision=", " app_slug=app app_version=bad decision="),
+                self.plan_row("111"), self.plan_row("115")]
+        result, calls = self.invoke("all", **self.resource_plan(rows))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(any(c["kind"] in ("host", "lxc") for c in calls))
+
     def test_changed_scope_and_state_reject_entire_plan_before_updates(self):
         for rows in ([self.plan_row("100"), self.plan_row("111")],
                      [self.plan_row("100", state="stopped"), self.plan_row("111"), self.plan_row("115")]):

@@ -173,6 +173,12 @@ for vmid in "${ids[@]}"; do
     availability="$(bash "$script_dir/../preflight/update-availability.sh" \
       "$vmid" "$check_packages" "$check_application" "${CONFIG[RUN_HOOKS]}" "${CONFIG[HOOKS_DIR]}")" ||
       availability=unknown
+    # Metadata is optional and strictly validated, independent of the
+    # availability decision. Store it on the existing per-target plan row.
+    if [[ "$availability" =~ ^(current|pending|unknown)\ (app_slug=[a-z0-9_-]+\ app_version=v?[0-9][A-Za-z0-9._+~:-]{0,127})$ ]]; then
+      prefix+=" ${BASH_REMATCH[2]}"
+      availability="${BASH_REMATCH[1]}"
+    fi
     case "$availability" in
       current)
         restore_guest || fail "cannot restore stopped LXC $vmid after update inspection"

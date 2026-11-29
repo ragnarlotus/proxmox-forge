@@ -214,17 +214,42 @@ forge_app_log_versions() {
   printf '%s|%s\n' "$old" "$new"
 }
 
+# Prefer the same installed-version adapters used by final results. A native
+# probe already performed by preflight is authoritative; a release marker is
+# only a fallback. A reported missing marker must not be read a second time.
+forge_app_read_version() {
+  local vmid="$1" slug="$2" kind="${3:-}" version="${4:-}"
+  if [[ "$kind" == probe && "$version" =~ ^v?[0-9][A-Za-z0-9._+~:-]{0,127}$ ]]; then
+    printf '%s\n' "$version"
+    return 0
+  fi
+  forge_app_probe "$vmid" "$slug" && return 0
+  if [[ "$kind" == marker ]]; then
+    [[ "$version" =~ ^v?[0-9][A-Za-z0-9._+~:-]{0,127}$ ]] || return 1
+    printf '%s\n' "$version"
+  else
+    forge_app_marker_version "$vmid" "$slug"
+  fi
+}
+
 forge_app_begin() {
-  local vmid="$1" updater="$2" slug version
+  local vmid="$1" updater="$2" planned_slug="${3:-}" planned_version="${4:--}" slug version
   FORGE_APP_SLUG=""
   FORGE_APP_REPOSITORY="-"
   FORGE_APP_BEFORE="-"
   FORGE_APP_AFTER="-"
   FORGE_APP_FINISHED=false
+  # The guarded run plan already checked the guest identity and state. Reuse
+  # its observation only for the supported updater, never an unrelated path.
+  if [[ "$updater" == /usr/bin/update && "$planned_slug" =~ ^[a-z0-9_-]+$ &&
+        "$planned_version" =~ ^v?[0-9][A-Za-z0-9._+~:-]{0,127}$ ]]; then
+    FORGE_APP_SLUG="$planned_slug"
+    FORGE_APP_BEFORE="$planned_version"
+    return 0
+  fi
   slug="$(forge_app_detect_slug "$vmid" "$updater")" || return 0
   FORGE_APP_SLUG="$slug"
-  version="$(forge_app_probe "$vmid" "$slug")" ||
-    version="$(forge_app_marker_version "$vmid" "$slug")" || return 0
+  version="$(forge_app_read_version "$vmid" "$slug")" || return 0
   FORGE_APP_BEFORE="$version"
 }
 
@@ -233,8 +258,7 @@ forge_app_observe() {
   local vmid="$1" log_file="${2:-}" allow_log_fallback="${3:-false}" version observed old new
   FORGE_APP_AFTER="-"
   if [[ -n "$FORGE_APP_SLUG" ]]; then
-    version="$(forge_app_probe "$vmid" "$FORGE_APP_SLUG")" ||
-      version="$(forge_app_marker_version "$vmid" "$FORGE_APP_SLUG")" || version=""
+    version="$(forge_app_read_version "$vmid" "$FORGE_APP_SLUG")" || version=""
     if [[ -n "$version" ]]; then
       FORGE_APP_AFTER="$version"
     fi
