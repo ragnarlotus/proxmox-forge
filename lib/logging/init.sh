@@ -24,9 +24,12 @@ identifier="$4"
 [[ "$log_keep" =~ ^[1-9][0-9]*$ ]] || fail "LOG_KEEP must be a positive integer"
 [[ "$scope" =~ ^[a-z][a-z0-9_-]*$ ]] || fail "invalid log scope '$scope'"
 [[ "$identifier" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || fail "invalid log identifier '$identifier'"
-command -v hostname >/dev/null 2>&1 || fail "hostname is not available"
-
-pve_fqdn="$(hostname -f 2>/dev/null)" || fail "could not determine Proxmox host FQDN"
+if [[ -v FORGE_HOST_FQDN ]]; then
+  pve_fqdn="$FORGE_HOST_FQDN"
+else
+  command -v hostname >/dev/null 2>&1 || fail "hostname is not available"
+  pve_fqdn="$(hostname -f 2>/dev/null)" || fail "could not determine Proxmox host FQDN"
+fi
 [[ "$pve_fqdn" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || fail "invalid Proxmox host FQDN '$pve_fqdn'"
 
 umask 027
