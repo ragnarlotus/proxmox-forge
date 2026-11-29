@@ -103,7 +103,7 @@ required before LXC mutation even if automatic rollback is disabled.
 
 Migration: replace any explicit `RUN_CUSTOM_SCRIPTS`/`CUSTOM_SCRIPTS_DIR` overrides with `RUN_HOOKS`/`HOOKS_DIR` and classify each old script according to [the hooks guide](../../hooks.d/README.md). Old config keys are rejected rather than silently ignored.
 
-The two `UPDATE_LXC_IF_*_UPDATE` conditions are ORed, independently of which built-in stages are enabled. Both false preserves unconditional selection. Enabled pre-update/update hooks independently trigger the protected workflow. If an enabled check is indeterminate, Forge retains the protected update instead of silently missing changes. The gate is for LXCs, not the host.
+The two `UPDATE_LXC_IF_*_UPDATE` conditions are ORed, independently of which built-in stages are enabled. Both false preserves unconditional selection. Enabled pre-update/update hooks independently trigger the protected workflow. If an enabled check is indeterminate, Forge retains the protected update instead of silently missing changes. The gate is for LXCs, not the host. The application detector reuses a completed package-availability check for reviewed package-managed updaters and checks additional native update or migration conditions before declaring them current. See [LXC update availability](../lxc/README.md).
 
 ## Operational semantics
 

@@ -29,16 +29,21 @@ if [[ "$hooks" == true ]]; then
   done
 fi
 unknown=false
-for category in package application; do
-  case "$category" in
-    package) [[ "$packages" == true ]] || continue ;;
-    application) [[ "$application" == true ]] || continue ;;
+package_status=unchecked
+if [[ "$packages" == true ]]; then
+  bash "$script_dir/package-updates.sh" "$vmid" >/dev/null
+  case $? in
+    0) printf 'pending\n'; exit 0 ;;
+    1) package_status=1 ;;
+    *) package_status=2; unknown=true ;;
   esac
-  bash "$script_dir/$category-updates.sh" "$vmid" >/dev/null
+fi
+if [[ "$application" == true ]]; then
+  bash "$script_dir/application-updates.sh" "$vmid" "$package_status" >/dev/null
   case $? in
     0) printf 'pending\n'; exit 0 ;;
     1) ;;
     *) unknown=true ;;
   esac
-done
+fi
 if [[ "$unknown" == true ]]; then printf 'unknown\n'; else printf 'current\n'; fi

@@ -9,7 +9,6 @@ import re
 import shlex
 import subprocess
 import sys
-from pathlib import Path
 from urllib.parse import quote
 
 PENDING, CURRENT, UNKNOWN = 0, 1, 2
@@ -311,7 +310,6 @@ def latest(repo, pin, prefix=""):
     return tag
 
 
-
 def guest(vmid, *args, timeout=30):
     return command(["pct", "exec", vmid, "--", *args], timeout).strip()
 
@@ -325,14 +323,8 @@ def package_state(vmid, status, package=None):
         return CURRENT
     if status == UNKNOWN:
         return UNKNOWN
-    if status is None:
-        result = subprocess.run(["bash", str(Path(__file__).with_name("package-updates.sh")), vmid],
-                                stdin=subprocess.DEVNULL, capture_output=True, timeout=370)
-        status = result.returncode
-        if status == CURRENT:
-            return CURRENT
-        if status != PENDING:
-            return UNKNOWN
+    if status != PENDING:
+        return UNKNOWN
     if not package:
         # Generic OS launcher: no independently identifiable application.
         return UNKNOWN
@@ -408,7 +400,10 @@ def wireguard_state(vmid, script, status):
         return UNKNOWN
     layout = guest(vmid, "sh", "-c",
                    'test -d /etc/wireguard && command -v apt-get >/dev/null && '
-                   'if [ -d /etc/wgdashboard ]; then echo dashboard; else echo packages; fi')
+                   'if ! command -v git >/dev/null; then echo dependency; '
+                   'elif [ -d /etc/wgdashboard ]; then echo dashboard; else echo packages; fi')
+    if layout == "dependency":
+        return PENDING
     if layout == "packages":
         return package_state(vmid, status, "wireguard")
     if layout != "dashboard":
@@ -446,6 +441,7 @@ def inspect_reviewed(vmid, slug, script, package_status):
     if function_body(script, "update_script") != expected:
         return UNKNOWN
     if slug == "debian":
+        guest(vmid, "test", "-d", "/var")
         return package_state(vmid, package_status)
     if slug == "audiobookshelf":
         guest(vmid, "test", "-f", "/etc/default/audiobookshelf")
@@ -457,6 +453,7 @@ def inspect_reviewed(vmid, slug, script, package_status):
     if slug == "wireguard":
         return wireguard_state(vmid, script, package_status)
     return UNKNOWN
+
 
 def inspect(vmid, slug, package_status=None):
     script = download("https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/" + slug + ".sh")

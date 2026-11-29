@@ -2,6 +2,7 @@
 """Non-mutating preflight availability and conservative skip semantics."""
 import importlib.util
 import itertools
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -33,11 +34,13 @@ class AvailabilityTests(unittest.TestCase):
         for kind in ("package", "application"):
             (self.preflight / f"{kind}-updates.sh").write_text(
                 f'#!/bin/bash\nprintf "{kind}\\n" >> "$TEST_CALLS"\n'
+                f'if [[ "{kind}" == application ]]; then printf "%s\\n" "$2" > "$TEST_CALLS.status"; fi\n'
                 f'exit "$TEST_{kind.upper()}_STATUS"\n')
 
     def gate(self, packages, application, package_status=1, app_status=1, hooks=True):
         calls = self.root / "calls"
         calls.unlink(missing_ok=True)
+        (self.root / "calls.status").unlink(missing_ok=True)
         result = subprocess.run(
             ["bash", str(self.preflight / "update-availability.sh"), "111",
              str(packages).lower(), str(application).lower(), str(hooks).lower(),
@@ -59,6 +62,9 @@ class AvailabilityTests(unittest.TestCase):
                 self.assertEqual(result, expected)
                 self.assertEqual("package" in calls, packages)
                 self.assertEqual("application" in calls, application and not (packages and ps == 0))
+                if "application" in calls:
+                    self.assertEqual((self.root / "calls.status").read_text().strip(),
+                                     str(ps) if packages else "unchecked")
 
     def test_hooks_override_gate_except_conditional_post_update(self):
         post = self.hooks / "111" / "post-update"
@@ -139,12 +145,12 @@ class ReleaseProbeTests(unittest.TestCase):
         script = script.replace("\\$", "$")
         checks, unknown = releases.release_checks(script)
         self.assertFalse(unknown)
-        self.assertEqual(checks, [("mainapp", "org/app", "v3.4.2"),
-                                  ("dependency", "org/dep", "")])
+        self.assertEqual(checks, [("mainapp", "org/app", "v3.4.2", ""),
+                                  ("dependency", "org/dep", "", "")])
 
     def test_unsupported_checks_are_not_evidence_of_current(self):
         for script in ('if check_for_gh_release "app" "$REPO"; then',
-                       'if check_for_gh_release "app" "org/repo" "" "" "v"; then',
+                       'if check_for_gh_release "app" "org/repo" "" "" "$PREFIX"; then',
                        'if check_for_gh_release "app" "org/repo" "${RELEASE}"; then',
                        'if check_for_gh_tag "app" "org/repo"; then',
                        'if check_for_gh_release "app" "org/repo"; then\n  git pull'):
@@ -175,6 +181,93 @@ class ReleaseProbeTests(unittest.TestCase):
             with patch.object(releases, "download", return_value=response):
                 with self.assertRaises(ValueError):
                     releases.latest("org/repo", "")
+
+
+    def test_prefix_uses_filtered_list_and_numeric_order(self):
+        script = 'if check_for_gh_release "opengym" "DuarteSantos8/openGym" "" "" "v"; then'
+        self.assertEqual(releases.release_checks(script),
+                         ([("opengym", "DuarteSantos8/openGym", "", "v")], False))
+        def item(tag, pre=False, draft=False):
+            return {"tag_name": tag, "prerelease": pre, "draft": draft}
+        data = [item("v1.9.0"), item("v1.10.0"), item("v9.0.0", pre=True),
+                item("v8.0.0", draft=True), item("other-10.0.0")]
+        with patch.object(releases, "download", return_value=json.dumps(data)) as fetch:
+            self.assertEqual(releases.latest("org/repo", "", "v"), "v1.10.0")
+            self.assertTrue(fetch.call_args.args[0].endswith("/releases?per_page=100"))
+        for malformed in ([], [item("v1.2.3-special")], [item("other-1.0")]):
+            with patch.object(releases, "download", return_value=json.dumps(malformed)):
+                with self.assertRaises(ValueError):
+                    releases.latest("org/repo", "", "v")
+
+
+class ReviewedUpdaterTests(unittest.TestCase):
+    def script(self, slug, function="update_script"):
+        return function + "() {\n" + releases.REVIEWED_BODIES[slug] + "\n}\n"
+
+    def test_reviewed_package_updaters_reuse_current_apt_result(self):
+        for slug in ("debian", "audiobookshelf"):
+            with self.subTest(slug=slug), \
+                    patch.object(releases, "download", return_value=self.script(slug)), \
+                    patch.object(releases, "guest", return_value="") as guest:
+                self.assertEqual(releases.inspect("111", slug, releases.CURRENT), releases.CURRENT)
+                self.assertEqual(guest.call_count, 1)
+                self.assertFalse(any("apt-get" in c.args for c in guest.call_args_list))
+                self.assertEqual(releases.inspect("111", slug, releases.UNKNOWN), releases.UNKNOWN)
+
+    def test_reviewed_body_change_does_not_skip(self):
+        script = self.script("audiobookshelf").replace("apt_update_safe", "unknown_migration\napt_update_safe")
+        with patch.object(releases, "download", return_value=script), \
+                patch.object(releases, "guest") as guest:
+            self.assertEqual(releases.inspect("111", "audiobookshelf", releases.CURRENT), releases.UNKNOWN)
+            guest.assert_not_called()
+
+    def test_targeted_package_check_when_only_application_condition_enabled(self):
+        current = "0 upgraded, 0 newly installed, 0 to remove and 1 not upgraded."
+        pending = "1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded."
+        for output, expected in ((current, releases.CURRENT), (pending, releases.PENDING),
+                                 ("invalid", releases.UNKNOWN)):
+            with patch.object(releases, "guest", return_value=output) as guest:
+                self.assertEqual(releases.package_state("111", releases.PENDING, "audiobookshelf"), expected)
+                self.assertIn("--only-upgrade", guest.call_args.args)
+        self.assertEqual(releases.package_state("111", releases.PENDING), releases.UNKNOWN)
+
+    def test_plex_checks_migration_before_reusing_package_result(self):
+        for layout, expected in (("migration", releases.PENDING),
+                                 ("https://downloads.plex.tv/repo/deb", releases.PENDING),
+                                 ("unexpected", releases.UNKNOWN),
+                                 ("https://repo.plex.tv/deb/", releases.CURRENT)):
+            with patch.object(releases, "guest", side_effect=[layout, "ii"]):
+                self.assertEqual(releases.plex_state("111", releases.CURRENT), expected)
+
+    def test_pihole_requires_all_three_fresh_stable_components(self):
+        lines = []
+        for component in ("CORE", "WEB", "FTL"):
+            lines += [component + "_BRANCH=master", component + "_VERSION=v6.6",
+                      "GITHUB_" + component + "_VERSION=v6.6"]
+        data = "\n".join(lines)
+        for output, expected in ((data, releases.CURRENT),
+                                 (data.replace("GITHUB_WEB_VERSION=v6.6", "GITHUB_WEB_VERSION=v6.7"), releases.PENDING),
+                                 (data.replace("FTL_BRANCH=master", "FTL_BRANCH=development"), releases.UNKNOWN),
+                                 (data.replace("GITHUB_FTL_VERSION=v6.6", "GITHUB_FTL_VERSION=null"), releases.UNKNOWN)):
+            with patch.object(releases, "guest", return_value=output) as guest:
+                self.assertEqual(releases.pihole_state("111"), expected)
+                self.assertIn("updatechecker", guest.call_args.args[-1])
+                self.assertNotIn("-up", guest.call_args.args[-1])
+
+    def test_wireguard_dashboard_version_check_is_read_only(self):
+        script = self.script("wireguard") + self.script("wireguard_deb", "update_deb_based")
+        wgd = self.script("wgdashboard", "update_wgd")
+        commit = "a" * 40
+        for head, expected in ((commit, releases.CURRENT), ("b" * 40, releases.PENDING)):
+            with patch.object(releases, "guest", side_effect=[
+                    "dashboard", wgd, head, commit + "\trefs/tags/v4.3.0"]) as guest, \
+                    patch.object(releases, "latest", return_value="v4.3.0"):
+                self.assertEqual(releases.wireguard_state("111", script, releases.CURRENT), expected)
+                self.assertIn("ls-remote", guest.call_args.args)
+        with patch.object(releases, "guest", side_effect=["dashboard", "unknown updater"]), \
+                patch.object(releases, "latest") as latest:
+            self.assertEqual(releases.wireguard_state("111", script, releases.CURRENT), releases.UNKNOWN)
+            latest.assert_not_called()
 
 
 if __name__ == "__main__":
