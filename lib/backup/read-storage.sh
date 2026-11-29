@@ -26,43 +26,8 @@ node="$(hostname -s)" || fail "could not determine local Proxmox node name"
 jobs_json="$(pvesh get /cluster/backup --output-format json)" || \
   fail "could not read Proxmox backup jobs through pvesh"
 
-storages="$(
-  NODE="$node" python3 -c '
-import json
-import os
-import sys
-
-node = os.environ["NODE"]
-jobs = json.load(sys.stdin)
-
-if not isinstance(jobs, list):
-    raise SystemExit("backup API response is not an array")
-
-storages = set()
-
-for job in jobs:
-    if not isinstance(job, dict):
-        continue
-
-    if "enabled" in job and job["enabled"] in (0, False, None, "", "0"):
-        continue
-
-    job_node = job.get("node")
-    if job_node is not None and str(job_node) != node:
-        continue
-
-    storage = job.get("storage")
-    if storage is None or isinstance(storage, (dict, list)):
-        continue
-
-    storage = str(storage)
-    if storage:
-        storages.add(storage)
-
-for storage in sorted(storages):
-    print(storage)
-' <<<"$jobs_json"
-)" || fail "could not evaluate Proxmox backup storages for node $node"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || fail "could not resolve backup helper directory"
+storages="$(python3 "$script_dir/backup-jobs.py" storages "$node" <<< "$jobs_json")" || fail "could not evaluate Proxmox backup storages for node $node"
 
 mapfile -t storage_list <<<"$storages"
 filtered=()
