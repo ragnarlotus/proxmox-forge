@@ -19,6 +19,7 @@ shift
   fail "LXC recovery conflicts must be checked before resource planning"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
+source "$script_dir/readiness.sh" || fail "cannot load LXC readiness helper"
 source "$script_dir/../config/get.sh" || fail "cannot load update availability configuration"
 source "$script_dir/../results/application.sh" || fail "cannot load application inspection helper"
 config_get "$script_dir/../../forge.conf.default" || fail "cannot read update availability configuration"
@@ -141,17 +142,6 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-wait_ready() {
-  local start="$SECONDS"
-  while (( SECONDS - start < 30 )); do
-    if timeout 2 pct exec "$1" -- sh -c ':' </dev/null 200>&- >/dev/null 2>&1; then
-      return 0
-    fi
-    sleep 1
-  done
-  return 1
-}
-
 index=0
 for vmid in "${ids[@]}"; do
   name="${names[$vmid]}"
@@ -171,7 +161,7 @@ for vmid in "${ids[@]}"; do
   if [[ "$initial_state" == stopped ]]; then
     restore_vmid="$vmid"
     tr resource.plan.inspect_stopped "vmid=$vmid" "name=$name" >&2 || exit 1
-    if ! pct start "$vmid" </dev/null 200>&- >&2 || ! wait_ready "$vmid"; then
+    if ! pct start "$vmid" </dev/null 200>&- >&2 || ! forge_lxc_wait_ready "$vmid" "$SECONDS" sh -c ':'; then
       restore_guest || fail "cannot restore stopped LXC $vmid after startup failure"
       printf '%s decision=skip reason=resource_inspection_failed\n' "$prefix"
       continue
