@@ -56,8 +56,10 @@ class ApplicationVersionTests(unittest.TestCase):
             'if len(a)<4 or a[:3]!=["exec","101","--"]:\n'
             '    sys.exit(90)\n'
             'kind=a[3]\n'
-            'if kind=="head":\n'
-            '    print(os.environ.get("APP_TEST_LAUNCHER",""))\n'
+            'if kind=="sh" and "head -c 8192" in a[-1]:\n'
+            '    print(os.environ.get("APP_TEST_HEADER","present true false"))\n'
+            '    if os.environ.get("APP_TEST_HEADER","present true false").startswith("present "):\n'
+            '        print(os.environ.get("APP_TEST_LAUNCHER",""))\n'
             'elif kind=="cat":\n'
             '    expected="/root/."+os.environ.get("APP_TEST_MARKER_SLUG", "trek")\n'
             '    value=os.environ.get("APP_TEST_MARKER_VERSION", "")\n'
@@ -152,6 +154,40 @@ class ApplicationVersionTests(unittest.TestCase):
                     APP_TEST_OUTPUT=version, APP_TEST_CURL_CALLS=str(log))
                 self.assertEqual(result.returncode, expected, result.stderr)
                 self.assertFalse(log.exists())
+
+    def test_shared_launcher_inspection_preserves_identity_and_flags(self):
+        for header, launcher, expected in (
+            ("present true false", generated_launcher("trek"), "official true false trek"),
+            ("present false true", generated_launcher("trek"), "official false true trek"),
+            ("present true true", "echo custom", "unrelated true true -"),
+            ("present true false", "community-scripts/ProxmoxVE", "malformed true false -"),
+            ("absent false true", "", "absent false true -"),
+            ("unreadable true false", "", "unreadable true false -"),
+        ):
+            with self.subTest(header=header, expected=expected):
+                result = self.run_bash("forge_app_inspect_launcher 101",
+                                       APP_TEST_HEADER=header, APP_TEST_LAUNCHER=launcher)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), expected)
+        for bad in ("official true false -", "absent true false -", "official true false trek extra"):
+            # Validate untrusted fields without evaluating their contents.
+            result = self.run_bash("forge_app_load_launcher '" + bad + "'")
+            self.assertNotEqual(result.returncode, 0)
+
+    def test_known_identity_with_unknown_version_does_not_read_launcher_again(self):
+        result = self.run_bash(
+            'forge_app_detect_slug() { echo unexpected >&2; return 1; }; '
+            'forge_app_begin 101 /usr/bin/update trek -; '
+            'printf "%s|%s\\n" "$FORGE_APP_SLUG" "$FORGE_APP_BEFORE"',
+            APP_TEST_MARKER_VERSION="5.2.2")
+        self.assertEqual(result.stdout.strip(), "trek|5.2.2")
+        self.assertEqual(result.stderr, "")
+        unrelated = self.run_bash(
+            'forge_app_detect_slug() { echo unexpected >&2; return 1; }; '
+            'forge_app_begin 101 /usr/bin/update - -; '
+            'printf "%s|%s\\n" "$FORGE_APP_SLUG" "$FORGE_APP_BEFORE"')
+        self.assertEqual(unrelated.stdout.strip(), "|-")
+        self.assertEqual(unrelated.stderr, "")
 
     def test_identity_requires_proven_community_scripts_launcher(self):
         for url in [SCRIPT_URL.format("plex"), LEGACY_URL.format("plex"),

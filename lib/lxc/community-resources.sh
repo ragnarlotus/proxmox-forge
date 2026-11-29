@@ -16,35 +16,24 @@ fail() {
   exit 1
 }
 
-[[ $# -eq 1 && "$1" =~ ^[1-9][0-9]*$ ]] ||
-  fail "usage: community-resources.sh VMID"
+[[ ( $# -eq 1 || $# -eq 2 ) && "$1" =~ ^[1-9][0-9]*$ ]] ||
+  fail "usage: community-resources.sh VMID [LAUNCHER_RECORD]"
 vmid="$1"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 source "$script_dir/../results/application.sh" || exit 1
 
 # Exit 2 means positively inspected but not a Community Scripts updater.
 # Transport errors and malformed official launchers remain errors (exit 1).
-launcher="$(pct exec "$vmid" -- sh -c '
-  if [ ! -e /usr/bin/update ]; then
-    printf "absent\n"
-  elif [ ! -r /usr/bin/update ]; then
-    exit 1
-  else
-    printf "present\n"
-    head -c 8192 /usr/bin/update
-  fi
-' </dev/null 200>&-)" || fail "cannot inspect updater in LXC $vmid"
-case "$launcher" in
-  absent) exit 2 ;;
-  present$'\n'*) launcher="${launcher#*$'\n'}" ;;
-  present) exit 2 ;;
-  *) fail "invalid updater inspection response for LXC $vmid" ;;
+launcher="${2:-}"
+if [[ -z "$launcher" ]]; then
+  launcher="$(forge_app_inspect_launcher "$vmid")" || fail "cannot inspect updater in LXC $vmid"
+fi
+forge_app_load_launcher "$launcher" || fail "invalid updater inspection response for LXC $vmid"
+case "$FORGE_LAUNCHER_KIND" in
+  absent|unrelated) exit 2 ;;
+  official) slug="$FORGE_LAUNCHER_SLUG" ;;
+  *) fail "cannot identify an official Community Scripts updater in LXC $vmid" ;;
 esac
-slug="$(forge_app_parse_slug "$launcher")"
-rc=$?
-(( rc != 2 )) || exit 2
-(( rc == 0 )) || fail "cannot identify an official Community Scripts updater in LXC $vmid"
-[[ "$slug" =~ ^[a-z0-9_-]+$ ]] || fail "invalid Community Scripts identity"
 command -v curl >/dev/null 2>&1 || fail "curl is unavailable"
 
 # Follow the official helper's script rename conventions. Fetch from the

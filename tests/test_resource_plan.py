@@ -32,6 +32,8 @@ elif kind == "requirements":
     vmid = args[0]
     if states[vmid] != "running":
         sys.exit(99)
+    if len(args) != 2 or not args[1].startswith(("official ", "unrelated ")):
+        sys.exit(98)
     if vmid == os.environ.get("PLAN_FAILED"):
         print("ERROR: upstream unavailable", file=sys.stderr)
         sys.exit(1)
@@ -63,6 +65,15 @@ elif kind == "pct":
         states_file.write_text(json.dumps(states))
     elif action == "exec" and rest == ["--", "sh", "-c", ":"]:
         sys.exit(0 if states[vmid] == "running" else 1)
+    elif action == "exec" and rest[:3] == ["--", "sh", "-c"] and "head -c 8192" in rest[3]:
+        if states[vmid] != "running":
+            sys.exit(99)
+        print("present true false")
+        if vmid == os.environ.get("PLAN_NONCOMMUNITY"):
+            print("echo custom updater")
+        else:
+            slug = os.environ.get("PLAN_LAUNCHER_SLUG", "trek")
+            print(f"https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/{slug}.sh")
     else:
         sys.exit(98)
 else:
@@ -81,6 +92,7 @@ class ResourcePlanTests(unittest.TestCase):
         self.script.symlink_to(ROOT / "lib/lxc/resource-plan.sh")
         (lxc.parent / "i18n").symlink_to(ROOT / "lib/i18n")
         (lxc.parent / "config").symlink_to(ROOT / "lib/config")
+        (lxc.parent / "results").symlink_to(ROOT / "lib/results")
         (self.root / "forge.conf.default").symlink_to(ROOT / "forge.conf.default")
         self.config = self.root / "forge.conf"
         self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=false\n"
@@ -89,6 +101,7 @@ class ResourcePlanTests(unittest.TestCase):
         preflight.mkdir()
         (preflight / "update-availability.sh").write_text(
             '#!/bin/bash\n'
+            '[[ "$6" == "official true false "* || "$6" == "unrelated true false -" ]] || exit 98\n'
             'printf "%s\\n" "${PLAN_AVAILABILITY:-pending}"\n')
         fake = self.root / "fake.py"
         fake.write_text(FAKE)
@@ -166,15 +179,33 @@ class ResourcePlanTests(unittest.TestCase):
                 result = self.invoke("100", PLAN_DEFICIENT="100", answers="y\n",
                                      PLAN_AVAILABILITY=availability)
                 self.assertEqual(self.decisions(result)[0]["decision"], "approved")
-                self.assertIn(["requirements", "100"], self.calls())
+                self.assertIn(["requirements", "100", "official true false trek"], self.calls())
                 self.assert_restored()
 
     def test_version_metadata_preserved_for_pending_target(self):
         self.config.write_text("UPDATE_LXC_IF_APPLICATION_UPDATE=true\n")
-        result = self.invoke("100", PLAN_AVAILABILITY="pending app_slug=caddy app_version=v2.11.6")
+        result = self.invoke("100", PLAN_LAUNCHER_SLUG="caddy",
+                             PLAN_AVAILABILITY="pending app_slug=caddy app_version=v2.11.6")
         row = self.decisions(result)[0]
         self.assertEqual((row["decision"], row["app_slug"], row["app_version"]),
                          ("ready", "caddy", "v2.11.6"))
+
+    def test_one_launcher_read_for_pending_and_unconditional_paths(self):
+        for availability in ("pending", "unknown", "hooks", "current"):
+            with self.subTest(availability=availability):
+                self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=true\n")
+                result = self.invoke("100", PLAN_AVAILABILITY=availability)
+                row = self.decisions(result)[0]
+                self.assertEqual((row["app_slug"], row["app_version"]), ("trek", "-"))
+                reads = [call for call in self.calls()
+                         if call[:3] == ["pct", "exec", "100"] and "head -c 8192" in call[-1]]
+                self.assertEqual(len(reads), 1)
+                self.assertEqual(any(call[0] == "requirements" for call in self.calls()),
+                                 availability != "current")
+        self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=false\n"
+                               "UPDATE_LXC_IF_APPLICATION_UPDATE=false\n")
+        row = self.decisions(self.invoke("100"))[0]
+        self.assertEqual((row["app_slug"], row["app_version"]), ("trek", "-"))
 
     def test_manual_accept_and_refuse_in_order_with_no_resource_mutation(self):
         result = self.invoke("111", "100", "115", answers="y\nn\n",
@@ -191,9 +222,9 @@ class ResourcePlanTests(unittest.TestCase):
             self.assertIn(f"[{position}/3] Checking resource requirements: LXC {vmid} (guest{vmid})", result.stderr)
         self.assert_restored()
         calls = self.calls()
-        self.assertLess(calls.index(["pct", "start", "111"]), calls.index(["requirements", "111"]))
-        self.assertLess(calls.index(["requirements", "111"]), calls.index(["pct", "shutdown", "111"]))
-        self.assertLess(calls.index(["pct", "shutdown", "111"]), calls.index(["requirements", "100"]))
+        self.assertLess(calls.index(["pct", "start", "111"]), calls.index(["requirements", "111", "official true false trek"]))
+        self.assertLess(calls.index(["requirements", "111", "official true false trek"]), calls.index(["pct", "shutdown", "111"]))
+        self.assertLess(calls.index(["pct", "shutdown", "111"]), calls.index(["requirements", "100", "official true false trek"]))
 
     def test_default_no_and_invalid_answer_reprompt(self):
         result = self.invoke("100", answers="maybe\n\n", PLAN_DEFICIENT="100")
@@ -270,14 +301,14 @@ class ResourcePlanTests(unittest.TestCase):
         rows = self.decisions(result)
         self.assertEqual(rows[0]["reason"], "resource_inspection_failed")
         self.assertEqual(rows[1]["decision"], "ready")
-        self.assertNotIn(["requirements", "111"], self.calls())
+        self.assertNotIn(["requirements", "111", "official true false trek"], self.calls())
         self.assert_restored()
 
     def test_failed_shutdown_aborts_plan(self):
         result = self.invoke("111", "100", PLAN_STOP_FAILED="111")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("could not restore initially stopped LXC 111", result.stderr)
-        self.assertNotIn(["requirements", "100"], self.calls())
+        self.assertNotIn(["requirements", "100", "official true false trek"], self.calls())
         self.assertEqual(result.stdout, "")
 
     def test_all_targets_validated_before_start(self):

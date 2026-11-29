@@ -68,9 +68,9 @@ if a[:5] == ["exec", "115", "--", "sh", "-c"]:
     if os.environ.get("PROBE_INSPECTION_ERROR"):
         sys.exit(93)
     if os.environ.get("PROBE_ABSENT"):
-        print("absent")
+        print("absent false false")
     else:
-        print("present")
+        print("present true false")
         print(os.environ["PROBE_LAUNCHER"])
 elif a[:4] == ["exec", "115", "--", "env"]:
     # Execute only the probe in a test process, substituting a guest OS fixture.
@@ -131,10 +131,10 @@ class CommunityResourcesTests(unittest.TestCase):
             "PROBE_CURL_CALLS": str(self.curl_calls),
         }
 
-    def probe(self, slug="trek", os_id="debian", definitions=None, **extra):
+    def probe(self, slug="trek", os_id="debian", definitions=None, launcher_record=None, **extra):
         self.os_file.write_text(f"ID={os_id}\nVERSION_ID=13\n")
         return subprocess.run(
-            ["bash", str(SCRIPT), "115"],
+            ["bash", str(SCRIPT), "115"] + ([launcher_record] if launcher_record else []),
             env={
                 **self.env,
                 "PROBE_LAUNCHER": LAUNCHER.replace("__SLUG__", slug),
@@ -157,6 +157,18 @@ class CommunityResourcesTests(unittest.TestCase):
                           self.pct_calls.read_text().splitlines()],
                          [["exec", "115", "--", "sh"],
                           ["exec", "115", "--", "env"]])
+
+    def test_preinspected_launcher_does_not_repeat_guest_read(self):
+        self.assert_resources(self.probe(launcher_record="official true true trek"), 2, 4096, 8)
+        self.assertEqual([json.loads(line) for line in self.pct_calls.read_text().splitlines()],
+                         [["exec", "115", "--", "env"]])
+        self.pct_calls.unlink()
+        for record, expected in (("absent false false -", 2), ("unrelated true false -", 2),
+                                 ("error false false -", 1), ("malformed true false -", 1),
+                                 ("unreadable true false -", 1), ("invalid", 1)):
+            with self.subTest(record=record):
+                self.assertEqual(self.probe(launcher_record=record).returncode, expected)
+        self.assertFalse(self.pct_calls.exists())
 
     def test_os_dependent_defaults(self):
         for os_id, expected in (("debian", (4, 6144, 20)),

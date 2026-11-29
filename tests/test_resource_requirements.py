@@ -20,7 +20,7 @@ class ResourceRequirementsTests(unittest.TestCase):
         detector = self.root / "community-resources.sh"
         detector.write_text(
             '#!/bin/bash\n'
-            '[[ "$1" == 115 && $# == 1 ]] || exit 99\n'
+            '[[ "$1" == 115 && ( $# == 1 || "$2" == "official true false trek" ) ]] || exit 99\n'
             '[[ "${PROBE_EXIT:-0}" == 0 ]] || exit "$PROBE_EXIT"\n'
             'printf "%s\\n" APP_DEFAULT_CPU=2 APP_DEFAULT_RAM=4096 APP_DEFAULT_DISK=8\n'
         )
@@ -44,9 +44,9 @@ class ResourceRequirementsTests(unittest.TestCase):
             "FORGE_RUNTIME_GUARD": str(guard),
         }
 
-    def probe(self, config="cores: 2\nmemory: 4096\nrootfs: local-lvm:vm-115-disk-0,size=8G", **extra):
+    def probe(self, config="cores: 2\nmemory: 4096\nrootfs: local-lvm:vm-115-disk-0,size=8G", launcher_record=None, **extra):
         return subprocess.run(
-            ["bash", str(self.script), "115"],
+            ["bash", str(self.script), "115"] + ([launcher_record] if launcher_record else []),
             env={**self.env, "PROBE_CONFIG": config, **extra},
             text=True, capture_output=True, check=False,
         )
@@ -59,6 +59,10 @@ class ResourceRequirementsTests(unittest.TestCase):
         self.assertEqual(self.record(self.probe())["resources"], "sufficient")
         result = self.probe("cores: 4\nmemory: 8192\nrootfs: local-lvm:vm-115-disk-0,size=10G")
         self.assertEqual(self.record(result)["resources"], "sufficient")
+
+    def test_preinspected_launcher_is_forwarded(self):
+        self.assertEqual(self.record(self.probe(launcher_record="official true false trek"))["resources"],
+                         "sufficient")
 
     def test_independent_deficits(self):
         for cores, memory, disk in ((1, 4096, "8G"), (2, 2048, "8G"), (2, 4096, "7.5G")):

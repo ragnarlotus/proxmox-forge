@@ -59,6 +59,20 @@ class ResourceWorkflowTests(unittest.TestCase):
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text("#!/bin/bash\nset -u\n" + body + "\n")
             dest.chmod(0o755)
+        # Model the launcher separately from application availability.
+        (self.repo / "lib/results").mkdir(parents=True, exist_ok=True)
+        write("lib/results/application.sh", r'''
+forge_app_inspect_launcher() {
+  if [[ "${TEST_NO_UPDATES:-}" == "$1" ]]; then
+    printf 'official true false caddy\n'
+  else
+    printf 'absent false false -\n'
+  fi
+}
+forge_app_load_launcher() {
+  read -r FORGE_LAUNCHER_KIND FORGE_LAUNCHER_EXECUTABLE FORGE_LAUNCHER_ADDONS FORGE_LAUNCHER_SLUG <<< "$1"
+}
+''')
         write("lib/lxc/get-environment.sh", "exit 0")
         write("lib/lxc/get-target.sh", r'''
 case "$1" in
