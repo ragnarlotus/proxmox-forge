@@ -3,7 +3,7 @@
 
 set -u
 # Never inherit an external path as the authoritative log for a new run.
-unset FORGE_RUN_LOG FORGE_SCHEDULED_MODE FORGE_RESOURCE_PLAN_READY FORGE_UI_UNIFIED FORGE_DEFINITION_CACHE FORGE_LXC_SNAPSHOT_READY
+unset FORGE_RUN_LOG FORGE_SCHEDULED_MODE FORGE_RESOURCE_PLAN_READY FORGE_UI_UNIFIED FORGE_DEFINITION_CACHE FORGE_LXC_SNAPSHOT_READY FORGE_HOST_FQDN
 
 fail() {
   printf 'ERROR: %s\n' "$*" >&2
@@ -629,6 +629,11 @@ fi
 initialize_run_log() {
 case "${1:-}:${2:-}" in
   host:update|lxc:update|update:all|update:scheduled)
+    # Only the actual update owner needs the FQDN. For persistent updates
+    # this runs inside the worker, after the launcher has handed off the lock.
+    FORGE_HOST_FQDN="$(hostname -f 2>/dev/null)" || fail "could not determine Proxmox host FQDN"
+    [[ "$FORGE_HOST_FQDN" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || fail "invalid Proxmox host FQDN"
+    export FORGE_HOST_FQDN
     run_log_init="$FORGE_DIR/lib/logging/init.sh"
     run_log_write="$FORGE_DIR/lib/logging/write.sh"
     [[ -r "$run_log_init" && -r "$run_log_write" ]] || fail "run logging helpers are unavailable"
