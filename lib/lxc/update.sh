@@ -215,7 +215,8 @@ application_updater=""
 declare -A hook_planned=([pre-update]=false [update]=false [post-update]=false)
 builtin_changed=false
 builtin_unknown=false
-builtin_apt_before=false
+builtin_apt_before=""
+builtin_apt_after=""
 builtin_app_before="-"
 result_warning=""
 result_recovery="-"
@@ -494,6 +495,7 @@ run_hook_phase() {
     record_skipped_stage "$stage" no_scripts
   else
     FORGE_APT_ACTIVE=true
+    builtin_apt_after=""
     bash "$log_capture_script" "$log_file" "$stage" -- \
       bash "$hooks_script" "$vmid" "${CONFIG[HOOKS_DIR]}" "$phase"
     rc=$?
@@ -519,8 +521,6 @@ if [[ "$builtin_planned" == true || "${hook_planned[pre-update]}" == true || "${
 fi
 
 if [[ "$mutation_planned" == true ]]; then
-  forge_apt_begin "$vmid" ||
-    printf 'WARNING: cannot capture APT baseline for LXC %s; upgrade count will be unavailable\n' "$vmid" >&2
   if [[ "${CONFIG[CREATE_BACKUP_BEFORE_LXC_UPDATE]}" == true ]]; then
     backup_output_file="$(mktemp)" || finish_failed backup 1
 
@@ -607,17 +607,28 @@ else
   record_skipped_stage resource_apply no_resource_adjustments
 fi
 
+# Capture immediately before the first stage that can change packages.
+# Backup and resource preparation have finished, so their external effects
+# cannot be mistaken for changes made by the built-in update stages.
+if [[ "$mutation_planned" == true ]]; then
+  forge_apt_begin "$vmid" ||
+    printf 'WARNING: cannot capture APT baseline for LXC %s; upgrade count will be unavailable\n' "$vmid" >&2
+fi
+
 run_hook_phase pre-update hooks_pre_update
 
-# Measure only the built-in package/application stages, not changes caused
-# by pre-update or update hooks. Preserve the separate run-wide result probes.
+# The run-wide baseline also describes the state before built-in updates
+# unless a pre-update hook ran. Keep a separate measurement in that case.
 if [[ "${hook_planned[post-update]}" == true && "$builtin_planned" == true ]]; then
   builtin_probe_dir="$(mktemp -d)" || {
     run_recovery hooks_post_update 1
     finish_failed hooks_post_update 1 "cannot create built-in update observation"
   }
-  if forge_apt_snapshot_sorted "$vmid" "$builtin_probe_dir/before"; then
-    builtin_apt_before=true
+  if [[ "${hook_planned[pre-update]}" != true && -n "$FORGE_APT_DIR" &&
+        -s "$FORGE_APT_DIR/before" ]]; then
+    builtin_apt_before="$FORGE_APT_DIR/before"
+  elif forge_apt_snapshot_sorted "$vmid" "$builtin_probe_dir/before"; then
+    builtin_apt_before="$builtin_probe_dir/before"
   else
     builtin_unknown=true
   fi
@@ -695,11 +706,11 @@ else
 fi
 
 if [[ "${hook_planned[post-update]}" == true && "$builtin_planned" == true ]]; then
-  if [[ "$builtin_apt_before" == true ]]; then
-    forge_apt_state_changed "$vmid" "$builtin_probe_dir/before" "$builtin_probe_dir/after"
+  if [[ -n "$builtin_apt_before" ]]; then
+    forge_apt_state_changed "$vmid" "$builtin_apt_before" "$builtin_probe_dir/after"
     case $? in
-      0) builtin_changed=true ;;
-      1) ;;
+      0) builtin_changed=true; builtin_apt_after="$builtin_probe_dir/after" ;;
+      1) builtin_apt_after="$builtin_probe_dir/after" ;;
       *) builtin_unknown=true ;;
     esac
   fi
@@ -744,6 +755,13 @@ if (( stage_result != 0 )); then
 fi
 
 if [[ "$mutation_planned" == true && "${CONFIG[HEALTH_CHECK]}" == true ]]; then
+  # Generic health checks are read-only. A target-specific health directory
+  # may contain arbitrary scripts; conservatively require a fresh observation
+  # if it exists (even if empty) or the configured path is unavailable.
+  health_dir="${CONFIG[HEALTH_SCRIPTS_DIR]:-}"
+  if [[ "$health_dir" != /* || -e "$health_dir/$vmid" || -L "$health_dir/$vmid" ]]; then
+    builtin_apt_after=""
+  fi
   bash "$log_capture_script" "$log_file" health -- \
     bash "$health_script" "$vmid"
   stage_result=$?
@@ -751,6 +769,9 @@ if [[ "$mutation_planned" == true && "${CONFIG[HEALTH_CHECK]}" == true ]]; then
   if (( stage_result != 0 )); then
     run_recovery health "$stage_result"
     finish_failed health "$stage_result"
+  fi
+  if [[ -e "$health_dir/$vmid" || -L "$health_dir/$vmid" ]]; then
+    builtin_apt_after=""
   fi
 elif [[ "${CONFIG[HEALTH_CHECK]}" != true ]]; then
   record_skipped_stage health disabled
@@ -802,7 +823,7 @@ fi
 # Finalize before stopping an initially stopped guest. Only a completed
 # application update may contribute confirmed version output; failed
 # mutations and rollbacks use the post-recovery installed state instead.
-forge_apt_finalize "$vmid"
+forge_apt_finalize "$vmid" "$builtin_apt_after"
 forge_app_finalize "$vmid" "$log_file" true
 if [[ "$initial_state" == running ]]; then
   record_skipped_stage lifecycle_stop already_running
