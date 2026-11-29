@@ -49,6 +49,7 @@ EXCLUDE=""
 # Empty values authorize nothing. EXCLUDE and UPDATE_STOPPED_LXC still apply.
 # Templates are never updated.
 SCHEDULED_UPDATE_HOST=false
+# Comma-separated exact LXC VMIDs or hostnames.
 SCHEDULED_UPDATE_LXC=""
 
 # F131: persist manually launched host/LXC/bulk updates across SSH disconnects
