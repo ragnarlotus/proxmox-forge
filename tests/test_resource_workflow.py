@@ -265,7 +265,7 @@ fi
 
     def test_no_updates_skip_is_frozen_before_persistent_handoff(self):
         self.config(persistent=True)
-        result = self.invoke("update", "all", TEST_NO_UPDATES="100")
+        result = self.invoke("update", "all", answers="", TEST_NO_UPDATES="100")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("probe:100", self.events())
         self.assertIn("reason=no_updates_available", self.lock.read_text())
