@@ -158,7 +158,7 @@ class ResourceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_ambiguous_or_invalid_explicit_limits_block_mutation(self):
-        for cores in ("1\\ncores: 2", "invalid", "99999999"):
+        for cores in ("1\ncores: 2", "1\ncores: ", "invalid", "99999999"):
             with self.subTest(cores=cores):
                 self.config.write_text(json.dumps({"cores": cores, "memory": 512}))
                 result = self.run_resource("apply", 2, 1024, 128)
