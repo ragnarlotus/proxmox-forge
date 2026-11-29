@@ -56,7 +56,6 @@ lib_dir="$(cd "$script_dir/.." && pwd)" || fail "could not determine lib directo
 
 config_get_script="$lib_dir/config/get.sh"
 host_update_script="$lib_dir/host/update.sh"
-lxc_list_targets_script="$lib_dir/lxc/list-targets.sh"
 conflicts_script="$lib_dir/config/conflicts.sh"
 root_space_script="$lib_dir/preflight/root-space.sh"
 memory_script="$lib_dir/preflight/memory.sh"
@@ -67,7 +66,6 @@ result_record_script="$lib_dir/results/record.sh"
 for helper in \
   "$config_get_script" \
   "$host_update_script" \
-  "$lxc_list_targets_script" \
   "$conflicts_script" \
   "$root_space_script" \
   "$memory_script" \
@@ -274,46 +272,22 @@ emit_final_inventory() {
 trap emit_final_inventory EXIT
 
 
-# Freeze only the effective LXC VMID scope before the first mutating operation. Each LXC is resolved again by update.sh when its turn begins so current state/template metadata are revalidated.
+# The same freshly classified inventory determines both reporting and
+# effective selection. Preserve the previous automatic glob/lexical order,
+# independently of the numeric display order. Explicit requests keep order.
 vmids=()
 if [[ "$mode" == selected ]]; then
   vmids=("${requested_ids[@]}")
 else
-  targets_output="$(
-    bash "$lxc_list_targets_script" "${selection_args[@]}"
-  )" || fail "could not resolve effective LXC target set"
-
-  while IFS= read -r target_record; do
-    [[ -n "$target_record" ]] || continue
-
-    vmid=""
-    for field in $target_record; do
-      if [[ "$field" == vmid=* ]]; then
-        vmid="${field#*=}"
-        break
-      fi
-    done
-
-    [[ -n "$vmid" ]] || fail "target record returned no vmid: $target_record"
-    [[ "$vmid" =~ ^[0-9]+$ ]] || fail "target record returned invalid vmid '$vmid'"
-
-    [[ "${result_policy[$vmid]:-}" == eligible ]] ||
-      fail "selected LXC $vmid is absent or not eligible in the frozen inventory"
-    vmids+=("$vmid")
-  done <<< "$targets_output"
-fi
-
-# Assert reporting inventory agrees with effective selection before mutation.
-declare -A selected_vmids=()
-for vmid in "${vmids[@]}"; do
-  [[ -z "${selected_vmids[$vmid]+x}" ]] || fail "duplicate selected VMID $vmid"
-  selected_vmids[$vmid]=true
-done
-for vmid in "${result_ids[@]}"; do
-  if [[ "${result_policy[$vmid]}" == eligible && -z "${selected_vmids[$vmid]+x}" ]]; then
-    fail "eligible LXC $vmid missing from selected target set"
+  eligible=()
+  for vmid in "${result_ids[@]}"; do
+    [[ "${result_policy[$vmid]}" != eligible ]] || eligible+=("$vmid")
+  done
+  if (( ${#eligible[@]} )); then
+    ordered="$(printf '%s\n' "${eligible[@]}" | sort)" || fail "cannot order effective LXC scope"
+    mapfile -t vmids <<< "$ordered"
   fi
-done
+fi
 
 # Resource authorization is obtained by the CLI before the persistent
 # session. Check the original scope against its completed plan, then discard

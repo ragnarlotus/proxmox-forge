@@ -31,21 +31,14 @@ class CompleteLxcInventoryTests(unittest.TestCase):
 
         target = self.base / "lib" / "results"
         target.mkdir(parents=True)
-        source = (ROOT / "lib/results/inventory.sh").read_text(encoding="utf-8")
-        locator = "configs=(/etc/pve/lxc/*.conf)"
-        config_file = 'file="/etc/pve/lxc/$vmid.conf"'
-        config_guard = '[[ -d /etc/pve/lxc ]]'
-        self.assertEqual(source.count(locator), 1)
-        self.assertEqual(source.count(config_file), 1)
-        self.assertEqual(source.count(config_guard), 1)
-        script = source.replace(locator, f"configs=({self.config}/*.conf)")
-        script = script.replace(config_file, f'file="{self.config}/$vmid.conf"')
-        script = script.replace(config_guard, f'[[ -d "{self.config}" ]]')
         self.script = target / "inventory.sh"
-        self.script.write_text(script, encoding="utf-8")
+        self.script.symlink_to(ROOT / "lib/results/inventory.sh")
         lxc_dir = self.base / "lib" / "lxc"
         lxc_dir.mkdir()
         (lxc_dir / "exclusions.sh").symlink_to(ROOT / "lib/lxc/exclusions.sh")
+        original = (ROOT / "lib/lxc/target-records.sh").read_text(encoding="utf-8")
+        (lxc_dir / "target-records.sh").write_text(
+            original.replace("/etc/pve/lxc", str(self.config)), encoding="utf-8")
 
         bin_dir = self.base / "bin"
         bin_dir.mkdir()
@@ -53,6 +46,7 @@ class CompleteLxcInventoryTests(unittest.TestCase):
         pct.write_text(
             '#!/bin/bash\n'
             '[[ "$1" == status && $# -eq 2 ]] || exit 93\n'
+            'printf "%s\\n" "$2" >> "$TEST_STATUS_CALLS"\n'
             'case "$2" in\n'
             '  9|113) echo "status: stopped";;\n'
             '  10|100|111|115|120) echo "status: running";;\n'
@@ -62,16 +56,18 @@ class CompleteLxcInventoryTests(unittest.TestCase):
         pct.chmod(0o755)
         guard = self.base / "guard.sh"
         guard.write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
+        self.status_calls = self.base / "status-calls"
         self.env = {
             **os.environ,
+            "TEST_STATUS_CALLS": str(self.status_calls),
             "FORGE_RUNTIME_GUARD": str(guard),
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
         }
 
-    def invoke(self, enabled="false", excluded=""):
+    def invoke(self, enabled="false", excluded="", **extra):
         return subprocess.run(
             ["bash", str(self.script), enabled, excluded],
-            env=self.env, cwd=self.base, text=True, capture_output=True, check=False,
+            env={**self.env, **extra}, cwd=self.base, text=True, capture_output=True, check=False,
         )
 
     def records(self, result):
@@ -90,6 +86,23 @@ class CompleteLxcInventoryTests(unittest.TestCase):
             (115, "trek", "running", "eligible"),
             (120, "base-template", "running", "template"),
         ])
+
+    def test_worker_reuses_revalidated_snapshot_without_querying_pct(self):
+        snapshot = self.base / "lock"
+        snapshot.write_text(
+            "inventory\ttype=lxc vmid=111 name=share state=running template=false\n"
+            "inventory\ttype=lxc vmid=100 name=wireguard state=stopped template=false\n"
+            "meta\tlxc_inventory_complete\ttrue\n")
+        rows = self.records(self.invoke(FORGE_LXC_SNAPSHOT_READY="revalidated",
+                                        FORGE_LOCK_FILE=str(snapshot)))
+        self.assertEqual(rows, [(100, "wireguard", "stopped", "stopped"),
+                                (111, "share", "running", "eligible")])
+        self.assertFalse(self.status_calls.exists())
+        snapshot.write_text(snapshot.read_text() + "meta\tlxc_inventory_complete\ttrue\n")
+        result = self.invoke(FORGE_LXC_SNAPSHOT_READY="revalidated",
+                             FORGE_LOCK_FILE=str(snapshot))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.status_calls.exists())
 
     def test_excluded_id_and_exact_name(self):
         rows = self.records(self.invoke(excluded="100,share,113,base-template"))

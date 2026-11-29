@@ -27,7 +27,8 @@ class ResourceWorkflowTests(unittest.TestCase):
             "lib/config/load.sh", "lib/config/validate.sh",
             "lib/runtime/require-context.sh", "lib/runtime/persistent.sh",
             "lib/runtime/persistent-worker.sh", "lib/lxc/resource-plan.sh",
-            "lib/lxc/resource-decisions.sh", "lib/logging/init.sh",
+            "lib/lxc/resource-decisions.sh", "lib/lxc/target-records.sh",
+            "lib/lxc/exclusions.sh", "lib/logging/init.sh",
             "lib/logging/write.sh", "lib/i18n/translate.py",
             "lib/i18n/en.json", "lib/i18n/es.json", "lib/ui/progress.py",
         ):
@@ -47,10 +48,12 @@ class ResourceWorkflowTests(unittest.TestCase):
             f'FORGE_PERSISTENT_STATE_DIR="{self.root / "persistent"}"'))
         self.calls = self.root / "calls"
         self.handoff = self.root / "handoff"
+        self.inventory_calls = self.root / "inventory-calls"
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
         self.env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}",
                     "TEST_CALLS": str(self.calls), "TEST_HANDOFF": str(self.handoff),
+                    "TEST_INVENTORY_CALLS": str(self.inventory_calls),
                     "TEST_SERVER": str(self.root / "server"),
                     "TEST_ACTIVE": str(self.root / "active"), "FORGE_OUTPUT_MODE": "full"}
         for var in ("FORGE_PERSISTENT_INNER", "FORGE_RESOURCE_HANDOFF", "TMUX",
@@ -77,6 +80,12 @@ forge_app_load_launcher() {
 ''')
         write("lib/lxc/get-environment.sh", "exit 0")
         write("lib/lxc/get-target.sh", r'''
+printf '%s\n' "$*" >> "$TEST_INVENTORY_CALLS"
+if [[ "$*" == "--inventory all" ]]; then
+  printf 'type=lxc vmid=100 name=%s state=running template=false\n' "${TEST_NAME_100:-guest100}"
+  printf 'type=lxc vmid=111 name=guest111 state=running template=false\n'
+  exit 0
+fi
 case "$1" in
   100|guest100) id=100 ;;
   111|guest111) id=111 ;;
@@ -86,12 +95,7 @@ esac
 printf 'type=lxc vmid=%s name=guest%s state=running template=false\n' "$id" "$id"
 ''')
         write("lib/lxc/get-state.sh", "printf 'running\\n'")
-        write("lib/lxc/list-targets.sh", r'''
-for id in 100 111; do
-  if [[ $# == 3 && ",$3," != *",$id,"* ]]; then continue; fi
-  printf 'type=lxc vmid=%s name=guest%s state=running template=false\n' "$id" "$id"
-done
-''')
+        write("lib/lxc/list-targets.sh", "exit 99")
         write("lib/config/conflicts.sh", r'''printf 'conflicts:%s\n' "$*" >> "$TEST_CALLS"''')
         write("lib/preflight/update-availability.sh", r'''
 if [[ "${TEST_NO_UPDATES:-}" == "$1" ]]; then
@@ -119,6 +123,9 @@ fi
 source "$(dirname "$0")/../lxc/resource-decisions.sh" || exit 1
 [[ "$FORGE_RESOURCE_PLAN_READY" == true ]] || exit 90
 forge_resource_load_plan || exit 91
+source "$(dirname "$0")/../lxc/target-records.sh" || exit 1
+forge_lxc_load_run_snapshot || exit 96
+[[ "$FORGE_LXC_SNAPSHOT_READY" == initial || "$FORGE_LXC_SNAPSHOT_READY" == revalidated ]] || exit 97
 if [[ "${TEST_CACHE_PROBE:-}" == true ]]; then
   [[ "$(cat "$FORGE_DEFINITION_CACHE/trek.sh")" == definition ]] || exit 95
   printf '%s\n' "$FORGE_DEFINITION_CACHE" > "$TEST_HANDOFF.cache"
@@ -374,6 +381,31 @@ fi
         result = self.invoke("update", "all", TEST_CACHE_PROBE="true", TEST_FAIL_WORKFLOW="true")
         self.assertEqual(result.returncode, 42, result.stderr)
         self.assertEqual(list(self.cache.iterdir()), [])
+
+    def test_inventory_collected_once_per_foreground_and_worker(self):
+        self.config(persistent=True)
+        result = self.invoke("update", "all", answers="y\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        handoff = self.handoff.read_text().strip()
+        self.assertEqual(self.inventory_calls.read_text().splitlines(), ["--inventory all"])
+        self.assertIn("inventory\ttype=lxc vmid=100", self.lock.read_text())
+        result = self.invoke("update", "all", FORGE_PERSISTENT_INNER="1",
+                             FORGE_RESOURCE_HANDOFF=handoff, TEST_WORKER_SCOPE="true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.inventory_calls.read_text().splitlines(),
+                         ["--inventory all", "--inventory all"])
+
+    def test_worker_rejects_changed_identity_before_mutation(self):
+        self.config(persistent=True)
+        result = self.invoke("update", "all", answers="y\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        handoff = self.handoff.read_text().strip()
+        result = self.invoke("update", "all", FORGE_PERSISTENT_INNER="1",
+                             FORGE_RESOURCE_HANDOFF=handoff, TEST_WORKER_SCOPE="true",
+                             TEST_NAME_100="changed")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("changed identity or state", result.stderr)
+        self.assertFalse(any(event.startswith("workflow:") for event in self.events()))
 
     def test_persistent_worker_reuses_exact_foreground_cache(self):
         self.config(persistent=True)

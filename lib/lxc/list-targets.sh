@@ -45,33 +45,12 @@ run_id="${FORGE_RUN_ID:-}"
 [[ "${FORGE_LXC_ENVIRONMENT_READY:-}" == "$run_id" ]] || \
   fail "LXC environment was not validated for this Forge run"
 
-shopt -s nullglob
-config_files=(/etc/pve/lxc/*.conf)
-shopt -u nullglob
-
-for config_file in "${config_files[@]}"; do
-  vmid="${config_file##*/}"
-  vmid="${vmid%.conf}"
-
-  name="$(sed -n 's/^hostname:[[:space:]]*//p' "$config_file" | head -n 1)"
-  [[ -n "$name" ]] || fail "LXC $vmid has no hostname in $config_file"
-
-  state="$(pct status "$vmid")" || fail "could not read state for LXC $vmid"
-  state="${state#status: }"
-  case "$state" in
-    running|stopped) ;;
-    *) fail "LXC $vmid returned unsupported state '$state'" ;;
-  esac
-
-  if grep -Eq '^template:[[:space:]]*1([[:space:]]|$)' "$config_file"; then
-    continue
-  fi
-
-  [[ "$state" == stopped && "$update_stopped" != true ]] && continue
-  lxc_is_excluded "$vmid" "$name" "$exclusions" && continue
-  if [[ "$scheduled_scope" == true ]]; then
-    lxc_is_scheduled "$vmid" "$scheduled_allowlist" || continue
-  fi
-
-  printf 'type=lxc vmid=%s name=%s state=%s template=false\n' "$vmid" "$name" "$state"
+source "$script_dir/target-records.sh" || fail "cannot load target records"
+snapshot="$(forge_lxc_collect_inventory)" || fail "could not read complete LXC inventory"
+forge_lxc_load_snapshot "$snapshot" || fail "invalid LXC inventory"
+for vmid in "${FORGE_INVENTORY_IDS[@]}"; do
+  record="${FORGE_INVENTORY_RECORDS[$vmid]}"
+  forge_lxc_parse_record "$record" || fail "invalid LXC target record"
+  policy="$(forge_lxc_policy "$@")" || fail "invalid LXC selection policy"
+  [[ "$policy" != eligible ]] || printf '%s\n' "$record"
 done

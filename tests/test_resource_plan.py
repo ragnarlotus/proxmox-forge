@@ -93,6 +93,7 @@ class ResourcePlanTests(unittest.TestCase):
         (lxc.parent / "i18n").symlink_to(ROOT / "lib/i18n")
         (lxc.parent / "config").symlink_to(ROOT / "lib/config")
         (lxc.parent / "results").symlink_to(ROOT / "lib/results")
+        (lxc / "target-records.sh").symlink_to(ROOT / "lib/lxc/target-records.sh")
         (self.root / "forge.conf.default").symlink_to(ROOT / "forge.conf.default")
         self.config = self.root / "forge.conf"
         self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=false\n"
@@ -157,6 +158,26 @@ class ResourcePlanTests(unittest.TestCase):
     def assert_restored(self):
         self.assertEqual(json.loads(self.states_file.read_text()), self.initial)
         self.assertFalse(any(c[0] == "pct" and c[1] not in ("start", "shutdown", "exec") for c in self.calls()))
+
+    def test_initial_inventory_reused_but_state_is_revalidated(self):
+        lock = self.root / "lock"
+        lock.write_text(
+            "inventory\ttype=lxc vmid=100 name=guest100 state=running template=false\n"
+            "inventory\ttype=lxc vmid=111 name=guest111 state=stopped template=false\n"
+            "meta\tlxc_inventory_complete\ttrue\n")
+        result = self.invoke("100", "111", FORGE_LXC_SNAPSHOT_READY="initial",
+                             FORGE_LOCK_FILE=str(lock))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(any(call[0] == "target" for call in self.calls()))
+        self.assertIn(["state", "100"], self.calls())
+        self.assertIn(["state", "111"], self.calls())
+        lock.write_text(lock.read_text().replace("name=guest100 state=running",
+                                                "name=guest100 state=stopped"))
+        result = self.invoke("100", FORGE_LXC_SNAPSHOT_READY="initial",
+                             FORGE_LOCK_FILE=str(lock))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("changed state before inspection", result.stderr)
+        self.assertFalse(any(call[0] == "requirements" for call in self.calls()))
 
     def test_current_target_skips_resource_inspection_and_restores_stopped_guest(self):
         self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=true\n"

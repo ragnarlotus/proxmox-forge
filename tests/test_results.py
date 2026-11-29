@@ -22,6 +22,11 @@ import sys
 kind = sys.argv[1]
 args = sys.argv[2:]
 if kind == "inventory":
+    with Path(os.environ["FORGE_TEST_CALLS"]).open("a") as log:
+        log.write(json.dumps({"kind": kind, "args": args, "backup_only": ""}) + "\n")
+    if os.environ.get("FORGE_TEST_MALFORMED_TARGET") == "true":
+        print("invalid record")
+        sys.exit(0)
     expected = [os.environ["FORGE_TEST_UPDATE_STOPPED_LXC"], os.environ["FORGE_TEST_EXCLUDE"]]
     if len(args) == 3:
         authorized = os.environ["FORGE_TEST_SCHEDULED_LXC"]
@@ -57,29 +62,7 @@ with Path(os.environ["FORGE_TEST_CALLS"]).open("a") as log:
                           "backup_only": os.environ.get("FORGE_LXC_BACKUP_PREFLIGHT_OK", "")}) + "\n")
 
 if kind == "list":
-    expected = [os.environ["FORGE_TEST_UPDATE_STOPPED_LXC"], os.environ["FORGE_TEST_EXCLUDE"]]
-    if len(args) == 3:
-        authorized = os.environ["FORGE_TEST_SCHEDULED_LXC"]
-        expected = [expected[0], expected[1], authorized]
-    if args != expected:
-        sys.exit("unexpected selection policy")
-    if os.environ.get("FORGE_TEST_MALFORMED_TARGET") == "true":
-        print("type=lxc name=missing_id state=running template=false")
-    else:
-        exclusions = {value.strip() for value in args[1].split(",") if value.strip()}
-        scheduled = ({x.strip() for x in args[2].split(",") if x.strip()}
-                     if len(args) == 3 else None)
-        stopped = set(filter(None, os.environ.get("FORGE_TEST_STOPPED_VMIDS", "").split(",")))
-        templates = set(filter(None, os.environ.get("FORGE_TEST_TEMPLATE_VMIDS", "").split(",")))
-        for vmid in filter(None, os.environ["FORGE_TEST_VMIDS"].split(",")):
-            if vmid in templates or (vmid in stopped and args[0] != "true"):
-                continue
-            if vmid in exclusions or f"guest{vmid}" in exclusions:
-                continue
-            if scheduled is not None and vmid not in scheduled:
-                continue
-            state = "stopped" if vmid in stopped else "running"
-            print(f"type=lxc vmid={vmid} name=guest{vmid} state={state} template=false")
+    sys.exit("redundant target selection")
 elif kind == "space":
     if len(args) != 2 or args[1] != "1024":
         sys.exit("unexpected space threshold")
@@ -689,11 +672,12 @@ class ResultAggregationTests(unittest.TestCase):
         self.assertNotIn("host", [c["kind"] for c in calls])
 
     def test_f220_selection_disagreement_fails_before_mutation(self):
+        plan = self.resource_plan([self.plan_row(id) for id in ("100", "111", "115")])
         result, calls = self.invoke(
-            "all", FORGE_TEST_INVENTORY_VMIDS="100,111"
+            "all", FORGE_TEST_INVENTORY_VMIDS="100,111", **plan
         )
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("absent or not eligible", result.stderr)
+        self.assertIn("resource authorization no longer matches", result.stderr)
         self.assertNotIn("host", [c["kind"] for c in calls])
         self.assertNotIn("lxc", [c["kind"] for c in calls])
 
@@ -712,7 +696,7 @@ class ResultAggregationTests(unittest.TestCase):
         result, calls = self.invoke()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assert_calls(calls, [
-            ("list", ["false", ""]),
+            ("inventory", ["false", ""]),
             ("space", ["100", "1024"]),
             ("space", ["111", "1024"]),
             ("space", ["115", "1024"]),
@@ -766,7 +750,7 @@ class ResultAggregationTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 42)
         self.assert_calls(calls, [
-            ("list", ["false", ""]),
+            ("inventory", ["false", ""]),
             ("space", ["100", "1024"]),
             ("space", ["111", "1024"]),
             ("space", ["115", "1024"]),
@@ -836,7 +820,7 @@ class ResultAggregationTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 1)
         self.assertEqual([c["kind"] for c in calls],
-                         ["list", "space", "space", "space", "memory", "memory", "memory", "preflight", "host", "lxc", "lxc", "lxc"])
+                         ["inventory", "space", "space", "space", "memory", "memory", "memory", "preflight", "host", "lxc", "lxc", "lxc"])
         self.assertIn("update_all_stage=success stage=host exit_code=0", result.stdout)
         self.assertIn("update_all=failed stage=lxc total=3 succeeded=2 failed=1 exit_code=1",
                       result.stdout)
@@ -844,26 +828,26 @@ class ResultAggregationTests(unittest.TestCase):
     def test_preflight_failure_blocks_every_mutating_target(self):
         result, calls = self.invoke("all", FORGE_TEST_CONFLICT="true")
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual([c["kind"] for c in calls], ["list", "space", "space", "space", "memory", "memory", "memory", "preflight"])
+        self.assertEqual([c["kind"] for c in calls], ["inventory", "space", "space", "space", "memory", "memory", "memory", "preflight"])
         self.assertIn("CONFLICT: LXC 111:", result.stderr)
 
     def test_low_space_blocks_host_and_all_guests(self):
         result, calls = self.invoke("all", FORGE_TEST_LOW_SPACE_VMID="111")
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual([c["kind"] for c in calls], ["list", "space", "space"])
+        self.assertEqual([c["kind"] for c in calls], ["inventory", "space", "space"])
         self.assertIn("space preflight failed", result.stderr)
 
     def test_low_memory_blocks_host_and_all_guests(self):
         result, calls = self.invoke("all", FORGE_TEST_LOW_MEMORY_VMID="111")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual([c["kind"] for c in calls],
-                         ["list", "space", "space", "space", "memory", "memory"])
+                         ["inventory", "space", "space", "space", "memory", "memory"])
         self.assertIn("memory preflight failed", result.stderr)
 
     def test_no_running_guests_still_reports_success(self):
         result, calls = self.invoke(FORGE_TEST_VMIDS="")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assert_calls(calls, [("list", ["false", ""]), ("preflight", [])])
+        self.assert_calls(calls, [("inventory", ["false", ""]), ("preflight", [])])
         self.assertIn("update_all=success mode=lxc", result.stdout)
         self.assertIn("total=0 succeeded=0 failed=0", result.stdout)
 
@@ -873,7 +857,7 @@ class ResultAggregationTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assert_calls(calls, [
-            ("list", ["false", ""]), ("preflight", []), ("host", [])
+            ("inventory", ["false", ""]), ("preflight", []), ("host", [])
         ])
         self.assertIn("update_all_stage=success stage=lxc total=0 succeeded=0 failed=0",
                       result.stdout)
@@ -898,7 +882,7 @@ class ResultAggregationTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([c["kind"] for c in calls],
-                         ["list", "space", "space", "space", "memory", "memory", "memory", "preflight", "lxc", "lxc", "lxc"])
+                         ["inventory", "space", "space", "space", "memory", "memory", "memory", "preflight", "lxc", "lxc", "lxc"])
         self.assertIn("update_all_stage=skipped stage=host reason=disabled",
                       result.stdout)
 
@@ -920,7 +904,7 @@ class ResultAggregationTests(unittest.TestCase):
         result, calls = self.invoke("all", FORGE_TEST_EXCLUDE="111,115")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([(c["kind"], c["args"]) for c in calls], [
-            ("list", ["false", "111,115"]),
+            ("inventory", ["false", "111,115"]),
             ("space", ["100", "1024"]),
             ("memory", ["100", "128"]),
             ("preflight", ["100"]),
@@ -941,20 +925,20 @@ class ResultAggregationTests(unittest.TestCase):
     def test_all_excluded_preserves_host_update_and_avoids_guest_mutations(self):
         result, calls = self.invoke("all", FORGE_TEST_EXCLUDE="100,guest111,115")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual([c["kind"] for c in calls], ["list", "preflight", "host"])
+        self.assertEqual([c["kind"] for c in calls], ["inventory", "preflight", "host"])
         self.assertIn("lxc_targets=0", result.stdout)
 
     def test_exclusion_does_not_enable_stopped_guests(self):
         result, calls = self.invoke("all", FORGE_TEST_STOPPED_VMIDS="100,111,115",
                                     FORGE_TEST_EXCLUDE="111")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual([c["kind"] for c in calls], ["list", "preflight", "host"])
+        self.assertEqual([c["kind"] for c in calls], ["inventory", "preflight", "host"])
 
     def test_invalid_target_blocks_host_update(self):
         result, calls = self.invoke("all", FORGE_TEST_MALFORMED_TARGET="true")
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual([c["kind"] for c in calls], ["list"])
-        self.assertIn("target record returned no vmid", result.stderr)
+        self.assertEqual([c["kind"] for c in calls], ["inventory"])
+        self.assertIn("invalid LXC inventory record", result.stderr)
 
 
 if __name__ == "__main__":
