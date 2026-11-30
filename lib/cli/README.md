@@ -45,7 +45,7 @@ be set independently to `none`, `errors` or `all`. Subjects identify
 `[MANUAL]` or `[SCHEDULED]` and include the global result. Mail is sent
 through existing Proxmox system-mail routing, using the same F225 final
 records, never individual per-target messages or Forge-managed SMTP.
-`NOTIFY_ONLY_ERRORS` has been replaced and is no longer a valid config key.
+`NOTIFY_ONLY_ERRORS` has been replaced and is no longer a valid config key. See [notification delivery](../workflows/README.md#email-notifications-f153f237) for routing and failure handling.
 
 ## `forge status` and `forge history`
 
@@ -82,7 +82,7 @@ external tool diagnostics. See [Languages](../i18n/README.md).
 
 Interactive manual host, single-LXC and bulk updates show a compact live dashboard:
 completed targets, a stage-based progress percentage, current stage, elapsed time
-and relevant warnings/errors. Each LXC contributes 14 fixed stage milestones:
+and relevant warnings/errors. Each LXC contributes 17 fixed stage milestones:
 executed and explicitly skipped stages count as completed work exactly once.
 The host contributes five milestones: requirements, backup, packages_update,
 held_packages and health. Each target contributes its completed stage fraction,
@@ -90,14 +90,7 @@ counting failed stages once; recovery-only activities are excluded. The percent
 reflects completed work, not remaining time. The host and each LXC count as
 one full target upon completion. After the dashboard finishes, the original six-column
 final-results table is displayed, including application version changes, warnings,
-changelog links and the failure/blocked-target digest. A changelog link appears
-only for a successfully updated LXC with a verified application version change.
-Forge resolves the official Community Scripts definition through the shared
-per-run cache, preferring a valid Github: URL over Source: in its header;
-the metadata is not executed. See [changelog metadata](../applications/README.md#changelog-metadata). A changed
-application without a usable metadata URL displays "-", while unchanged, failed
-and unknown-version applications leave the changelog cell blank. APT-only
-upgrades do not generate changelog links. Totals are separated from
+changelog links and the failure/blocked-target digest. See [final results table](../ui/README.md#final-results-table) and [changelog metadata](../applications/README.md#changelog-metadata) for display rules. Totals are separated from
 the table/links by a blank line; the machine-readable `result_global` record
 remains available to the dashboard and run logs but is hidden in the compact
 table. All authoritative result records, full stage output, the same final
