@@ -9,4 +9,4 @@ set -u
 }
 bash "$FORGE_RUNTIME_GUARD" || exit 1
 
-python3 "$(dirname "${BASH_SOURCE[0]}")/../i18n/help.py"
+python3 "$(dirname "${BASH_SOURCE[0]}")/../ui/help.py"

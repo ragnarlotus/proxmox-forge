@@ -372,7 +372,7 @@ class FinalResultsMatrixTests(unittest.TestCase):
                 self.assertNotIn("Forge final results", result.stdout)
 
     def test_rendering_exception_cannot_mask_real_update_failure(self):
-        renderer = self.root / "lib/results/table.py"
+        renderer = self.root / "lib/ui/table.py"
         renderer.unlink()
         renderer.write_text("raise RuntimeError('deliberate renderer failure')\n",
                             encoding="utf-8")
@@ -387,7 +387,7 @@ class FinalResultsMatrixTests(unittest.TestCase):
         self.assertIn("update_all=failed stage=lxc", result.stdout)
 
     def test_renderer_failure_does_not_mask_host_primary_exit_code(self):
-        renderer = self.root / "lib/results/table.py"
+        renderer = self.root / "lib/ui/table.py"
         renderer.unlink()
         renderer.write_text("raise RuntimeError('deliberate renderer failure')\n",
                             encoding="utf-8")

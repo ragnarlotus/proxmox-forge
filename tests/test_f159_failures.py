@@ -9,7 +9,7 @@ from pathlib import Path
 from test_final_table import record
 
 
-RENDERER = Path(__file__).resolve().parents[1] / "lib/results/table.py"
+RENDERER = Path(__file__).resolve().parents[1] / "lib/ui/table.py"
 HEADING = "Failed and blocked targets ("
 
 

@@ -87,7 +87,7 @@ class ActionableResultTests(unittest.TestCase):
         self.assertEqual(unquote(row["host_platform"]), platform)
         self.assertEqual(detail, "OK")
         table = subprocess.run(
-            ["python3", str(ROOT / "lib/results/table.py")],
+            ["python3", str(ROOT / "lib/ui/table.py")],
             input=r.stdout, capture_output=True, text=True, check=False,
         )
         self.assertEqual(table.returncode, 0, table.stderr)
@@ -230,7 +230,7 @@ class ActionableResultTests(unittest.TestCase):
                 self.assertIn(requirements, detail)
                 self.assertIn("recovery succeeded", detail)
                 table = subprocess.run(
-                    ["python3", str(ROOT / "lib/results/table.py")],
+                    ["python3", str(ROOT / "lib/ui/table.py")],
                     input=result.stdout, capture_output=True, text=True, check=False,
                 )
                 self.assertEqual(table.returncode, 0, table.stderr)

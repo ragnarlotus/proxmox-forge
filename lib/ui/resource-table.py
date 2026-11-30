@@ -2,8 +2,10 @@
 """Render an already validated resource deficit; never authorize changes."""
 
 import sys
+from pathlib import Path
 
-from translate import tr
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "i18n"))
+from translate import tr  # noqa: E402
 
 
 def format_ram(value):

@@ -76,7 +76,7 @@ class HostRebootFlowTests(unittest.TestCase):
             "logging/write.sh": "write",
             "results/record.sh": None,
             "results/log-analysis.py": None,
-            "results/table.py": None,
+            "ui/table.py": None,
             "results/apt.sh": None,
             "apt/state.sh": None,
             "results/host-software.sh": None,

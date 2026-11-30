@@ -18,7 +18,7 @@ def load_consumer(path, name):
     return module
 
 
-history = load_consumer("lib/results/history.py", "forge_duration_history")
+history = load_consumer("lib/ui/history.py", "forge_duration_history")
 progress = load_consumer("lib/ui/progress.py", "forge_duration_progress")
 
 

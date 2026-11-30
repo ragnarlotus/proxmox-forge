@@ -94,6 +94,7 @@ class ResourcePlanTests(unittest.TestCase):
         self.script.symlink_to(ROOT / "lib/lxc/resources/plan.sh")
         (lxc / "readiness.sh").symlink_to(ROOT / "lib/lxc/readiness.sh")
         (lxc.parent / "i18n").symlink_to(ROOT / "lib/i18n")
+        (lxc.parent / "ui").symlink_to(ROOT / "lib/ui")
         (lxc.parent / "config").symlink_to(ROOT / "lib/config")
         (lxc.parent / "applications").symlink_to(ROOT / "lib/applications")
         (lxc / "target-records.sh").symlink_to(ROOT / "lib/lxc/target-records.sh")
@@ -334,7 +335,7 @@ class ResourcePlanTests(unittest.TestCase):
         self.assert_restored()
 
     def test_renderer_keeps_storage_units_and_rejects_invalid_columns(self):
-        renderer = ROOT / "lib/i18n/resource-table.py"
+        renderer = ROOT / "lib/ui/resource-table.py"
         for value, expected in (("512", "512 B"), ("512K", "512 KB"),
                                 ("512M", "512 MB"), ("7.5G", "7.5 GB"),
                                 ("1.25T", "1.25 TB")):

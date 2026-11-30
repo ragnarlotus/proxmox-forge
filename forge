@@ -47,7 +47,7 @@ LXC_GET_TARGET_SCRIPT="$FORGE_DIR/lib/lxc/get-target.sh"
 LXC_CONFLICTS_SCRIPT="$FORGE_DIR/lib/config/conflicts.sh"
 LXC_UPDATE_SCRIPT="$FORGE_DIR/lib/lxc/update.sh"
 UPDATE_ALL_SCRIPT="$FORGE_DIR/lib/workflows/update-all.sh"
-HISTORY_SCRIPT="$FORGE_DIR/lib/results/history.py"
+HISTORY_SCRIPT="$FORGE_DIR/lib/ui/history.py"
 SELF_UPDATE_SCRIPT="$FORGE_DIR/lib/self-update.sh"
 
 # Source definitions only. Keep the lock, EXIT traps and state in this shell.

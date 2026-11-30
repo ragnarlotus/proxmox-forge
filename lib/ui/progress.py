@@ -12,9 +12,11 @@ import shutil
 import sys
 import time
 from urllib.parse import unquote
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "i18n"))
 from translate import tr  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from formatting import format_duration  # noqa: E402
 
 # Every LXC uses this fixed set of milestones. An omitted stage counts as

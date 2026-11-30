@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Present supported Forge commands in the configured UI language."""
 
-from translate import tr
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "i18n"))
+from translate import tr  # noqa: E402
 
 COMMANDS = (
     ("validate-config", "validate"),

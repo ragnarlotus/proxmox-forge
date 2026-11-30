@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
-RENDERER = ROOT / "lib/results/table.py"
+RENDERER = ROOT / "lib/ui/table.py"
 HEADER = "VMID | Name | Packages | Application version"
 
 

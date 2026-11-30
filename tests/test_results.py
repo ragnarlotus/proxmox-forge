@@ -165,7 +165,7 @@ class ResultAggregationTests(unittest.TestCase):
             "results/inventory.sh": "inventory",
             "results/record.sh": None,
             "results/log-analysis.py": None,
-            "results/table.py": None,
+            "ui/table.py": None,
             "notifications/send.py": None,
         }
         for path, kind in paths.items():

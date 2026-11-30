@@ -162,7 +162,7 @@ forge_result_publish() {
 # Reporting cannot mask the primary update's failure code.
 forge_result_render() {
   local renderer
-  renderer="$(dirname "${BASH_SOURCE[0]}")/table.py"
+  renderer="$(dirname "${BASH_SOURCE[0]}")/../ui/table.py"
   if [[ ! -r "$renderer" ]] || ! command -v python3 >/dev/null 2>&1; then
     printf 'WARNING: final table unavailable (Python renderer missing)\n' >&2
     return 0
