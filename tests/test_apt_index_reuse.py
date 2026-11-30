@@ -165,7 +165,7 @@ esac
             self.assertEqual(self.updates(), ["update"])
 
     def test_application_only_probe_propagates_refresh_even_if_release_is_unknown(self):
-        result = self.invoke(self.probe.with_name("update-availability.sh"), "111",
+        result = self.invoke(self.root / "lib/preflight/update-availability.sh", "111",
                              "false", "true", "false", str(self.root / "hooks"),
                              "official true false debian")
         self.assertEqual(result.returncode, 0, result.stderr)
