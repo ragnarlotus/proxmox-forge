@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "lib/lxc/permanent-resources.sh"
+SCRIPT = ROOT / "lib/lxc/resources/permanent.sh"
 FAKE = r"""#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path

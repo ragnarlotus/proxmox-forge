@@ -17,7 +17,7 @@ fail() {
 }
 
 [[ $# -eq 8 ]] ||
-  fail "usage: permanent-resources.sh VMID REQUIRED_CORES REQUIRED_RAM_MB REQUIRED_DISK_GIB APPROVED_CORES APPROVED_RAM_MB APPROVED_DISK_GIB MIN_HOST_FREE_MB"
+  fail "usage: permanent.sh VMID REQUIRED_CORES REQUIRED_RAM_MB REQUIRED_DISK_GIB APPROVED_CORES APPROVED_RAM_MB APPROVED_DISK_GIB MIN_HOST_FREE_MB"
 vmid="$1"
 required_cores="$2" required_memory="$3" required_disk="$4"
 approved_cores="$5" approved_memory="$6" approved_disk="$7"
@@ -33,7 +33,8 @@ for pair in "$approved_cores:$required_cores" "$approved_memory:$required_memory
     fail "approved value must be zero or the exact authorized requirement"
 done
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
-source "$script_dir/resource-config.sh" || exit 1
+source "$script_dir/configuration.sh" || exit 1
+source "$script_dir/capacity.sh" || exit 1
 forge_read_resource_config "$vmid" || exit 1
 required_bytes=$((required_disk * 1073741824))
 set_cores=0 set_memory=0 set_disk=0

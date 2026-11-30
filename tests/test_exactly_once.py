@@ -50,7 +50,7 @@ elif name == "check-requirements.sh":
     record("requirements")
     print("requirements=ok vmid=111 name=share state=running "
           "template=false package_manager=apt application_updater=/usr/bin/update")
-elif name == "resources.sh":
+elif name == "temporary.sh":
     operation,vmid,state_path=args[:3]
     record("resource_"+operation, args)
     state=Path(state_path)
@@ -73,7 +73,7 @@ else:
         "reboot-required.sh": "reboot",
         "held-packages.sh": "held",
         "recover.sh": "recover",
-        "permanent-resources.sh": "permanent",
+        "permanent.sh": "permanent",
     }
     if name not in components:
         print(f"unexpected helper: {name}", file=sys.stderr)
@@ -138,7 +138,7 @@ class ExactlyOnceTests(unittest.TestCase):
             "lxc/update/postflight.sh", "lxc/update/outcome.sh",
             "lxc/get-state.sh", "workflows/check-requirements.sh",
             "backup/lxc/create.sh",
-            "lxc/recover.sh", "lxc/resources.sh", "lxc/permanent-resources.sh", "lxc/resource-decisions.sh", "postflight/reboot-required.sh", "apt/held-packages.sh", "lxc/update/os.sh",
+            "lxc/recover.sh", "lxc/resources/temporary.sh", "lxc/resources/permanent.sh", "lxc/resources/decisions.sh", "postflight/reboot-required.sh", "apt/held-packages.sh", "lxc/update/os.sh",
             "lxc/update/application.sh", "lxc/update/hooks.sh", "lxc/script-files.sh",
             "lxc/update/fstrim.sh", "lxc/health.sh",
             "logging/init.sh", "logging/capture.sh", "logging/write.sh",
@@ -149,7 +149,7 @@ class ExactlyOnceTests(unittest.TestCase):
             target = lib / path
             target.parent.mkdir(parents=True, exist_ok=True)
             if path in ("lxc/update/lifecycle.sh", "lxc/update/protection.sh", "lxc/update/stages.sh",
-                        "lxc/update/postflight.sh", "lxc/update/outcome.sh", "lxc/update.sh", "lxc/readiness.sh", "runtime/record-fields.sh", "lxc/resource-decisions.sh", "lxc/script-files.sh", "results/record.sh", "results/log-analysis.py", "results/table.py", "notifications/send.py"):
+                        "lxc/update/postflight.sh", "lxc/update/outcome.sh", "lxc/update.sh", "lxc/readiness.sh", "runtime/record-fields.sh", "lxc/resources/decisions.sh", "lxc/script-files.sh", "results/record.sh", "results/log-analysis.py", "results/table.py", "notifications/send.py"):
                 target.symlink_to(ROOT / "lib" / path)
             elif path == "results/application.sh":
                 target.write_text(
