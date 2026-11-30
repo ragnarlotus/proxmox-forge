@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "lib/lxc/community-resources.sh"
+SCRIPT = ROOT / "lib/applications/resources.sh"
 
 LAUNCHER = """#!/usr/bin/env bash
 # Community-Scripts update entrypoint (generated - do not edit by hand).
@@ -184,7 +184,7 @@ class CommunityResourcesTests(unittest.TestCase):
         env = {**self.env, "FORGE_DEFINITION_CACHE": str(cache),
                "PROBE_DEFINITIONS": json.dumps({"trek": definition})}
         app = subprocess.run(
-            ["bash", str(ROOT / "lib/preflight/application-updates.sh"), "115",
+            ["bash", str(ROOT / "lib/applications/availability.sh"), "115",
              "1", "availability", "official true false trek"],
             env=env, capture_output=True, text=True)
         self.assertEqual(app.returncode, 0, app.stderr)

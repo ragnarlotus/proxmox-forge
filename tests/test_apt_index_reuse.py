@@ -43,8 +43,8 @@ class AptIndexReuseTests(unittest.TestCase):
         self.os.symlink_to(ROOT / "lib/lxc/update/os.sh")
         (self.root / "lib/results").symlink_to(ROOT / "lib/results")
         (self.root / "lib/runtime").symlink_to(ROOT / "lib/runtime")
-        for name in ("application-updates.sh", "update-availability.sh", "application-releases.py"):
-            (preflight / name).symlink_to(ROOT / "lib/preflight" / name)
+        (self.root / "lib/applications").symlink_to(ROOT / "lib/applications")
+        (preflight / "update-availability.sh").symlink_to(ROOT / "lib/preflight/update-availability.sh")
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.calls = self.root / "calls"

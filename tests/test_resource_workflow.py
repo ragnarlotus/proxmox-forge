@@ -71,8 +71,7 @@ class ResourceWorkflowTests(unittest.TestCase):
             dest.write_text("#!/bin/bash\nset -u\n" + body + "\n")
             dest.chmod(0o755)
         # Model the launcher separately from application availability.
-        (self.repo / "lib/results").mkdir(parents=True, exist_ok=True)
-        write("lib/results/application.sh", r'''
+        write("lib/applications/launcher.sh", r'''
 forge_app_inspect_launcher() {
   if [[ "${TEST_NO_UPDATES:-}" == "$1" ]]; then
     printf 'official true false caddy\n'

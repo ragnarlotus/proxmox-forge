@@ -14,10 +14,14 @@ class ResourceRequirementsTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix="forge-resource-requirements-")
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.script = self.root / "resource-requirements.sh"
+        lxc = self.root / "lxc"
+        lxc.mkdir()
+        applications = self.root / "applications"
+        applications.mkdir()
+        self.script = lxc / "resource-requirements.sh"
         self.script.symlink_to(ROOT / "lib/lxc/resource-requirements.sh")
-        (self.root / "resource-config.sh").symlink_to(ROOT / "lib/lxc/resource-config.sh")
-        detector = self.root / "community-resources.sh"
+        (lxc / "resource-config.sh").symlink_to(ROOT / "lib/lxc/resource-config.sh")
+        detector = applications / "resources.sh"
         detector.write_text(
             '#!/bin/bash\n'
             '[[ "$1" == 115 && ( $# == 1 || "$2" == "official true false trek" ) ]] || exit 99\n'
