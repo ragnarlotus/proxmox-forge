@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFLIGHT = ROOT / "lib/preflight"
-spec = importlib.util.spec_from_file_location("releases", PREFLIGHT / "application-releases.py")
+spec = importlib.util.spec_from_file_location("releases", ROOT / "lib/applications/releases.py")
 releases = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(releases)
 
@@ -29,12 +29,16 @@ class AvailabilityTests(unittest.TestCase):
         self.hooks = self.root / "hooks"
         self.preflight = self.root / "preflight"
         self.preflight.mkdir()
+        applications = self.root / "applications"
+        applications.mkdir()
         (self.root / "lxc").mkdir()
         (self.root / "lxc/script-files.sh").symlink_to(ROOT / "lib/lxc/script-files.sh")
         (self.preflight / "update-availability.sh").symlink_to(
             PREFLIGHT / "update-availability.sh")
         for kind in ("package", "application"):
-            (self.preflight / f"{kind}-updates.sh").write_text(
+            helper = (self.preflight / "package-updates.sh" if kind == "package"
+                      else applications / "availability.sh")
+            helper.write_text(
                 f'#!/bin/bash\nprintf "{kind}\\n" >> "$TEST_CALLS"\n'
                 f'if [[ "{kind}" == application ]]; then\n'
                 '  printf "%s\\n" "$2" > "$TEST_CALLS.status"\n'

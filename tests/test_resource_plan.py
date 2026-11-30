@@ -93,7 +93,7 @@ class ResourcePlanTests(unittest.TestCase):
         (lxc / "readiness.sh").symlink_to(ROOT / "lib/lxc/readiness.sh")
         (lxc.parent / "i18n").symlink_to(ROOT / "lib/i18n")
         (lxc.parent / "config").symlink_to(ROOT / "lib/config")
-        (lxc.parent / "results").symlink_to(ROOT / "lib/results")
+        (lxc.parent / "applications").symlink_to(ROOT / "lib/applications")
         (lxc / "target-records.sh").symlink_to(ROOT / "lib/lxc/target-records.sh")
         (self.root / "forge.conf.default").symlink_to(ROOT / "forge.conf.default")
         self.config = self.root / "forge.conf"

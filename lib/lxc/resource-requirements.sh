@@ -17,7 +17,7 @@ fail() {
 vmid="$1"
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 
-defaults="$(bash "$script_dir/community-resources.sh" "$@")"
+defaults="$(bash "$script_dir/../applications/resources.sh" "$@")"
 rc=$?
 (( rc != 2 )) || exit 2
 (( rc == 0 )) || fail "cannot determine resource requirements for LXC $vmid"

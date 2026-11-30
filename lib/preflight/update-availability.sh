@@ -47,7 +47,7 @@ if [[ "$packages" == true ]]; then
   esac
 fi
 if [[ "$application" == true ]]; then
-  app_metadata="$(bash "$script_dir/application-updates.sh" "$vmid" "$package_status" availability "$launcher")"
+  app_metadata="$(bash "$script_dir/../applications/availability.sh" "$vmid" "$package_status" availability "$launcher")"
   app_status=$?
   # Application-only package-managed checks may have refreshed APT themselves.
   if [[ "$app_metadata" =~ ^(.*\ )?(apt_index=[0-9a-f]{64}:[0-9a-f]{64})$ ]]; then
@@ -61,7 +61,7 @@ if [[ "$application" == true ]]; then
   esac
 elif [[ "$package_status" == 1 ]]; then
   # A package-only no-op still deserves an installed version in the table.
-  app_metadata="$(bash "$script_dir/application-updates.sh" "$vmid" "$package_status" version-only "$launcher")" ||
+  app_metadata="$(bash "$script_dir/../applications/availability.sh" "$vmid" "$package_status" version-only "$launcher")" ||
     app_metadata=""
 fi
 if [[ "$unknown" == true ]]; then emit unknown; else emit current; fi

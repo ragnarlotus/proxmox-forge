@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import unittest
 
-HELPER = Path(__file__).resolve().parents[1] / "lib/results/application-metadata.py"
+HELPER = Path(__file__).resolve().parents[1] / "lib/applications/metadata.py"
 SPEC = importlib.util.spec_from_file_location("application_metadata", HELPER)
 metadata = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(metadata)
