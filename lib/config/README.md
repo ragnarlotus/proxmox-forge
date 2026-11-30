@@ -33,6 +33,7 @@ Rules:
 - `HOOKS_DIR`, `HEALTH_SCRIPTS_DIR` and `LOG_DIR` must be absolute paths;
 - each non-empty `HOST_BACKUP_EXTRA_PATHS` entry must be an absolute path;
 - `EXCLUDE` must be empty or comma-separated exact VMIDs/hostnames. Spaces around entries are accepted; empty entries, wildcards and spaces inside names are rejected;
+- `SCHEDULED_UPDATE_LXC` follows the same list syntax, rejects duplicate entries and numeric VMIDs with leading zeros or more than nine digits, and validates resolved target uniqueness and existence before scheduled updates;
 - `LOG_KEEP` must be a positive integer;
 - `MIN_ROOT_DISK_FREE_MB` and `MIN_RAM_AVAILABLE_MB` must each be integers from 1 to 1048576 MiB.
 
@@ -69,37 +70,41 @@ stopped LXCs are checked when explicitly selected or included by `UPDATE_STOPPED
 required before LXC mutation even if automatic rollback is disabled.
 `validate-config` is read-only.
 
-| Key | Type / accepted value | Purpose |
-| --- | --- | --- |
-| `LANGUAGE` | `en` or `es`, default `en` | Language for Forge-owned terminal presentations and email messages. Stable technical logs and JSON are unaffected; see [Languages](../i18n/README.md). |
-| `UPDATE_HOST` | Boolean: `true` or `false` | Enable local Proxmox host updates. |
-| `SCHEDULED_UPDATE_HOST` | Boolean, default `false` | Allow host updates in the separate scheduled workflow. |
-| `SCHEDULED_UPDATE_LXC` | Empty string or comma-separated exact VMIDs/hostnames | Positive allowlist for scheduled LXC updates, independent of manual discovery. Mixed names and IDs are accepted; missing, ambiguous or duplicate resolved targets abort before updates. |
-| `PERSISTENT_UPDATE_SESSION` | Boolean, default `false` | Opt into systemd-managed tmux sessions for **manual updates only**. Requires a working independent systemd service and tmux for the executing user; otherwise updates fail before mutation. Use `forge back` while running or `forge history` after completion. |
-| `CHECK_FORGE_UPDATES_BEFORE_UPDATE` | Boolean, default `true` | Before manual interactive host/LXC/bulk updates, check whether a newer Forge `main` revision exists and ask whether to update Forge first. Set `false` in local `forge.conf` to disable. Scheduled and noninteractive runs never prompt or automatically self-update. |
-| `EMAIL_NOTIFICATIONS` | Boolean; default `false` | Master switch for Proxmox root-mail notifications, independent of manual/scheduled policies. |
-| `NOTIFY_MANUAL` | `none`, `errors` or `all`; default `errors` | Notifications for manual host, LXC and bulk updates. `errors` mails only `FAILED`/`PARTIAL`; `all` also mails `SUCCESS` (including all-skipped/no-selected); `none` disables. |
-| `NOTIFY_SCHEDULED` | `none`, `errors` or `all`; default `all` | Same policy for `forge update scheduled`. Requires `EMAIL_NOTIFICATIONS=true` and an independently authorized scheduled update; never enables a timer or target selection. |
-| `UPDATE_STOPPED_LXC` | Boolean, default `false` | Also include stopped LXCs in automatic and authorized scheduled updates. Running eligible LXCs are always included in automatic selection. Explicit CLI targets ignore this setting. |
-| `EXCLUDE` | Empty string or comma-separated VMIDs/exact LXC names | Remove matching LXCs from automatic listing and both bulk update commands **before** preflight, backup or update. Case-sensitive; no partial or wildcard matching. Does not affect explicit `forge lxc update TARGET` or host updates. Entries for absent LXCs are inactive. Example: `EXCLUDE="108,share"`. |
-| `UPDATE_LXC_PACKAGES` | Boolean: `true` or `false` | Run the LXC package update stage. |
-| `UPDATE_LXC_APPLICATION` | Boolean: `true` or `false` | Run the detected Community Scripts application updater. |
-| `UPDATE_LXC_IF_PACKAGES_UPDATE` | Boolean: `true` or `false` | Let pending package changes trigger the entire LXC workflow (default true). |
-| `UPDATE_LXC_IF_APPLICATION_UPDATE` | Boolean: `true` or `false` | Let pending application releases trigger the entire LXC workflow (default true). |
-| `RUN_HOOKS` | Boolean: `true` or `false` | Run local `hooks.d/<VMID>/<phase>/*.sh` hooks. |
-| `LXC_UPDATE_TEMP_CORES` | Integer 0–8192, default `0` | Temporarily raise an LXC's configured core limit to this minimum during its update; `0` disables this adjustment. |
-| `LXC_UPDATE_TEMP_MEMORY_MB` | Integer 0–1048576, default `0` | Temporarily raise an LXC's configured RAM limit to this minimum in MiB; `0` disables this adjustment. |
-| `HOOKS_DIR` | Absolute path | Absolute directory containing per-target hook phases. |
-| `CREATE_BACKUP_BEFORE_HOST_UPDATE` | Boolean: `true` or `false` | Create and validate a host configuration backup before host package changes. |
-| `HOST_BACKUP_EXTRA_PATHS` | Empty string or comma-separated absolute paths | Optional paths appended to the fixed host-backup path set. Example: `/opt/custom,/srv/config`. |
-| `CREATE_BACKUP_BEFORE_LXC_UPDATE` | Boolean: `true` or `false` | Must be `true` for LXC updates; create a same-run Proxmox recovery backup before mutation. |
-| `ROLLBACK_ON_FAILURE` | Boolean: `true` or `false` | Attempt same-run guest recovery after eligible update/health failures. |
-| `HEALTH_CHECK` | Boolean: `true` or `false` | Verify target health after mutation, including optional functional scripts. |
-| `HEALTH_SCRIPTS_DIR` | Absolute path | Directory containing optional `<VMID>/*.sh` guest functional checks (default `/opt/proxmox-forge/health.d`). Missing per-target directory means generic health checks only. |
-| `MIN_ROOT_DISK_FREE_MB` | Integer from 1 to 1048576, default 1024 | Minimum free space on `/` before updating host or LXC. |
-| `MIN_RAM_AVAILABLE_MB` | Integer from 1 to 1048576, default 128 | Minimum `MemAvailable` in MiB before host or LXC updates; fail closed when unavailable. |
-| `LOG_DIR` | Absolute path | Base Forge log directory. |
-| `LOG_KEEP` | Positive integer (`>= 1`) | Number of timestamped logs retained independently per LXC, per-run logs and each host `common`/`error` log stream (active file included). |
+The table below lists all supported keys and their shipped defaults. Local overrides belong in `forge.conf`.
+
+| Key | Default | Type / accepted value | Purpose |
+| --- | --- | --- | --- |
+| `LANGUAGE` | `en` | `en` or `es` | Language for Forge-owned terminal presentations and email messages. Stable technical logs and JSON are unaffected; see [Languages](../i18n/README.md). |
+| `UPDATE_HOST` | `true` | Boolean: `true` or `false` | Enable local Proxmox host updates. |
+| `SCHEDULED_UPDATE_HOST` | `false` | Boolean | Allow host updates in the separate scheduled workflow. |
+| `SCHEDULED_UPDATE_LXC` | `""` | Empty string or comma-separated exact VMIDs/hostnames | Positive allowlist for scheduled LXC updates, independent of manual discovery. Mixed names and IDs are accepted; missing, ambiguous or duplicate resolved targets abort before updates. |
+| `PERSISTENT_UPDATE_SESSION` | `false` | Boolean | Opt into systemd-managed tmux sessions for **manual updates only**. Requires a working independent systemd service and tmux for the executing user; otherwise updates fail before mutation. Use `forge back` while running or `forge history` after completion. |
+| `CHECK_FORGE_UPDATES_BEFORE_UPDATE` | `true` | Boolean | Before manual interactive host/LXC/bulk updates, check whether a newer Forge `main` revision exists and ask whether to update Forge first. Set `false` in local `forge.conf` to disable. Scheduled and noninteractive runs never prompt or automatically self-update. |
+| `EMAIL_NOTIFICATIONS` | `false` | Boolean | Master switch for Proxmox root-mail notifications, independent of manual/scheduled policies. |
+| `NOTIFY_MANUAL` | `errors` | `none`, `errors` or `all` | Notifications for manual host, LXC and bulk updates. `errors` mails only `FAILED`/`PARTIAL`; `all` also mails `SUCCESS` (including all-skipped/no-selected); `none` disables. |
+| `NOTIFY_SCHEDULED` | `all` | `none`, `errors` or `all` | Same policy for `forge update scheduled`. Requires `EMAIL_NOTIFICATIONS=true` and an independently authorized scheduled update; never enables a timer or target selection. |
+| `UPDATE_STOPPED_LXC` | `false` | Boolean | Also include stopped LXCs in automatic and authorized scheduled updates. Running eligible LXCs are included in automatic manual selection; scheduled runs also require explicit authorization. Explicit CLI targets ignore this setting. |
+| `EXCLUDE` | `""` | Empty string or comma-separated VMIDs/exact LXC names | Remove matching LXCs from automatic listing and automatic manual/scheduled update scopes **before** preflight, backup or update. Case-sensitive; no partial or wildcard matching. Does not affect explicit `forge lxc update TARGET` or host updates. Entries for absent LXCs are inactive. Example: `EXCLUDE="108,share"`. |
+| `UPDATE_LXC_PACKAGES` | `true` | Boolean: `true` or `false` | Run the LXC package update stage. |
+| `UPDATE_LXC_APPLICATION` | `true` | Boolean: `true` or `false` | Run the detected Community Scripts application updater. |
+| `UPDATE_LXC_IF_PACKAGES_UPDATE` | `true` | Boolean: `true` or `false` | Let pending package changes trigger the entire LXC workflow (default true). |
+| `UPDATE_LXC_IF_APPLICATION_UPDATE` | `true` | Boolean: `true` or `false` | Let pending application releases trigger the entire LXC workflow (default true). |
+| `RUN_HOOKS` | `true` | Boolean: `true` or `false` | Run local `hooks.d/<VMID>/<phase>/*.sh` hooks. |
+| `LXC_UPDATE_TEMP_CORES` | `0` | Integer 0–8192 | Temporarily raise an LXC's configured core limit to this minimum during its update; `0` disables this adjustment. |
+| `LXC_UPDATE_TEMP_MEMORY_MB` | `0` | Integer 0–1048576 | Temporarily raise an LXC's configured RAM limit to this minimum in MiB; `0` disables this adjustment. |
+| `HOOKS_DIR` | `"/opt/proxmox-forge/hooks.d"` | Absolute path | Absolute directory containing per-target hook phases. |
+| `CREATE_BACKUP_BEFORE_HOST_UPDATE` | `true` | Boolean: `true` or `false` | Create and validate a host configuration backup before host package changes. |
+| `HOST_BACKUP_EXTRA_PATHS` | `""` | Empty string or comma-separated absolute paths | Optional paths appended to the fixed host-backup path set. Example: `/opt/custom,/srv/config`. |
+| `CREATE_BACKUP_BEFORE_LXC_UPDATE` | `true` | Boolean: `true` or `false` | Must be `true` for LXC updates; create a same-run Proxmox recovery backup before mutation. |
+| `ROLLBACK_ON_FAILURE` | `true` | Boolean: `true` or `false` | Attempt same-run guest recovery after eligible update/health failures. |
+| `HEALTH_CHECK` | `true` | Boolean: `true` or `false` | Verify target health after mutation, including optional functional scripts. |
+| `HEALTH_SCRIPTS_DIR` | `"/opt/proxmox-forge/health.d"` | Absolute path | Directory containing optional `<VMID>/*.sh` guest functional checks (default `/opt/proxmox-forge/health.d`). Missing per-target directory means generic health checks only. |
+| `MIN_ROOT_DISK_FREE_MB` | `1024` | Integer from 1 to 1048576 | Minimum free space on `/` before updating host or LXC. |
+| `MIN_RAM_AVAILABLE_MB` | `128` | Integer from 1 to 1048576 | Minimum `MemAvailable` in MiB before host or LXC updates; fail closed when unavailable. |
+| `LOG_DIR` | `"/var/log/proxmox-forge"` | Absolute path | Base Forge log directory. |
+| `LOG_KEEP` | `8` | Positive integer (`>= 1`) | Number of timestamped logs retained independently per LXC, per-run logs and each host `common`/`error` log stream (active file included). |
+
+Migration: remove any `NOTIFY_ONLY_ERRORS` override. To preserve its former errors-only behavior, set both `NOTIFY_MANUAL` and `NOTIFY_SCHEDULED` to `errors`; to preserve notifications for all outcomes, set both to `all`. The shipped policies intentionally differ between manual and scheduled runs. The master switch remains `EMAIL_NOTIFICATIONS`.
 
 Migration: replace any explicit `RUN_CUSTOM_SCRIPTS`/`CUSTOM_SCRIPTS_DIR` overrides with `RUN_HOOKS`/`HOOKS_DIR` and classify each old script according to [the hooks guide](../../hooks.d/README.md). Old config keys are rejected rather than silently ignored.
 
