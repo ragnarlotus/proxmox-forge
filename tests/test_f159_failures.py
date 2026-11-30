@@ -204,7 +204,10 @@ class FailedTargetSummaryTests(unittest.TestCase):
         summary = self.failure_section(result.stdout)
         self.assertGreater(summary.count("dependency"), 5)
         self.assertIn("  110 | guest110 | ERROR", summary)
-        self.assertIn("\n            cannot", summary)
+        wrapped = summary.split("    Detail: ", 1)[1].splitlines()
+        self.assertGreater(len(wrapped), 1)
+        self.assertTrue(all(line.startswith(" " * 12) for line in wrapped[1:]))
+        self.assertEqual(" ".join(line.strip() for line in wrapped), detail.strip())
         self.assertEqual(summary.count("Failed and blocked targets ("), 1)
 
     def test_color_is_presentation_only(self):
