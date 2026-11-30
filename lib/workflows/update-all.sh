@@ -56,7 +56,7 @@ lib_dir="$(cd "$script_dir/.." && pwd)" || fail "could not determine lib directo
 
 config_get_script="$lib_dir/config/get.sh"
 host_update_script="$lib_dir/host/update.sh"
-conflicts_script="$lib_dir/config/conflicts.sh"
+conflicts_script="$lib_dir/backup/lxc/conflicts.sh"
 root_space_script="$lib_dir/preflight/root-space.sh"
 memory_script="$lib_dir/preflight/memory.sh"
 capacity_script="$lib_dir/preflight/lxc-capacity.sh"

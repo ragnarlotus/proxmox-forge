@@ -136,7 +136,7 @@ class ExactlyOnceTests(unittest.TestCase):
             "lxc/update.sh", "config/get.sh", "lxc/get-target.sh", "runtime/record-fields.sh", "lxc/readiness.sh",
             "lxc/update/lifecycle.sh", "lxc/update/protection.sh", "lxc/update/stages.sh",
             "lxc/update/postflight.sh", "lxc/update/outcome.sh",
-            "lxc/get-state.sh", "workflows/check-requirements.sh",
+            "lxc/get-state.sh", "lxc/check-requirements.sh",
             "backup/lxc/create.sh",
             "lxc/recover.sh", "lxc/resources/temporary.sh", "lxc/resources/permanent.sh", "lxc/resources/decisions.sh", "postflight/reboot-required.sh", "apt/held-packages.sh", "lxc/update/os.sh",
             "lxc/update/application.sh", "lxc/update/hooks.sh", "lxc/script-files.sh",
