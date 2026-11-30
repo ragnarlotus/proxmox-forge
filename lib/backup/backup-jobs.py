@@ -7,6 +7,8 @@ import re
 import subprocess
 import sys
 
+from restore_data import snapshot_list_safe
+
 
 def is_false(value):
     return value is None or value is False or value == 0 or value == "" or value == "0"
@@ -182,10 +184,7 @@ def check_conflicts(jobs, node, create_backup, automatic_recovery, vmids):
                 capture_output=True, text=True, check=True,
             )
             snapshots = json.loads(snaps.stdout)
-            if not isinstance(snapshots, list) or any(
-                not isinstance(s, dict) or s.get("name") != "current"
-                for s in snapshots
-            ):
+            if not snapshot_list_safe(snapshots):
                 raise ValueError(
                     "automatic backup restore would destroy existing persistent snapshots; "
                     "review/remove them manually before updating"
