@@ -94,3 +94,7 @@ Current implementation deliberately enforces these rules:
 ### Resource authorization handoff
 
 Before launching a persistent LXC update, the outer CLI resolves the complete target set, checks recovery conflicts and obtains every resource decision while holding the global lock. The validated plan is stored in that same locked run state. The inner worker accepts it only from the verified independent service, with matching launcher run ID, command, effective configuration and selected VMIDs. Missing, changed or already consumed plans fail closed; no authorization is requested inside tmux. The worker revalidates recovery protection, consumes the plan under the lock and records the decisions in its run log. No reusable approval file or new CLI option is introduced.
+
+### CLI composition
+
+The public `forge` entry point resolves the checkout and loads internal Bash libraries in the same owning shell. `lib/cli/bootstrap.sh` handles startup and configuration policy; `lib/runtime/run-context.sh` owns lock acquisition, authenticated handoff, runtime state, cache and cleanup; `lib/logging/run.sh` records run start and completion; `lib/workflows/prepare-lxc.sh` freezes and authorizes the guest scope; `lib/cli/commands.sh` dispatches commands; `lib/cli/session.sh` coordinates the interactive prompt, persistent worker and compact presentation. These are sourced libraries, not independent executable entry points. The existing descriptor, traps, locked records and authoritative exit status are retained.
