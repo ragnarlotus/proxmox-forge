@@ -134,6 +134,8 @@ class ExactlyOnceTests(unittest.TestCase):
 
         paths = [
             "lxc/update.sh", "config/get.sh", "lxc/get-target.sh", "runtime/record-fields.sh", "lxc/readiness.sh",
+            "lxc/update/lifecycle.sh", "lxc/update/protection.sh", "lxc/update/stages.sh",
+            "lxc/update/postflight.sh", "lxc/update/outcome.sh",
             "lxc/get-state.sh", "workflows/check-requirements.sh",
             "backup/lxc/create.sh",
             "lxc/recover.sh", "lxc/resources.sh", "lxc/permanent-resources.sh", "lxc/resource-decisions.sh", "postflight/reboot-required.sh", "preflight/held-packages.sh", "lxc/update/os.sh",
@@ -146,7 +148,8 @@ class ExactlyOnceTests(unittest.TestCase):
         for path in paths:
             target = lib / path
             target.parent.mkdir(parents=True, exist_ok=True)
-            if path in ("lxc/update.sh", "lxc/readiness.sh", "runtime/record-fields.sh", "lxc/resource-decisions.sh", "lxc/script-files.sh", "results/record.sh", "results/log-analysis.py", "results/table.py", "notifications/send.py"):
+            if path in ("lxc/update/lifecycle.sh", "lxc/update/protection.sh", "lxc/update/stages.sh",
+                        "lxc/update/postflight.sh", "lxc/update/outcome.sh", "lxc/update.sh", "lxc/readiness.sh", "runtime/record-fields.sh", "lxc/resource-decisions.sh", "lxc/script-files.sh", "results/record.sh", "results/log-analysis.py", "results/table.py", "notifications/send.py"):
                 target.symlink_to(ROOT / "lib" / path)
             elif path == "results/application.sh":
                 target.write_text(
