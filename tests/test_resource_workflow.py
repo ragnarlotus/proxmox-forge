@@ -24,6 +24,9 @@ class ResourceWorkflowTests(unittest.TestCase):
         self.repo.mkdir()
         for path in (
             "forge", "forge.conf.default", "lib/config/get.sh",
+            "lib/cli/bootstrap.sh", "lib/cli/commands.sh", "lib/cli/session.sh",
+            "lib/runtime/run-context.sh", "lib/logging/run.sh",
+            "lib/workflows/prepare-lxc.sh",
             "lib/config/load.sh", "lib/config/validate.sh",
             "lib/runtime/require-context.sh", "lib/runtime/persistent.sh",
             "lib/runtime/persistent-worker.sh", "lib/lxc/resource-plan.sh", "lib/lxc/readiness.sh",
