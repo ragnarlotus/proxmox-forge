@@ -6,11 +6,13 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import unittest
 from io import StringIO
 from unittest.mock import patch
 
 HELPER = Path(__file__).resolve().parents[1] / "lib/backup/backup-jobs.py"
+sys.path.insert(0, str(HELPER.parent))
 SPEC = importlib.util.spec_from_file_location("forge_backup_jobs", HELPER)
 jobs = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(jobs)

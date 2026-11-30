@@ -86,7 +86,12 @@ When an OS, application, custom-script or health stage fails and
 `ROLLBACK_ON_FAILURE=true`, Forge uses **only** the exact newly created
 `vzdump` archive for automatic guest recovery. The guarded restore helper
 uses `pct restore --force`, preserves excluded storage-backed mount volumes,
-rechecks snapshot absence and restarts/revalidates the guest. A restored guest
+rechecks snapshot absence and restarts/revalidates the guest. The read-only Python
+helper `restore_data.py` validates and serializes the restore plan and shares
+the snapshot-list predicate with backup conflict preflight. The restore-time
+snapshot query remains separate and immediately precedes mutation. Native
+Proxmox configuration handling stays in Perl, and Bash retains the restore
+command, volume-preservation sequence and exit-code handling. A restored guest
 still reports its original failed update; succeeding at recovery never changes
 the primary exit status. Initially stopped explicitly selected guests are
 returned to stopped after the update/recovery attempt.
