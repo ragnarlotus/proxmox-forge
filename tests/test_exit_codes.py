@@ -156,7 +156,7 @@ class ExitCodeTests(unittest.TestCase):
         self.assertIn("application_update=success", result.stdout)
 
     def test_hook_phase_cannot_escape_configured_directory(self):
-        result = self.execute("lib/lxc/update/hooks.sh", "111", str(self.directory), "../update")
+        result = self.execute("lib/lxc/scripts/hooks.sh", "111", str(self.directory), "../update")
         self.assertNotEqual(result.returncode, 0, result.stderr)
         self.assertIn("unsupported hook phase", result.stderr)
         self.assertEqual(self.calls(), [])
@@ -171,7 +171,7 @@ class ExitCodeTests(unittest.TestCase):
             "printf 'unexpected-script\\n'\nexit 0\n", encoding="utf-8"
         )
         result = self.execute(
-            "lib/lxc/update/hooks.sh", "111",
+            "lib/lxc/scripts/hooks.sh", "111",
             str(self.directory / "hooks.d"), "update",
         )
         self.assertEqual(result.returncode, 42, result.stderr)
@@ -188,7 +188,7 @@ class ExitCodeTests(unittest.TestCase):
                 f"printf 'script-{i}\\n'\nexit 0\n", encoding="utf-8"
             )
         result = self.execute(
-            "lib/lxc/update/hooks.sh", "111",
+            "lib/lxc/scripts/hooks.sh", "111",
             str(self.directory / "hooks.d"), "update",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -205,7 +205,7 @@ class ExitCodeTests(unittest.TestCase):
         (target / "link.sh").symlink_to(target / "01-first.sh")
         (target / "directory.sh").mkdir()
         (target / "notes.txt").write_text("exit 99\n")
-        result = self.execute("lib/lxc/update/hooks.sh", "111",
+        result = self.execute("lib/lxc/scripts/hooks.sh", "111",
                               str(self.directory / "hooks.d"), "update")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), ["custom"] * 3)

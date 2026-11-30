@@ -119,7 +119,7 @@ exit 0
         scripts.mkdir(parents=True)
         (scripts / "custom.sh").write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
         result = self.run_guarded(
-            "lib/lxc/update/hooks.sh", "108", str(scripts.parent.parent), "update",
+            "lib/lxc/scripts/hooks.sh", "108", str(scripts.parent.parent), "update",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self.calls.read_text().splitlines()), 1)
@@ -129,7 +129,7 @@ exit 0
         scripts = self.root / "health" / "108"
         scripts.mkdir(parents=True)
         (scripts / "check.sh").write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
-        result = self.run_guarded("lib/lxc/health-scripts.sh", "108",
+        result = self.run_guarded("lib/lxc/scripts/health-scripts.sh", "108",
                                   str(scripts.parent))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self.calls.read_text().splitlines()), 1)

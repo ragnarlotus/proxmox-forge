@@ -133,14 +133,14 @@ class ExactlyOnceTests(unittest.TestCase):
         lib = self.root / "lib"
 
         paths = [
-            "lxc/update.sh", "config/get.sh", "lxc/get-target.sh", "runtime/record-fields.sh", "lxc/readiness.sh",
+            "lxc/update.sh", "config/get.sh", "lxc/targets/get-target.sh", "runtime/record-fields.sh", "lxc/checks/readiness.sh",
             "lxc/update/lifecycle.sh", "lxc/update/protection.sh", "lxc/update/stages.sh",
             "lxc/update/postflight.sh", "lxc/update/outcome.sh",
-            "lxc/get-state.sh", "lxc/check-requirements.sh",
+            "lxc/checks/get-state.sh", "lxc/checks/check-requirements.sh",
             "backup/lxc/create.sh",
             "lxc/recover.sh", "lxc/resources/temporary.sh", "lxc/resources/permanent.sh", "lxc/resources/decisions.sh", "postflight/reboot-required.sh", "apt/held-packages.sh", "lxc/update/os.sh",
-            "lxc/update/application.sh", "lxc/update/hooks.sh", "lxc/script-files.sh",
-            "lxc/update/fstrim.sh", "lxc/health.sh",
+            "lxc/update/application.sh", "lxc/scripts/hooks.sh", "lxc/scripts/script-files.sh",
+            "lxc/update/fstrim.sh", "lxc/checks/health.sh",
             "logging/init.sh", "logging/capture.sh", "logging/write.sh",
             "results/record.sh", "results/log-analysis.py", "ui/table.py", "results/apt.sh", "results/application.sh",
             "notifications/send.py",
@@ -149,7 +149,7 @@ class ExactlyOnceTests(unittest.TestCase):
             target = lib / path
             target.parent.mkdir(parents=True, exist_ok=True)
             if path in ("lxc/update/lifecycle.sh", "lxc/update/protection.sh", "lxc/update/stages.sh",
-                        "lxc/update/postflight.sh", "lxc/update/outcome.sh", "lxc/update.sh", "lxc/readiness.sh", "runtime/record-fields.sh", "lxc/resources/decisions.sh", "lxc/script-files.sh", "results/record.sh", "results/log-analysis.py", "ui/table.py", "notifications/send.py"):
+                        "lxc/update/postflight.sh", "lxc/update/outcome.sh", "lxc/update.sh", "lxc/checks/readiness.sh", "runtime/record-fields.sh", "lxc/resources/decisions.sh", "lxc/scripts/script-files.sh", "results/record.sh", "results/log-analysis.py", "ui/table.py", "notifications/send.py"):
                 target.symlink_to(ROOT / "lib" / path)
             elif path == "results/application.sh":
                 target.write_text(

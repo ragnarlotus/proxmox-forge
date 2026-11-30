@@ -155,7 +155,7 @@ class ResultAggregationTests(unittest.TestCase):
             "workflows/update-all/execute.sh": None,
             "config/get.sh": "config",
             "host/update.sh": "host",
-            "lxc/list-targets.sh": "list",
+            "lxc/targets/list-targets.sh": "list",
             "backup/lxc/conflicts.sh": "preflight",
             "preflight/lxc-capacity.sh": "capacity",
             "preflight/root-space.sh": "space",

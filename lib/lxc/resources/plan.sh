@@ -19,7 +19,7 @@ shift
   fail "LXC recovery conflicts must be checked before resource planning"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
-source "$script_dir/../readiness.sh" || fail "cannot load LXC readiness helper"
+source "$script_dir/../checks/readiness.sh" || fail "cannot load LXC readiness helper"
 source "$script_dir/../../config/get.sh" || fail "cannot load update availability configuration"
 source "$script_dir/../../applications/launcher.sh" || fail "cannot load application inspection helper"
 config_get "$script_dir/../../../forge.conf.default" || fail "cannot read update availability configuration"
@@ -28,7 +28,7 @@ check_application="${CONFIG[UPDATE_LXC_IF_APPLICATION_UPDATE]}"
 declare -A names=() initial_states=()
 declare -a ids=("$@")
 if [[ "${FORGE_LXC_SNAPSHOT_READY:-}" == initial ]]; then
-  source "$script_dir/../target-records.sh" || fail "cannot load target records"
+  source "$script_dir/../targets/target-records.sh" || fail "cannot load target records"
   forge_lxc_load_run_snapshot || fail "invalid initial LXC inventory"
 fi
 for vmid in "${ids[@]}"; do
@@ -37,7 +37,7 @@ for vmid in "${ids[@]}"; do
   if [[ "${FORGE_LXC_SNAPSHOT_READY:-}" == initial ]]; then
     record="${FORGE_INVENTORY_RECORDS[$vmid]:-}"
   else
-    record="$(bash "$script_dir/../get-target.sh" "$vmid")" ||
+    record="$(bash "$script_dir/../targets/get-target.sh" "$vmid")" ||
       fail "cannot resolve LXC $vmid before resource planning"
   fi
   pattern="^type=lxc vmid=$vmid name=([A-Za-z0-9][A-Za-z0-9_.-]*) state=(running|stopped) template=false$"
@@ -69,10 +69,10 @@ restore_vmid=""
 restore_guest() {
   [[ -n "$restore_vmid" ]] || return 0
   local state
-  state="$(bash "$script_dir/../get-state.sh" "$restore_vmid")" || return 1
+  state="$(bash "$script_dir/../checks/get-state.sh" "$restore_vmid")" || return 1
   if [[ "$state" == running ]]; then
     pct shutdown "$restore_vmid" </dev/null 200>&- >&2 || return 1
-    state="$(bash "$script_dir/../get-state.sh" "$restore_vmid")" || return 1
+    state="$(bash "$script_dir/../checks/get-state.sh" "$restore_vmid")" || return 1
   fi
   [[ "$state" == stopped ]] || return 1
   restore_vmid=""
@@ -101,7 +101,7 @@ for vmid in "${ids[@]}"; do
   else
     tr resource.plan.checking "index=$index" "total=${#ids[@]}" "vmid=$vmid" "name=$name" >&2 || exit 1
   fi
-  state="$(bash "$script_dir/../get-state.sh" "$vmid")" ||
+  state="$(bash "$script_dir/../checks/get-state.sh" "$vmid")" ||
     fail "cannot revalidate state of LXC $vmid"
   [[ "$state" == "$initial_state" ]] ||
     fail "LXC $vmid changed state before inspection; no update plan created"

@@ -45,10 +45,12 @@ class FunctionalHealthTests(unittest.TestCase):
         self.base = Path(self.temp.name)
         lxc = self.base / "lib" / "lxc"
         lxc.mkdir(parents=True)
-        (lxc / "health.sh").symlink_to(ROOT / "lib/lxc/health.sh")
-        (lxc / "health-scripts.sh").symlink_to(ROOT / "lib/lxc/health-scripts.sh")
-        (lxc / "script-files.sh").symlink_to(ROOT / "lib/lxc/script-files.sh")
-        (lxc / "get-state.sh").write_text(
+        (lxc / "checks").mkdir()
+        (lxc / "scripts").mkdir()
+        (lxc / "checks/health.sh").symlink_to(ROOT / "lib/lxc/checks/health.sh")
+        (lxc / "scripts/health-scripts.sh").symlink_to(ROOT / "lib/lxc/scripts/health-scripts.sh")
+        (lxc / "scripts/script-files.sh").symlink_to(ROOT / "lib/lxc/scripts/script-files.sh")
+        (lxc / "checks/get-state.sh").write_text(
             '#!/bin/bash\nprintf "%s\\n" "$FORGE_TEST_STATE"\n', encoding="utf-8",
         )
         config = self.base / "lib" / "config"
@@ -88,7 +90,7 @@ class FunctionalHealthTests(unittest.TestCase):
     def invoke(self, **extra):
         self.calls_path.unlink(missing_ok=True)
         result = subprocess.run(
-            ["bash", str(self.base / "lib/lxc/health.sh"), "111"],
+            ["bash", str(self.base / "lib/lxc/checks/health.sh"), "111"],
             cwd=self.base, env={**self.env, **extra},
             capture_output=True, text=True, check=False,
         )

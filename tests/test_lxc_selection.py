@@ -20,7 +20,7 @@ class SelectedLxcScopeTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix="forge-lxc-scope-")
         self.addCleanup(self.temp.cleanup)
         root = Path(self.temp.name)
-        scripts = root / "lib" / "lxc"
+        scripts = root / "lib" / "lxc" / "targets"
         scripts.mkdir(parents=True)
         self.config_dir = root / "pve" / "lxc"
         self.config_dir.mkdir(parents=True)
@@ -38,10 +38,10 @@ class SelectedLxcScopeTests(unittest.TestCase):
 
         # Exercise the shared production collector with isolated config files.
         self.script = scripts / "list-targets.sh"
-        self.script.symlink_to(ROOT / "lib/lxc/list-targets.sh")
-        (scripts / "get-target.sh").symlink_to(ROOT / "lib/lxc/get-target.sh")
-        (scripts / "exclusions.sh").symlink_to(ROOT / "lib/lxc/exclusions.sh")
-        original = (ROOT / "lib/lxc/target-records.sh").read_text(encoding="utf-8")
+        self.script.symlink_to(ROOT / "lib/lxc/targets/list-targets.sh")
+        (scripts / "get-target.sh").symlink_to(ROOT / "lib/lxc/targets/get-target.sh")
+        (scripts / "exclusions.sh").symlink_to(ROOT / "lib/lxc/targets/exclusions.sh")
+        original = (ROOT / "lib/lxc/targets/target-records.sh").read_text(encoding="utf-8")
         (scripts / "target-records.sh").write_text(
             original.replace("/etc/pve/lxc", str(self.config_dir)), encoding="utf-8")
 

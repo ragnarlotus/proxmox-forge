@@ -85,8 +85,8 @@ prepare_lxc_resource_plan() {
   elif [[ "${FORGE_UI_UNIFIED:-}" == true ]]; then
     printf 'preflight=check name=revalidate_scope\n'
   fi
-  source "$FORGE_DIR/lib/lxc/target-records.sh" || fail "cannot load LXC inventory helper"
-  source "$FORGE_DIR/lib/lxc/exclusions.sh" || fail "cannot load LXC exclusion helper"
+  source "$FORGE_DIR/lib/lxc/targets/target-records.sh" || fail "cannot load LXC inventory helper"
+  source "$FORGE_DIR/lib/lxc/targets/exclusions.sh" || fail "cannot load LXC exclusion helper"
   local target record vmid line plan="" mode=manual policy
   local -a selection_args=("${CONFIG[UPDATE_STOPPED_LXC]}" "${CONFIG[EXCLUDE]}")
   case "${1:-}:${2:-}" in

@@ -32,7 +32,7 @@ if [[ ! -d "$target_dir" ]]; then
 fi
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || fail "could not determine hook directory"
-source "$script_dir/../script-files.sh" || fail "could not load script helpers"
+source "$script_dir/script-files.sh" || fail "could not load script helpers"
 declare -a scripts=()
 forge_lxc_list_scripts "$target_dir" hook || fail "cannot enumerate $phase hooks"
 

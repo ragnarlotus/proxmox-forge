@@ -53,7 +53,7 @@ plan_update_stages() {
   # Freeze the hook phases before backup planning. Only pre-update and update
   # hooks may independently justify a backup; post-update hooks are conditional.
   if [[ "${CONFIG[RUN_HOOKS]}" == true ]]; then
-    source "$script_dir/script-files.sh" || finish_failed requirements 1 "cannot load script helpers"
+    source "$script_dir/scripts/script-files.sh" || finish_failed requirements 1 "cannot load script helpers"
     for phase in pre-update update post-update; do
       forge_lxc_has_hooks "${CONFIG[HOOKS_DIR]}/$vmid/$phase"
       case $? in
