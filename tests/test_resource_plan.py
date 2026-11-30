@@ -316,6 +316,42 @@ class ResourcePlanTests(unittest.TestCase):
         self.assertIn("7.5 GB", result.stderr)
         self.assertNotIn("CPU", result.stderr)
 
+    def test_spanish_table_preserves_exact_alignment_and_decision(self):
+        fields = ("current_cores=1 required_cores=2 current_memory_mb=1536 required_memory_mb=4096 "
+                  "current_disk=7.5G current_disk_bytes=8053063680 required_disk_gib=8")
+        en = self.invoke("100", PLAN_DEFICIENT="100", PLAN_RESOURCE_FIELDS=fields)
+        es = self.invoke("100", PLAN_DEFICIENT="100", PLAN_RESOURCE_FIELDS=fields, FORGE_LANGUAGE="es")
+        self.assertEqual(self.decisions(en), self.decisions(es))
+        self.assertIn(
+            "El LXC 100 (guest100) tiene recursos insuficientes\n\n"
+            "           CPU  RAM      Almacenamiento\n"
+            "Actual     1    1536 MB  7.5 GB\n"
+            "Requerido  2    4 GB     8 GB\n\n",
+            es.stderr,
+        )
+        self.assert_restored()
+
+    def test_renderer_keeps_storage_units_and_rejects_invalid_columns(self):
+        renderer = ROOT / "lib/i18n/resource-table.py"
+        for value, expected in (("512", "512 B"), ("512K", "512 KB"),
+                                ("512M", "512 MB"), ("7.5G", "7.5 GB"),
+                                ("1.25T", "1.25 TB")):
+            with self.subTest(value=value):
+                result = subprocess.run(
+                    ["python3", str(renderer), "100", "guest100", "storage", value, "2048"],
+                    env=self.env, text=True, capture_output=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(expected, result.stdout)
+        for columns in ([], ["unknown", "1", "2"], ["cpu", "1"],
+                        ["cpu", "1", "2", "cpu", "1", "2"]):
+            result = subprocess.run(
+                ["python3", str(renderer), "100", "guest100", *columns],
+                env=self.env, text=True, capture_output=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+
     def test_noninteractive_manual_cannot_authorize(self):
         result = self.invoke("100", PLAN_DEFICIENT="100")
         self.assertEqual(self.decisions(result)[0]["decision"], "skip")
