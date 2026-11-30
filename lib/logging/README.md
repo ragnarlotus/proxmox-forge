@@ -79,3 +79,5 @@ Forge filters only the terminal `CSI 3 J` sequence that clears scrollback. This 
 The persistent log receives a sanitized copy: ANSI control sequences are removed and carriage-return progress is collapsed so the log contains the final visible state instead of a separate fake line for every progress percentage.
 
 Command stdout and stderr are captured as one combined terminal/log stream, while the command's real exit code remains authoritative.
+
+The read-only `lib/results/log-analysis.py` parser extracts confirmed application version transitions and bounded stage diagnostics from sanitized logs. Both consumers share stage-boundary recognition; the result retains the first four and last eight diagnostic lines, with a 500-character limit per line. The original logs and primary update exit code remain authoritative.
