@@ -81,48 +81,19 @@ forge_app_detect_slug() {
 
 # Parse an already-read launcher; distinguish unrelated scripts (2) from
 # malformed official launchers (1). The version probe treats both as unknown.
-forge_app_parse_slug() {
-  local script="$1" matches
-  # Current generated launchers use variables rather than an expanded ct/*.sh
-  # URL. Never source or execute a launcher to learn its application identity.
-  if grep -Fxq '# Community-Scripts update entrypoint (generated - do not edit by hand).' <<< "$script"; then
-    local slug_line name_line slug name
-    [[ "$(grep -c '^export SCRIPT_SLUG=' <<< "$script")" == 1 ]] || return 1
-    [[ "$(grep -c '^export UPDATE_SCRIPT_NAME=' <<< "$script")" == 1 ]] || return 1
-    [[ "$(grep -c '^export COMMUNITY_SCRIPTS_URL=' <<< "$script")" == 1 ]] || return 1
-    [[ "$(grep -Fxc 'export COMMUNITY_SCRIPTS_URL="https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main"' <<< "$script")" == 1 ]] || return 1
-    [[ "$script" == *'${COMMUNITY_SCRIPTS_URL}/ct/${UPDATE_SCRIPT_NAME}.sh'* ]] || return 1
-
-    slug_line="$(grep -E '^export SCRIPT_SLUG="[a-z0-9_-]+"$' <<< "$script")" || return 1
-    name_line="$(grep -E '^export UPDATE_SCRIPT_NAME="[a-z0-9_-]+"$' <<< "$script")" || return 1
-    slug="${slug_line#export SCRIPT_SLUG=\"}"
-    slug="${slug%\"}"
-    name="${name_line#export UPDATE_SCRIPT_NAME=\"}"
-    name="${name%\"}"
-    [[ "$slug" == "$name" ]] || return 1
-    printf '%s\n' "$slug"
-    return 0
+forge_app_parse_metadata() {
+  local mode="$1" script="$2" source_file="${BASH_SOURCE[0]}" parser
+  if [[ "$source_file" == */* ]]; then
+    parser="${source_file%/*}/application-metadata.py"
+  else
+    parser="./application-metadata.py"
   fi
-
-  # A recognizable official repository with an unsupported launcher layout
-  # is a detection error, not evidence of a third-party updater.
-  if ! grep -Eq '(community-scripts/ProxmoxVE|tteck/Proxmox)' <<< "$script"; then
-    return 2
-  fi
-  matches="$(printf '%s\n' "$script" |
-    grep -Eo 'https?://(raw\.githubusercontent\.com/(community-scripts/ProxmoxVE|tteck/Proxmox)/((refs/heads/)?main)|github\.com/(community-scripts/ProxmoxVE|tteck/Proxmox)/raw/main)/ct/[a-z0-9_-]+\.sh' |
-    sed -E 's@^.*/ct/([a-z0-9_-]+)\.sh$@\1@' | LC_ALL=C sort -u)" || return 1
-  [[ -n "$matches" && "$matches" != *$'\n'* ]] || return 1
-  printf '%s\n' "$matches"
+  [[ -r "$parser" ]] || return 1
+  python3 "$parser" "$mode" 200>&- <<< "$script"
 }
 
-# Retrieve application URLs from the official Community Scripts definition,
-# never from a hardcoded slug-to-repository mapping. Do not execute downloaded
-# shell code: parse only metadata comments near the beginning of the script.
-# This is called only for a verified successful application version change.
-forge_app_valid_url() {
-  local pattern='^https?://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?(/[A-Za-z0-9._~/%+?=&#:@,;!-]*)?$'
-  [[ "$1" =~ $pattern ]]
+forge_app_parse_slug() {
+  forge_app_parse_metadata launcher "$1"
 }
 
 # All three consumers use the same canonical Community Scripts definition.
@@ -217,38 +188,14 @@ forge_app_definition() {
   return 1
 }
 
+# Inspect metadata only after a verified successful application version change.
 forge_app_repository() {
-  local slug="$1" script line source_url="" github_url="" url
-  local source_pattern='^#[[:space:]]*Source:[[:space:]]*(https?://[^[:space:]|]+)'
-  local github_pattern='(^|[[:space:]|])Github:[[:space:]]*(https?://[^[:space:]|]+)'
-  local line_count=0
-
+  local slug="$1" script url
   script="$(forge_app_definition "$slug" 2>/dev/null)" || {
     printf '%s\n' '-'
     return 0
   }
-
-  while IFS= read -r line; do
-    ((line_count += 1))
-    (( line_count <= 40 )) || break
-    [[ "$line" == \#* ]] || continue
-
-    if [[ -z "$source_url" && "$line" =~ $source_pattern ]]; then
-      source_url="${BASH_REMATCH[1]}"
-    fi
-    if [[ -z "$github_url" && "$line" =~ $github_pattern ]]; then
-      github_url="${BASH_REMATCH[2]}"
-    fi
-  done <<<"$script"
-
-  # Explicit Github wins when valid. If absent or malformed, use Source.
-  # If neither yields a safe HTTP(S) URL, keep the missing-value marker.
-  url="-"
-  if forge_app_valid_url "$github_url"; then
-    url="$github_url"
-  elif forge_app_valid_url "$source_url"; then
-    url="$source_url"
-  fi
+  url="$(forge_app_parse_metadata repository "$script")" || url=-
   printf '%s\n' "$url"
 }
 

@@ -82,6 +82,10 @@ incomplete resource values return an error rather than guessing. Only the
 canonical Community Scripts repository is used; no application code is
 evaluated on the Proxmox host. The evaluated declarations have the same
 upstream-code trust requirement as Community Scripts updates.
+The read-only Python parser `lib/results/application-metadata.py` extracts
+launcher identity, repository comments and resource declaration boundaries.
+Bash retains guest inspection, definition fetching/caching and the existing
+guest-only evaluation of the extracted declarations.
 
 On success the helper returns three validated lines: `APP_DEFAULT_CPU`
 (vCPU), `APP_DEFAULT_RAM` (MiB) and `APP_DEFAULT_DISK` (GiB). These are
