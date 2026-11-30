@@ -21,7 +21,7 @@ shift
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 source "$script_dir/readiness.sh" || fail "cannot load LXC readiness helper"
 source "$script_dir/../config/get.sh" || fail "cannot load update availability configuration"
-source "$script_dir/../results/application.sh" || fail "cannot load application inspection helper"
+source "$script_dir/../applications/launcher.sh" || fail "cannot load application inspection helper"
 config_get "$script_dir/../../forge.conf.default" || fail "cannot read update availability configuration"
 check_packages="${CONFIG[UPDATE_LXC_IF_PACKAGES_UPDATE]}"
 check_application="${CONFIG[UPDATE_LXC_IF_APPLICATION_UPDATE]}"

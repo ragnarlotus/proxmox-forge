@@ -8,7 +8,9 @@ package_status="${2:-unchecked}"
 mode="${3:-availability}"
 [[ "$package_status" =~ ^(0|1|2|unchecked)$ && "$mode" =~ ^(availability|version-only)$ ]] || exit 2
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 2
-source "$script_dir/../results/application.sh" || exit 2
+source "$script_dir/launcher.sh" || exit 2
+source "$script_dir/definitions.sh" || exit 2
+source "$script_dir/versions.sh" || exit 2
 launcher="${4:-}"
 if [[ -z "$launcher" ]]; then
   launcher="$(forge_app_inspect_launcher "$vmid")" || exit 2
@@ -32,7 +34,7 @@ apt_metadata=""
 if [[ "$package_status" == unchecked ]]; then
   case "$slug" in
     debian|audiobookshelf|plex|wireguard)
-      apt_metadata="$(bash "$script_dir/package-updates.sh" "$vmid")"
+      apt_metadata="$(bash "$script_dir/../preflight/package-updates.sh" "$vmid")"
       case $? in
         0) package_status=0 ;;
         1) package_status=1 ;;
@@ -45,7 +47,7 @@ fi
 observation=""
 rc=2
 if definition="$(forge_app_definition "$slug" 2>/dev/null)"; then
-  observation="$(python3 "$script_dir/application-releases.py" "$vmid" "$slug" "$package_status" 200>&- <<< "$definition")"
+  observation="$(python3 "$script_dir/releases.py" "$vmid" "$slug" "$package_status" 200>&- <<< "$definition")"
   rc=$?
 fi
 kind="" observed=""

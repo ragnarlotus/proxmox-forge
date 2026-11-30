@@ -1,0 +1,78 @@
+#!/bin/bash
+# Read installed versions from native guest probes or verified release markers.
+# Read-only library sourced by guarded Forge components.
+
+forge_app_probe() {
+  local vmid="$1" slug="$2" output state version
+  [[ "$vmid" =~ ^[0-9]+$ ]] || return 1
+  case "$slug" in
+    plex)             output="$(pct exec "$vmid" -- dpkg-query -W '-f=${db:Status-Abbrev}\t${Version}\n' plexmediaserver </dev/null 200>&- 2>/dev/null)" || return 1 ;;
+    audiobookshelf)   output="$(pct exec "$vmid" -- dpkg-query -W '-f=${db:Status-Abbrev}\t${Version}\n' audiobookshelf </dev/null 200>&- 2>/dev/null)" || return 1 ;;
+    caddy)            output="$(pct exec "$vmid" -- caddy version </dev/null 200>&- 2>/dev/null)" || return 1 ;;
+    pihole)           output="$(pct exec "$vmid" -- /usr/local/bin/pihole -v </dev/null 200>&- 2>/dev/null)" || return 1 ;;
+    vaultwarden)      output="$(pct exec "$vmid" -- /opt/vaultwarden/bin/vaultwarden --version </dev/null 200>&- 2>/dev/null)" ||
+                        output="$(pct exec "$vmid" -- /usr/bin/vaultwarden --version </dev/null 200>&- 2>/dev/null)" || return 1 ;;
+    docmost)          output="$(pct exec "$vmid" -- node -p "require('/opt/docmost/apps/server/package.json').version" </dev/null 200>&- 2>/dev/null)" || return 1 ;;
+    immich)           output="$(pct exec "$vmid" -- node -p "require('/opt/immich/app/package.json').version" </dev/null 200>&- 2>/dev/null)" || return 1 ;;
+    *) return 1 ;;
+  esac
+  case "$slug" in
+    plex|audiobookshelf)
+      [[ "$output" == *$'\t'* && "$output" != *$'\n'* ]] || return 1
+      state="${output%%$'\t'*}"
+      version="${output#*$'\t'}"
+      [[ "$state" == ii* ]] || return 1
+      ;;
+    caddy)
+      [[ "$output" =~ ^(v[0-9][A-Za-z0-9._+~-]*)([[:space:]]|$) ]] || return 1
+      version="${BASH_REMATCH[1]}"
+      ;;
+    pihole)
+      [[ "$output" =~ (^|$'\n')Core[[:space:]]version[[:space:]]is[[:space:]](v[0-9][A-Za-z0-9._+~-]*) ]] || return 1
+      version="${BASH_REMATCH[2]}"
+      ;;
+    vaultwarden)
+      # The executable prints its main version on the first line and may
+      # follow it with independent Web-Vault information or warnings.
+      local first_line
+      first_line="${output%%$'\n'*}"
+      [[ "$first_line" =~ ^[Vv]aultwarden[[:space:]]+(v?[0-9][A-Za-z0-9._+~-]*)$ ]] || return 1
+      version="${BASH_REMATCH[1]}"
+      ;;
+    docmost|immich)
+      [[ "$output" != *$'\n'* ]] || return 1
+      version="$output"
+      ;;
+  esac
+  [[ "$version" =~ ^v?[0-9][A-Za-z0-9._+~:-]*$ ]] || return 1
+  printf '%s\n' "$version"
+}
+
+# Community Scripts' check_for_gh_release stores the installed release in
+# /root/.<app>. Use the verified launcher slug as the marker name.
+# Missing/unparseable files remain unknown. Never execute a script to inspect.
+forge_app_marker_version() {
+  local vmid="$1" slug="$2" output
+  [[ "$vmid" =~ ^[0-9]+$ && "$slug" =~ ^[a-z0-9_-]+$ ]] || return 1
+  output="$(pct exec "$vmid" -- cat "/root/.$slug" </dev/null 200>&- 2>/dev/null)" || return 1
+  [[ "$output" =~ ^v?[0-9][A-Za-z0-9._+~:-]*$ ]] || return 1
+  printf '%s\n' "$output"
+}
+
+# Prefer the same installed-version adapters used by final results. A native
+# probe already performed by preflight is authoritative; a release marker is
+# only a fallback. A reported missing marker must not be read a second time.
+forge_app_read_version() {
+  local vmid="$1" slug="$2" kind="${3:-}" version="${4:-}"
+  if [[ "$kind" == probe && "$version" =~ ^v?[0-9][A-Za-z0-9._+~:-]{0,127}$ ]]; then
+    printf '%s\n' "$version"
+    return 0
+  fi
+  forge_app_probe "$vmid" "$slug" && return 0
+  if [[ "$kind" == marker ]]; then
+    [[ "$version" =~ ^v?[0-9][A-Za-z0-9._+~:-]{0,127}$ ]] || return 1
+    printf '%s\n' "$version"
+  else
+    forge_app_marker_version "$vmid" "$slug"
+  fi
+}
