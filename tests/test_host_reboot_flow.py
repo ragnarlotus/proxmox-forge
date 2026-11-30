@@ -68,7 +68,7 @@ class HostRebootFlowTests(unittest.TestCase):
             "config/get.sh": "config",
             "host/check-requirements.sh": "requirements",
             "backup/host/create.sh": "backup",
-            "host/update/os.sh": "os",
+            "apt/update.sh": "os",
             "apt/held-packages.sh": "held",
             "postflight/reboot-required.sh": "reboot",
             "logging/init.sh": "init",

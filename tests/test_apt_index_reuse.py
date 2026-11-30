@@ -41,9 +41,8 @@ class AptIndexReuseTests(unittest.TestCase):
         for path in ("/etc/apt", "/var/lib/apt/lists", "/usr/share/keyrings"):
             source = source.replace(path, str(self.root) + path)
         self.fingerprint.write_text(source)
-        self.os = self.root / "lib/lxc/update/os.sh"
-        self.os.parent.mkdir(parents=True)
-        self.os.symlink_to(ROOT / "lib/lxc/update/os.sh")
+        self.packages = self.root / "lib/apt/update.sh"
+        self.packages.symlink_to(ROOT / "lib/apt/update.sh")
         (self.root / "lib/results").symlink_to(ROOT / "lib/results")
         (self.root / "lib/runtime").symlink_to(ROOT / "lib/runtime")
         (self.root / "lib/applications").symlink_to(ROOT / "lib/applications")
@@ -118,7 +117,7 @@ esac
         token = self.refresh()
         # APT's lock file is not package data.
         (self.lists / "lock").write_text("ignored")
-        result = self.invoke(self.os, "111", "apt", token)
+        result = self.invoke(self.packages, "111", "apt", token)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("apt_index_refresh=reused", result.stdout)
         self.assertEqual(self.updates(), ["-o APT::Update::Error-Mode=any update"])
@@ -141,7 +140,7 @@ esac
                 self.calls.unlink(missing_ok=True)
                 token = self.refresh()
                 change()
-                result = self.invoke(self.os, "111", "apt", token, **env)
+                result = self.invoke(self.packages, "111", "apt", token, **env)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertNotIn("apt_index_refresh=reused", result.stdout)
                 self.assertEqual(self.updates(), ["-o APT::Update::Error-Mode=any update", "update"])
@@ -160,7 +159,7 @@ esac
     def test_no_or_invalid_evidence_preserves_existing_refresh(self):
         for args in ((), ("invalid",)):
             self.calls.unlink(missing_ok=True)
-            result = self.invoke(self.os, "111", "apt", *args)
+            result = self.invoke(self.packages, "111", "apt", *args)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.updates(), ["update"])
 
@@ -171,7 +170,7 @@ esac
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertRegex(result.stdout.strip(), r"^unknown apt_index=[0-9a-f]{64}:[0-9a-f]{64}$")
         token = result.stdout.strip().split("=", 1)[1]
-        result = self.invoke(self.os, "111", "apt", token)
+        result = self.invoke(self.packages, "111", "apt", token)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.updates(), ["-o APT::Update::Error-Mode=any update"])
 

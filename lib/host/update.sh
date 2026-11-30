@@ -30,7 +30,7 @@ lib_dir="$(cd "$script_dir/.." && pwd)" || fail "could not determine lib directo
 config_get_script="$lib_dir/config/get.sh"
 requirements_script="$script_dir/check-requirements.sh"
 backup_create_script="$lib_dir/backup/host/create.sh"
-os_update_script="$script_dir/update/os.sh"
+packages_update_script="$lib_dir/apt/update.sh"
 held_packages_script="$lib_dir/apt/held-packages.sh"
 reboot_script="$lib_dir/postflight/reboot-required.sh"
 log_init_script="$lib_dir/logging/init.sh"
@@ -44,7 +44,7 @@ for helper in \
   "$config_get_script" \
   "$requirements_script" \
   "$backup_create_script" \
-  "$os_update_script" \
+  "$packages_update_script" \
   "$held_packages_script" \
   "$reboot_script" \
   "$log_init_script" \
@@ -193,16 +193,16 @@ else
 fi
 
 FORGE_APT_ACTIVE=true
-bash "$log_capture_script" "$log_file" os_update -- \
-  bash "$os_update_script"
+bash "$log_capture_script" "$log_file" packages_update -- \
+  bash "$packages_update_script" host
 stage_result=$?
 
 # Diagnose only held packages with pending candidate upgrades using refreshed
-# APT lists, even if the OS update failed. A failed inspection is nonfatal.
+# APT lists, even if the package update failed. A failed inspection is nonfatal.
 forge_apt_inspect_held host "$log_file" "$log_capture_script" "$log_write_script" "$held_packages_script"
 
 if (( stage_result != 0 )); then
-  finish_failed os_update "$stage_result"
+  finish_failed packages_update "$stage_result"
 fi
 
 if [[ "${CONFIG[HEALTH_CHECK]}" == true ]]; then

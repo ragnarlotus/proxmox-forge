@@ -203,6 +203,25 @@ class HistoryTests(unittest.TestCase):
         listing = self.query("history")
         self.assertIn("duration=45 m 0 s", listing.stdout)
 
+    def test_package_stage_names_in_retained_and_new_logs(self):
+        host = record("HOST", type_="host", name=FQDN,
+                      before="-", after="-", apt="5")
+        for stage in ("os_update", "packages_update"):
+            with self.subTest(stage=stage):
+                content = self.fixture().replace(host + "\n", "\n".join([
+                    "2026-10-15T09:00:05+02:00 level=INFO event=target_update_start type=host",
+                    f"2026-10-15T09:00:06+02:00 level=INFO event=stage_start stage={stage}",
+                    f"2026-10-15T09:00:16+02:00 level=INFO event=stage_end stage={stage} status=success exit_code=0 duration_seconds=10",
+                    "2026-10-15T09:00:17+02:00 level=INFO event=target_update_end type=host status=success duration_seconds=12",
+                    host,
+                ]) + "\n")
+                self.store(self.newer, content)
+                result = self.query("status", "--json")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["targets"][0]["stages"], [
+                    {"name": stage, "status": "success", "duration_seconds": 10},
+                ])
+
     def test_f146_hour_minute_second_format_preserves_json_seconds(self):
         content = self.fixture().replace(
             f"run_id={self.newer} exit_code=1\n",

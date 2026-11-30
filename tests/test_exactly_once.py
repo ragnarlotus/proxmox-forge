@@ -65,7 +65,7 @@ elif name == "temporary.sh":
 else:
     components = {
         "create.sh": "backup",
-        "os.sh": "os",
+        "update.sh": "os",
         "application.sh": "application",
         "hooks.sh": "custom",
         "health.sh": "health",
@@ -138,7 +138,7 @@ class ExactlyOnceTests(unittest.TestCase):
             "lxc/update/postflight.sh", "lxc/update/outcome.sh",
             "lxc/checks/get-state.sh", "lxc/checks/check-requirements.sh",
             "backup/lxc/create.sh",
-            "lxc/recover.sh", "lxc/resources/temporary.sh", "lxc/resources/permanent.sh", "lxc/resources/decisions.sh", "postflight/reboot-required.sh", "apt/held-packages.sh", "lxc/update/os.sh",
+            "lxc/recover.sh", "lxc/resources/temporary.sh", "lxc/resources/permanent.sh", "lxc/resources/decisions.sh", "postflight/reboot-required.sh", "apt/held-packages.sh", "apt/update.sh",
             "lxc/update/application.sh", "lxc/scripts/hooks.sh", "lxc/scripts/script-files.sh",
             "lxc/update/fstrim.sh", "lxc/checks/health.sh",
             "logging/init.sh", "logging/capture.sh", "logging/write.sh",
@@ -437,9 +437,9 @@ class ExactlyOnceTests(unittest.TestCase):
         self.assertNotIn("post-hook", steps)
         self.assertIn("apt_upgraded=0", result.stdout)
         backup = next(i for i, c in enumerate(calls) if c["component"] == "backup")
-        os_update = next(i for i, c in enumerate(calls) if c["component"] == "os")
+        packages_update = next(i for i, c in enumerate(calls) if c["component"] == "os")
         self.assertLess(backup, reads[0])
-        self.assertLess(reads[0], os_update)
+        self.assertLess(reads[0], packages_update)
 
     def test_package_snapshots_refresh_after_hooks_and_custom_health(self):
         state = self.real_package_observations()
@@ -563,7 +563,7 @@ class ExactlyOnceTests(unittest.TestCase):
         self.assertIn("type=lxc vmid=111 name=share state=running", result.stdout)
         for stage in (
             "lifecycle_start", "backup", "snapshot", "resource_apply",
-            "os_update", "held_packages", "application_update",
+            "packages_update", "held_packages", "application_update",
             "hooks_pre_update", "hooks_update", "hooks_post_update", "resource_restore", "health", "fstrim",
             "lifecycle_stop",
         ):
@@ -709,7 +709,7 @@ class ExactlyOnceTests(unittest.TestCase):
                     "result_target type=lxc vmid=111 name=share selected=true attempted=true status=ERROR reason=update_failed exit_code=42",
                     result.stdout,
                 )
-                reported_stage = {"os": "os_update", "application": "application_update",
+                reported_stage = {"os": "packages_update", "application": "application_update",
                                   "custom": "hooks_update"}.get(stage, stage)
                 self.assertIn(
                     f"Forge update summary: LXC 111 FAILED at {reported_stage} (exit code 42).",
@@ -777,7 +777,7 @@ class ExactlyOnceTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 42, result.stderr)
         self.assertEqual(steps.count("recover"), 1)
-        self.assertIn("failed_stage=os_update recovery=failed:42", result.stdout)
+        self.assertIn("failed_stage=packages_update recovery=failed:42", result.stdout)
         self.assertIn("recovery%20failed%20%28exit%2042%29", result.stdout)
 
     def test_f224_nonfatal_warning_does_not_change_success(self):

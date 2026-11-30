@@ -116,25 +116,25 @@ execute_update_stages() {
 
   if [[ "${CONFIG[UPDATE_LXC_PACKAGES]}" == true ]]; then
     FORGE_APT_ACTIVE=true
-    os_args=("$vmid" "$package_manager")
+    packages_args=("$vmid" "$package_manager")
     # An unconditional pre-update hook may have changed repositories, indexes
     # or package state. Never pass reuse evidence across that boundary.
     if [[ "${hook_planned[pre-update]}" != true && -n "$preflight_apt_index" ]]; then
-      os_args+=("$preflight_apt_index")
+      packages_args+=("$preflight_apt_index")
     fi
-    bash "$log_capture_script" "$log_file" os_update -- \
-      bash "$os_update_script" "${os_args[@]}"
+    bash "$log_capture_script" "$log_file" packages_update -- \
+      bash "$packages_update_script" "${packages_args[@]}"
     stage_result=$?
 
     # Inspect only held APT packages with pending upgrades (current APT lists).
     # This is informational and cannot prove why a Community Script failed.
     forge_apt_inspect_held "$vmid" "$log_file" "$log_capture_script" "$log_write_script" "$held_packages_script"
     if (( stage_result != 0 )); then
-      run_recovery os_update "$stage_result"
-      finish_failed os_update "$stage_result"
+      run_recovery packages_update "$stage_result"
+      finish_failed packages_update "$stage_result"
     fi
   else
-    record_skipped_stage os_update disabled
+    record_skipped_stage packages_update disabled
     if [[ "$application_update_planned" == true ]]; then
       # Inspect only held APT packages with pending upgrades (current APT lists).
       # This is informational and cannot prove why a Community Script failed.

@@ -29,7 +29,7 @@ case "$(basename "$0")" in
   write.sh) : ;;
   check-requirements.sh) : ;;
   create.sh) printf '%s\n' 'backup=success type=host path=/tmp/mock.tgz' ;;
-  os.sh)
+  update.sh)
     if [[ "$FORGE_TEST_OS_FAILURE" == true ]]; then
       printf 'ERROR: actual package dependency failure\n' >&2
       exit 42
@@ -67,7 +67,7 @@ class HostResultDetailsTests(unittest.TestCase):
 
         paths = [
             "host/update.sh", "host/check-requirements.sh",
-            "backup/host/create.sh", "host/update/os.sh",
+            "backup/host/create.sh", "apt/update.sh",
             "apt/held-packages.sh", "postflight/reboot-required.sh",
             "logging/init.sh", "logging/capture.sh", "logging/write.sh",
             "results/record.sh", "results/log-analysis.py", "ui/table.py", "results/apt.sh", "results/host-software.sh", "config/get.sh",
@@ -136,10 +136,10 @@ class HostResultDetailsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 42, result.stderr)
         self.assertEqual(row["status"], "ERROR")
         self.assertEqual(row["exit_code"], "42")
-        self.assertEqual(row["failed_stage"], "os_update")
+        self.assertEqual(row["failed_stage"], "packages_update")
         self.assertEqual(row["recovery"], "-")
         self.assertIn(
-            "ERROR: os_update (exit 42): actual package dependency failure",
+            "ERROR: packages_update (exit 42): actual package dependency failure",
             detail,
         )
         self.assertIn("WARNING: held-package inspection failed (exit 7)", detail)
@@ -175,7 +175,7 @@ class HostResultDetailsTests(unittest.TestCase):
         content = mail.read_text(encoding="utf-8")
         self.assertIn("To: root\n", content)
         self.assertIn("Subject: [Proxmox Forge] [MANUAL] FAILED", content)
-        self.assertIn("ERROR: os_update (exit 42): actual package dependency failure",
+        self.assertIn("ERROR: packages_update (exit 42): actual package dependency failure",
                       content)
         self.assertEqual(failed.stdout.count("Forge final results"), 1)
 

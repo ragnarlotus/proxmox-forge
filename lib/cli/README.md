@@ -81,7 +81,7 @@ Interactive manual host, single-LXC and bulk updates show a compact live dashboa
 completed targets, a stage-based progress percentage, current stage, elapsed time
 and relevant warnings/errors. Each LXC contributes 14 fixed stage milestones:
 executed and explicitly skipped stages count as completed work exactly once.
-The host contributes five milestones: requirements, backup, os_update,
+The host contributes five milestones: requirements, backup, packages_update,
 held_packages and health. Each target contributes its completed stage fraction,
 counting failed stages once; recovery-only activities are excluded. The percent
 reflects completed work, not remaining time. The host and each LXC count as

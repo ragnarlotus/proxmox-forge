@@ -13,7 +13,7 @@ RENDERER = Path(__file__).resolve().parents[1] / "lib/ui/table.py"
 HEADING = "Failed and blocked targets ("
 
 
-def row(vmid, status, *, name=None, detail=None, stage="os_update",
+def row(vmid, status, *, name=None, detail=None, stage="packages_update",
         exit_code="42", reason=None, recovery="-", type_="lxc"):
     kwargs = dict(
         vmid=vmid, type_=type_, name=name or ("test-host" if type_ == "host" else f"guest{vmid}"),
@@ -92,7 +92,7 @@ class FailedTargetSummaryTests(unittest.TestCase):
     def test_failures_and_blocked_are_distinct_and_ordered(self):
         result = self.render([
             row("HOST", "ERROR", type_="host", name="bv.deulo.com",
-                detail="ERROR: os_update (exit 7): apt dependency error", exit_code="7"),
+                detail="ERROR: packages_update (exit 7): apt dependency error", exit_code="7"),
             row("100", "NOT_RUN", detail="NOT RUN: host update failed",
                 reason="host_update_failed"),
             row("101", "SKIPPED"),
@@ -109,7 +109,7 @@ class FailedTargetSummaryTests(unittest.TestCase):
         self.assertNotIn("excluded by configuration", summary)
         self.assertLess(summary.index("  HOST |"), summary.index("  100 |"))
         self.assertLess(summary.index("  100 |"), summary.index("  111 |"))
-        self.assertIn("Detail: ERROR: os_update (exit 7): apt dependency error", summary)
+        self.assertIn("Detail: ERROR: packages_update (exit 7): apt dependency error", summary)
         self.assertEqual(summary.count("NOT RUN: host update failed"), 2)
 
     def test_recovery_failure_does_not_hide_primary_failure(self):
@@ -130,14 +130,14 @@ class FailedTargetSummaryTests(unittest.TestCase):
 
     def test_multiple_errors_cannot_share_or_swap_diagnostics(self):
         result = self.render([
-            row("100", "ERROR", exit_code="23", stage="os_update",
-                detail="ERROR: os_update (exit 23): package lock"),
+            row("100", "ERROR", exit_code="23", stage="packages_update",
+                detail="ERROR: packages_update (exit 23): package lock"),
             row("110", "ERROR", exit_code="42", stage="application_update",
                 detail="ERROR: application_update (exit 42): repository unavailable"),
         ])
         self.assertEqual(result.returncode, 0)
         summary = self.failure_section(result.stdout)
-        self.assertIn("  100 | guest100 | ERROR\n    Detail: ERROR: os_update (exit 23): package lock",
+        self.assertIn("  100 | guest100 | ERROR\n    Detail: ERROR: packages_update (exit 23): package lock",
                       summary)
         self.assertIn("  110 | guest110 | ERROR\n    Detail: ERROR: application_update (exit 42): repository unavailable",
                       summary)
@@ -198,7 +198,7 @@ class FailedTargetSummaryTests(unittest.TestCase):
         self.assertEqual(summary.count("Failed and blocked targets"), 1)
 
     def test_long_errors_remain_readable_and_not_truncated(self):
-        detail = "ERROR: os_update (exit 42): " + "cannot resolve dependency " * 15
+        detail = "ERROR: packages_update (exit 42): " + "cannot resolve dependency " * 15
         result = self.render([row("110", "ERROR", detail=detail)], width=70)
         self.assertEqual(result.returncode, 0, result.stderr)
         summary = self.failure_section(result.stdout)

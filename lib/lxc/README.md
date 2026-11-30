@@ -20,7 +20,7 @@ validate configuration and resolve exact target/current state
 → same-run vzdump recovery backup according to the configured Proxmox job
 → optional temporary update CPU/RAM limits
 → pre-update hooks
-→ OS/package update
+→ Package update
 → application update
 → update hooks
 → post-update hooks (only on verified built-in changes)
@@ -49,7 +49,7 @@ When any mutating LXC stage is enabled, `CREATE_BACKUP_BEFORE_LXC_UPDATE=true` i
 
 ## Explicitly held APT packages (F022)
 
-After the LXC APT update stage, Forge queries `apt-mark showhold` inside the guest, checks installed versus APT candidate versions with `apt-cache policy` and `dpkg --compare-versions`, and warns **only** when a held package has a newer candidate. Successful `apt-get update` refreshes the candidate data. If the APT stage fails, results are diagnostic context (the package lists might be stale); Forge retains the original update failure and rollback policy. If OS updates are disabled but an application updater is enabled, Forge checks against the current cached APT lists before the application stage. No additional hold check runs when neither OS nor application updates are enabled.
+After the LXC APT update stage, Forge queries `apt-mark showhold` inside the guest, checks installed versus APT candidate versions with `apt-cache policy` and `dpkg --compare-versions`, and warns **only** when a held package has a newer candidate. Successful `apt-get update` refreshes the candidate data. If the APT stage fails, results are diagnostic context (the package lists might be stale); Forge retains the original update failure and rollback policy. If package updates are disabled but an application updater is enabled, Forge checks against the current cached APT lists before the application stage. No additional hold check runs when neither package nor application updates are enabled.
 
 This also works for selected stopped LXCs during their temporary running state. It never removes holds or modifies update selection. The existence of a held package with a pending upgrade **does not establish that it caused a Community Scripts application updater failure**; the updater's own output remains authoritative. Holds without newer candidates are silent. This does not identify all packages kept back by dependency resolution.
 

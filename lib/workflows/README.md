@@ -31,7 +31,7 @@ aggregate final result
 
 F247 also reuses this coordinator for `forge lxc update TARGET TARGET...`: it freezes the explicitly named VMIDs in user-supplied order, skips automatic LXC selection and host updates, preserves one final inventory/summary and the existing per-guest failure isolation. Explicitly chosen stopped LXCs are permitted and pass their resource requirements after temporary startup; running selected LXCs are all checked before any mutation. Recovery conflicts for the complete explicit scope remain blocking.
 
-Host backup/requirements/OS failures never turn into success and do not cancel
+Host backup/requirements/package update failures never turn into success and do not cancel
 otherwise eligible LXC updates. A failed host still makes the combined command
 exit nonzero (preserving its original failure code); the authoritative result
 table shows host `ERROR` and each guest's actual `OK` or `ERROR`, with an
@@ -56,7 +56,7 @@ The current critical path has been manually exercised on a live Proxmox system, 
 - host APT `autoremove` after simulation and boot-kernel validation;
 - LXC APT `autoremove` simulation;
 - real LXC `pct fstrim` execution;
-- end-to-end explicit update of an initially stopped LXC, including temporary startup, recovery backup, OS/application update, health check, `fstrim`, and restoration to `stopped` state.
+- end-to-end explicit update of an initially stopped LXC, including temporary startup, recovery backup, package/application update, health check, `fstrim`, and restoration to `stopped` state.
 
 The repository now runs an automated unit and integration regression suite from `tests/` via GitHub Actions on pull requests. Live-host checks complement these tests; see [`FEATURE_CHECKLIST.md`](../../FEATURE_CHECKLIST.md) for completed and outstanding acceptance work.
 

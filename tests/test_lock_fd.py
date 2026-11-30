@@ -109,7 +109,7 @@ exit 0
         self.assert_lock_is_released()
 
     def test_os_upgrade_keeps_parent_locked_but_never_passes_fd_to_pct(self):
-        result = self.run_guarded("lib/lxc/update/os.sh", "108", "apt")
+        result = self.run_guarded("lib/apt/update.sh", "108", "apt")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self.calls.read_text().splitlines()), 3)
         self.assert_lock_is_released()

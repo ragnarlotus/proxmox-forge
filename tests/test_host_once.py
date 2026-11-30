@@ -56,7 +56,7 @@ class HostExactlyOnceTests(unittest.TestCase):
         else:
             env.pop("FORGE_TEST_APT_FAILURE", None)
         result = subprocess.run(
-            ["bash", str(ROOT / "lib/host/update/os.sh")],
+            ["bash", str(ROOT / "lib/apt/update.sh"), "host"],
             env=env, cwd=ROOT, capture_output=True, text=True, check=False,
         )
         calls = [
@@ -69,7 +69,7 @@ class HostExactlyOnceTests(unittest.TestCase):
         result, calls = self.run_update()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(calls, ["update", "full-upgrade", "autoremove"])
-        self.assertIn("host_os_update=success", result.stdout)
+        self.assertIn("host_packages_update=success", result.stdout)
 
     def test_host_apt_failure_stops_without_retries(self):
         steps = ["update", "full-upgrade", "autoremove"]
@@ -79,7 +79,7 @@ class HostExactlyOnceTests(unittest.TestCase):
                 result, calls = self.run_update(stage)
                 self.assertEqual(result.returncode, 42, result.stderr)
                 self.assertEqual(calls, steps[:steps.index(stage) + 1])
-                self.assertNotIn("host_os_update=success", result.stdout)
+                self.assertNotIn("host_packages_update=success", result.stdout)
 
 
 if __name__ == "__main__":
