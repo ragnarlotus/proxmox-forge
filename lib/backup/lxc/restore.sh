@@ -168,76 +168,10 @@ plan_json="$(
   '
 )" || fail "could not build safe restore plan for LXC $vmid"
 
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || fail "could not resolve restore helper directory"
+restore_data_script="$script_dir/../restore_data.py"
 mapfile -d '' -t fields < <(
-  PLAN_JSON="$plan_json" python3 -c '
-import json
-import os
-import sys
-
-def fail(message):
-    raise SystemExit(message)
-
-try:
-    plan = json.loads(os.environ["PLAN_JSON"])
-except (KeyError, json.JSONDecodeError) as exc:
-    fail(f"invalid restore plan JSON: {exc}")
-
-if not isinstance(plan, dict):
-    fail("restore plan is not an object")
-
-rootfs = plan.get("rootfs")
-if not isinstance(rootfs, str):
-    fail("restore plan has no rootfs")
-
-current_rootfs_volume = plan.get("current_rootfs_volume")
-if not isinstance(current_rootfs_volume, str):
-    fail("restore plan has no current rootfs volume")
-
-mounts = plan.get("mounts")
-if not isinstance(mounts, list):
-    fail("restore plan mounts are not an array")
-
-preserve = plan.get("preserve")
-if not isinstance(preserve, list):
-    fail("restore plan preserve list is not an array")
-
-storages = plan.get("storages")
-if not isinstance(storages, list):
-    fail("restore plan storages are not an array")
-
-fields = [rootfs, str(len(mounts))]
-
-for mount in mounts:
-    if not isinstance(mount, dict):
-        fail("invalid restore mount entry")
-    key = mount.get("key")
-    value = mount.get("value")
-    if not isinstance(key, str) or not isinstance(value, str):
-        fail("restore mount has no key or value")
-    fields.extend((key, value))
-
-fields.append(str(len(preserve)))
-for item in preserve:
-    if not isinstance(item, dict):
-        fail("invalid preserve entry")
-    key = item.get("key")
-    volume = item.get("volume")
-    value = item.get("value")
-    if not isinstance(key, str) or not isinstance(volume, str) or not isinstance(value, str):
-        fail("preserve entry has no key, volume, or value")
-    fields.append(volume)
-
-fields.append(str(len(storages)))
-for storage in storages:
-    if not isinstance(storage, str) or not storage:
-        fail("invalid restore storage entry")
-    fields.append(storage)
-
-out = sys.stdout.buffer
-for field in fields:
-    out.write(field.encode())
-    out.write(bytes((0,)))
-  '
+  python3 "$restore_data_script" plan <<< "$plan_json"
 )
 
 index=0
@@ -307,21 +241,7 @@ fi
 node="$(hostname -s)" || fail "could not determine Proxmox node"
 snapshots_json="$(pvesh get "/nodes/$node/lxc/$vmid/snapshot" --output-format json)" || \
   fail "could not verify existing snapshots before restoring LXC $vmid"
-FORGE_SNAPSHOTS_JSON="$snapshots_json" python3 - <<'PY'
-import json
-import os
-import sys
-
-try:
-    snapshots = json.loads(os.environ["FORGE_SNAPSHOTS_JSON"])
-except (KeyError, ValueError) as exc:
-    sys.exit(f"ERROR: could not parse current LXC snapshot list: {exc}")
-if not isinstance(snapshots, list) or any(
-    not isinstance(item, dict) or item.get("name") != "current"
-    for item in snapshots
-):
-    sys.exit("ERROR: refusing pct restore --force: persistent LXC snapshots may be destroyed")
-PY
+python3 "$restore_data_script" snapshots <<< "$snapshots_json"
 snapshot_check=$?
 (( snapshot_check == 0 )) || exit "$snapshot_check"
 
