@@ -141,7 +141,7 @@ revalidate_update_authorization() {
   # a public CLI run always has a validated runtime config and must have a plan.
   if [[ "${FORGE_RUNTIME_CONFIG_READY:-}" == true || "${FORGE_RESOURCE_PLAN_READY:-}" == true ]]; then
     [[ "${FORGE_RESOURCE_PLAN_READY:-}" == true ]] || fail "resource authorization missing"
-    source "$lib_dir/lxc/resource-decisions.sh" || fail "resource decision helper is unavailable"
+    source "$lib_dir/lxc/resources/decisions.sh" || fail "resource decision helper is unavailable"
     forge_resource_load_plan && forge_resource_check_scope "${vmids[@]}" ||
       fail "resource authorization no longer matches selected targets"
     local -a approved_vmids=()

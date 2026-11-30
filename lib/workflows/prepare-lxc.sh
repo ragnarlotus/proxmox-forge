@@ -164,7 +164,7 @@ prepare_lxc_resource_plan() {
       fi
     done
   fi
-  source "$FORGE_DIR/lib/lxc/resource-decisions.sh" || fail "resource decision helper is unavailable"
+  source "$FORGE_DIR/lib/lxc/resources/decisions.sh" || fail "resource decision helper is unavailable"
   if [[ "${FORGE_PERSISTENT_INNER:-}" == 1 ]]; then
     [[ "$handoff_valid" == true && "$handoff_config" == "$(grep '^config' "$LOCK_FILE")" ]] ||
       fail "missing or stale persistent resource authorization; no updates started"
@@ -174,7 +174,7 @@ prepare_lxc_resource_plan() {
     check_lxc_conflicts "${prepared_ids[@]}"
     if (( ${#prepared_ids[@]} )); then
       printf '\n' >&2
-      plan="$(bash "$FORGE_DIR/lib/lxc/resource-plan.sh" "$mode" "${prepared_ids[@]}")" ||
+      plan="$(bash "$FORGE_DIR/lib/lxc/resources/plan.sh" "$mode" "${prepared_ids[@]}")" ||
         fail "resource authorization planning failed; no updates started"
       while IFS= read -r line; do
         [[ -n "$line" ]] || fail "empty resource plan record"

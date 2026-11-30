@@ -11,7 +11,7 @@ set -u
 bash "$FORGE_RUNTIME_GUARD" || exit 1
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
-(( $# >= 2 )) || fail "usage: resource-plan.sh manual|unattended VMID [VMID...]"
+(( $# >= 2 )) || fail "usage: plan.sh manual|unattended VMID [VMID...]"
 mode="$1"
 shift
 [[ "$mode" == manual || "$mode" == unattended ]] || fail "invalid resource planning mode"
@@ -19,16 +19,16 @@ shift
   fail "LXC recovery conflicts must be checked before resource planning"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
-source "$script_dir/readiness.sh" || fail "cannot load LXC readiness helper"
-source "$script_dir/../config/get.sh" || fail "cannot load update availability configuration"
-source "$script_dir/../applications/launcher.sh" || fail "cannot load application inspection helper"
-config_get "$script_dir/../../forge.conf.default" || fail "cannot read update availability configuration"
+source "$script_dir/../readiness.sh" || fail "cannot load LXC readiness helper"
+source "$script_dir/../../config/get.sh" || fail "cannot load update availability configuration"
+source "$script_dir/../../applications/launcher.sh" || fail "cannot load application inspection helper"
+config_get "$script_dir/../../../forge.conf.default" || fail "cannot read update availability configuration"
 check_packages="${CONFIG[UPDATE_LXC_IF_PACKAGES_UPDATE]}"
 check_application="${CONFIG[UPDATE_LXC_IF_APPLICATION_UPDATE]}"
 declare -A names=() initial_states=()
 declare -a ids=("$@")
 if [[ "${FORGE_LXC_SNAPSHOT_READY:-}" == initial ]]; then
-  source "$script_dir/target-records.sh" || fail "cannot load target records"
+  source "$script_dir/../target-records.sh" || fail "cannot load target records"
   forge_lxc_load_run_snapshot || fail "invalid initial LXC inventory"
 fi
 for vmid in "${ids[@]}"; do
@@ -37,7 +37,7 @@ for vmid in "${ids[@]}"; do
   if [[ "${FORGE_LXC_SNAPSHOT_READY:-}" == initial ]]; then
     record="${FORGE_INVENTORY_RECORDS[$vmid]:-}"
   else
-    record="$(bash "$script_dir/get-target.sh" "$vmid")" ||
+    record="$(bash "$script_dir/../get-target.sh" "$vmid")" ||
       fail "cannot resolve LXC $vmid before resource planning"
   fi
   pattern="^type=lxc vmid=$vmid name=([A-Za-z0-9][A-Za-z0-9_.-]*) state=(running|stopped) template=false$"
@@ -46,7 +46,7 @@ for vmid in "${ids[@]}"; do
   initial_states[$vmid]="${BASH_REMATCH[2]}"
 done
 
-tr() { python3 "$script_dir/../i18n/translate.py" "$@"; }
+tr() { python3 "$script_dir/../../i18n/translate.py" "$@"; }
 
 # Presentation only: pass the deficient columns selected by the planner.
 show_deficit() {
@@ -60,7 +60,7 @@ show_deficit() {
   if (( increase_disk > 0 )); then
     columns+=(storage "$disk" "$required_disk")
   fi
-  python3 "$script_dir/../i18n/resource-table.py" "$vmid" "$name" "${columns[@]}" </dev/null 200>&-
+  python3 "$script_dir/../../i18n/resource-table.py" "$vmid" "$name" "${columns[@]}" </dev/null 200>&-
 }
 
 # Keep at most one temporarily started guest running. Restore its state even
@@ -69,10 +69,10 @@ restore_vmid=""
 restore_guest() {
   [[ -n "$restore_vmid" ]] || return 0
   local state
-  state="$(bash "$script_dir/get-state.sh" "$restore_vmid")" || return 1
+  state="$(bash "$script_dir/../get-state.sh" "$restore_vmid")" || return 1
   if [[ "$state" == running ]]; then
     pct shutdown "$restore_vmid" </dev/null 200>&- >&2 || return 1
-    state="$(bash "$script_dir/get-state.sh" "$restore_vmid")" || return 1
+    state="$(bash "$script_dir/../get-state.sh" "$restore_vmid")" || return 1
   fi
   [[ "$state" == stopped ]] || return 1
   restore_vmid=""
@@ -101,7 +101,7 @@ for vmid in "${ids[@]}"; do
   else
     tr resource.plan.checking "index=$index" "total=${#ids[@]}" "vmid=$vmid" "name=$name" >&2 || exit 1
   fi
-  state="$(bash "$script_dir/get-state.sh" "$vmid")" ||
+  state="$(bash "$script_dir/../get-state.sh" "$vmid")" ||
     fail "cannot revalidate state of LXC $vmid"
   [[ "$state" == "$initial_state" ]] ||
     fail "LXC $vmid changed state before inspection; no update plan created"
@@ -128,7 +128,7 @@ for vmid in "${ids[@]}"; do
   fi
 
   if [[ "$check_packages" == true || "$check_application" == true ]]; then
-    availability="$(bash "$script_dir/../preflight/update-availability.sh" \
+    availability="$(bash "$script_dir/../../preflight/update-availability.sh" \
       "$vmid" "$check_packages" "$check_application" "${CONFIG[RUN_HOOKS]}" "${CONFIG[HOOKS_DIR]}" "$launcher")" ||
       availability=unknown
     apt_index=""
@@ -164,7 +164,7 @@ for vmid in "${ids[@]}"; do
     prefix+=" app_slug=$app_slug app_version=$app_version"
   fi
 
-  record="$(bash "$script_dir/resource-requirements.sh" "$vmid" "$launcher")"
+  record="$(bash "$script_dir/requirements.sh" "$vmid" "$launcher")"
   rc=$?
   # Stop before asking for consent; refusal or a slow answer must not leave
   # an originally stopped guest running.

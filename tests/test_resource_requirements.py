@@ -18,9 +18,11 @@ class ResourceRequirementsTests(unittest.TestCase):
         lxc.mkdir()
         applications = self.root / "applications"
         applications.mkdir()
-        self.script = lxc / "resource-requirements.sh"
-        self.script.symlink_to(ROOT / "lib/lxc/resource-requirements.sh")
-        (lxc / "resource-config.sh").symlink_to(ROOT / "lib/lxc/resource-config.sh")
+        resources = lxc / "resources"
+        resources.mkdir()
+        self.script = resources / "requirements.sh"
+        self.script.symlink_to(ROOT / "lib/lxc/resources/requirements.sh")
+        (resources / "configuration.sh").symlink_to(ROOT / "lib/lxc/resources/configuration.sh")
         detector = applications / "resources.sh"
         detector.write_text(
             '#!/bin/bash\n'

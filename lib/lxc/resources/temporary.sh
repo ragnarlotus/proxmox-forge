@@ -15,7 +15,7 @@ fail() {
   exit 1
 }
 
-[[ $# -ge 3 ]] || fail "usage: resources.sh apply|restore VMID STATE_FILE [CORES MEMORY_MB MIN_HOST_FREE_MB]"
+[[ $# -ge 3 ]] || fail "usage: temporary.sh apply|restore VMID STATE_FILE [CORES MEMORY_MB MIN_HOST_FREE_MB]"
 action="$1"
 vmid="$2"
 state_file="$3"
@@ -24,7 +24,8 @@ state_file="$3"
 command -v pct >/dev/null 2>&1 || fail "pct is unavailable"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || fail "could not determine LXC script directory"
-source "$script_dir/resource-config.sh" || fail "could not load resource configuration helper"
+source "$script_dir/configuration.sh" || fail "could not load resource configuration helper"
+source "$script_dir/capacity.sh" || fail "could not load host capacity helper"
 
 read_limits() {
   local cores memory rootfs

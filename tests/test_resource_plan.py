@@ -88,8 +88,10 @@ class ResourcePlanTests(unittest.TestCase):
         self.root = Path(tmp.name)
         lxc = self.root / "lib" / "lxc"
         lxc.mkdir(parents=True)
-        self.script = lxc / "resource-plan.sh"
-        self.script.symlink_to(ROOT / "lib/lxc/resource-plan.sh")
+        resources = lxc / "resources"
+        resources.mkdir()
+        self.script = resources / "plan.sh"
+        self.script.symlink_to(ROOT / "lib/lxc/resources/plan.sh")
         (lxc / "readiness.sh").symlink_to(ROOT / "lib/lxc/readiness.sh")
         (lxc.parent / "i18n").symlink_to(ROOT / "lib/i18n")
         (lxc.parent / "config").symlink_to(ROOT / "lib/config")
@@ -112,7 +114,7 @@ class ResourcePlanTests(unittest.TestCase):
         for path, kind in (
             (lxc / "get-target.sh", "target"),
             (lxc / "get-state.sh", "state"),
-            (lxc / "resource-requirements.sh", "requirements"),
+            (resources / "requirements.sh", "requirements"),
             (tools / "pct", "pct"),
         ):
             path.write_text(f'#!/bin/bash\nexec python3 "{fake}" {kind} "$@"\n')

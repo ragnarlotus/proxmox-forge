@@ -13,11 +13,11 @@ fail() {
   printf 'ERROR: %s\n' "$*" >&2
   exit 1
 }
-[[ ( $# -eq 1 || $# -eq 2 ) && "$1" =~ ^[1-9][0-9]*$ ]] || fail "usage: resource-requirements.sh VMID [LAUNCHER_RECORD]"
+[[ ( $# -eq 1 || $# -eq 2 ) && "$1" =~ ^[1-9][0-9]*$ ]] || fail "usage: requirements.sh VMID [LAUNCHER_RECORD]"
 vmid="$1"
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 
-defaults="$(bash "$script_dir/../applications/resources.sh" "$@")"
+defaults="$(bash "$script_dir/../../applications/resources.sh" "$@")"
 rc=$?
 (( rc != 2 )) || exit 2
 (( rc == 0 )) || fail "cannot determine resource requirements for LXC $vmid"
@@ -31,7 +31,7 @@ required_cores="${fields[0]#*=}"
 required_memory="${fields[1]#*=}"
 required_disk="${fields[2]#*=}"
 
-source "$script_dir/resource-config.sh" || exit 1
+source "$script_dir/configuration.sh" || exit 1
 forge_read_resource_config "$vmid" || exit 1
 required_bytes=$((required_disk * 1073741824))
 

@@ -9,7 +9,7 @@ load_update_authorization() {
   preflight_app_slug="" preflight_app_version="-" preflight_apt_index=""
   if [[ "${FORGE_RUNTIME_CONFIG_READY:-}" == true || "${FORGE_RESOURCE_PLAN_READY:-}" == true ]]; then
     [[ "${FORGE_RESOURCE_PLAN_READY:-}" == true ]] || fail "resource authorization missing"
-    source "$script_dir/resource-decisions.sh" || fail "resource decision helper is unavailable"
+    source "$script_dir/resources/decisions.sh" || fail "resource decision helper is unavailable"
     forge_resource_load_plan && forge_resource_check_identity "$vmid" "$name" "$initial_state" ||
       fail "LXC $vmid changed identity or state after resource planning"
     preflight_app_slug="${FORGE_PLAN_APP_SLUG[$vmid]}"
@@ -100,7 +100,7 @@ run_recovery() {
     # authorized limits after a successful restore, never the temporary floor.
     if [[ "$permanent_applied" == true ]]; then
       bash "$log_capture_script" "$log_file" permanent_resource_recovery -- \
-        bash "$script_dir/permanent-resources.sh" "$vmid" "${permanent_limits[@]}" "${CONFIG[MIN_RAM_AVAILABLE_MB]:-128}"
+        bash "$script_dir/resources/permanent.sh" "$vmid" "${permanent_limits[@]}" "${CONFIG[MIN_RAM_AVAILABLE_MB]:-128}"
       recovery_code=$?
       if (( recovery_code != 0 )); then
         result_recovery="failed:$recovery_code"
@@ -161,7 +161,7 @@ apply_update_resources() {
   # The temporary helper subsequently captures these new permanent limits.
   if [[ "$mutation_planned" == true && ${#permanent_limits[@]} -gt 0 ]]; then
     bash "$log_capture_script" "$log_file" permanent_resources -- \
-      bash "$script_dir/permanent-resources.sh" "$vmid" "${permanent_limits[@]}" "${CONFIG[MIN_RAM_AVAILABLE_MB]:-128}"
+      bash "$script_dir/resources/permanent.sh" "$vmid" "${permanent_limits[@]}" "${CONFIG[MIN_RAM_AVAILABLE_MB]:-128}"
     stage_result=$?
     if (( stage_result != 0 )); then
       if (( stage_result == 3 )); then run_recovery permanent_resources "$stage_result"; fi

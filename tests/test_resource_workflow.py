@@ -29,8 +29,8 @@ class ResourceWorkflowTests(unittest.TestCase):
             "lib/workflows/prepare-lxc.sh",
             "lib/config/load.sh", "lib/config/validate.sh",
             "lib/runtime/require-context.sh", "lib/runtime/persistent.sh",
-            "lib/runtime/persistent-worker.sh", "lib/lxc/resource-plan.sh", "lib/lxc/readiness.sh",
-            "lib/lxc/resource-decisions.sh", "lib/lxc/target-records.sh",
+            "lib/runtime/persistent-worker.sh", "lib/lxc/resources/plan.sh", "lib/lxc/readiness.sh",
+            "lib/lxc/resources/decisions.sh", "lib/lxc/target-records.sh",
             "lib/lxc/exclusions.sh", "lib/logging/init.sh",
             "lib/logging/write.sh", "lib/i18n/translate.py", "lib/i18n/formatting.py",
             "lib/i18n/resource-table.py",
@@ -114,7 +114,7 @@ else
   printf 'pending%s\n' "${TEST_APT_INDEX:+ apt_index=$TEST_APT_INDEX}"
 fi
 ''')
-        write("lib/lxc/resource-requirements.sh", r'''
+        write("lib/lxc/resources/requirements.sh", r'''
 printf 'probe:%s\n' "$1" >> "$TEST_CALLS"
 if [[ "${TEST_CACHE_PROBE:-}" == true ]]; then
   (umask 077; printf 'definition\n' > "$FORGE_DEFINITION_CACHE/trek.sh")
@@ -130,7 +130,7 @@ else
 fi
 ''')
         workflow = r'''
-source "$(dirname "$0")/../lxc/resource-decisions.sh" || exit 1
+source "$(dirname "$0")/../lxc/resources/decisions.sh" || exit 1
 [[ "$FORGE_RESOURCE_PLAN_READY" == true ]] || exit 90
 [[ "$FORGE_HOST_FQDN" == bv.deulos.com ]] || exit 98
 forge_resource_load_plan || exit 91
