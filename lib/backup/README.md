@@ -55,6 +55,8 @@ bash lib/backup/host/restore.sh
 
 The restore script then guides the remaining PVE recovery process. The **Forge configuration and custom scripts** restore subject copies the saved `forge.conf` (if present in the archive), `hooks.d/`, legacy `scripts.d/` (if present) and `health.d/` back into `/opt/proxmox-forge/` after cloning Forge. For path-based restore subjects, the summary marks a subject as skipped when none of its paths exist in the archive, and warns about individual absent paths when at least one path was restored. This is a manual recovery procedure, not automatic host rollback. It is the only `lib/` script intended to be started directly and it participates in the same global Forge execution lock.
 
+The standalone entry point coordinates the internal modules in `host/restore/` (context, archive, wizard, file operations, standard subjects and advanced cluster recovery). See `host/restore/README.md` for the internal boundaries.
+
 ## LXC recovery policy
 
 Forge updates running LXCs in automatic scopes; an explicitly selected stopped
