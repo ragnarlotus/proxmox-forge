@@ -74,65 +74,31 @@ These **intermediate structured records feed F225**; they are not a second F157 
 
 ## Actual APT upgrade counts (F221)
 
-F221 adds `apt_upgraded=<number|->` to the existing `result_target` record. The count comes from comparing installed dpkg versions at the start and **final persisted state** after any recovery, not from `apt-get` output, available-upgrade lists or download counts. Only strictly newer versions of packages installed in both snapshots count; new packages, removals, downgrades and unchanged/held packages do not. Non-mutating, skipped, blocked and unmeasurable targets use `-`, while a verified zero is `0`. Measurements also include APT changes made by supported application/hook stages when those are enabled.
-
-Standalone host/LXC updates own their measurements. Bulk updates receive the per-target count through a private temporary file, add it to the **same** F220 record and delete the handoff directory on exit; stage output and original update exit codes are not captured or modified. Rollback may undo updates, so its final guest state is always authoritative. The rich table that consumes this field remains F225.
+See [APT observations](../results/README.md#apt-observations-f221). The bulk coordinator transfers the count from the nested transaction in the private result handoff.
 
 ## Verified application versions (F222)
 
-F222 adds `app_before` and `app_after` to the **same** `result_target` records already carrying F220/F221 facts. To qualify, a guest must have a readable `/usr/bin/update` launcher referencing an identifiable Community Scripts (or legacy tteck) CT script; the launcher is inspected but **never executed** for identification. Installed versions are read using supported package/binary probes or a verified Community Scripts release marker where available; a successful application update may also supply an explicitly confirmed version transition. Current supported adapters: `plex` and `audiobookshelf` via installed dpkg package version; `caddy` via its binary; `pihole` via its Core version; `vaultwarden` via its binary; `docmost` and `immich` via their installed application package metadata. `-/-` means absent, unsupported or inconclusive. No cached upstream release tag is treated as proof of the installed version.
-
-Installed versions are checked read-only before mutation and from the final running guest state after any recovery/rollback, before returning a temporarily started stopped LXC to its previous state. An installed version observed in preflight is retained in the validated run plan, reused as the initial version for the same LXC (assuming no out-of-band application changes during the run), and used directly for a no-updates skip. No persistent version cache or second guest query is needed for that skipped target. If the identity was determined but the version was not, the initial version probe reuses that identity without rereading the launcher. If no identity observation is available, the existing initial probe remains the fallback for attempted updates. A pre-update hook may mutate the application, so the separate built-in-stage baseline is refreshed only if that hook ran; the final installed-state probe remains authoritative. F225 displays a **single version** when equal or `previous → current` when unequal. Bulk transfer reuses the private handoff directory introduced by F221; F223 official project repositories and F225 presentation are implemented.
-
-**F222 verification note (2026-10-13):** Installed Community Scripts launchers on LXC 101 and 102 use generated `export SCRIPT_SLUG`, `export UPDATE_SCRIPT_NAME`, and `export COMMUNITY_SCRIPTS_URL` declarations, plus an indirect CT path. F222 recognizes that exact format without sourcing the launcher; legacy direct CT URLs remain supported. The initial detection issue was corrected and verified on the host in October 2026.
+See [application observations](../results/README.md#application-observations-f222) for verified version sources, preflight reuse and the final post-recovery measurement. Bulk execution uses the same private handoff for these observations.
 
 ## Application changelog metadata (F223)
 
-The final `app_repository` field holds the application URL obtained from official Community Scripts definition metadata, or `-` when unavailable. It is not a hardcoded repository mapping and need not point to release notes or even a source-code repository: `Source:` can be a publisher website.
-
-Only a successful LXC update with a verified before/after application version change qualifies for a changelog link. Forge resolves the matching official definition through the shared run-local cache and reads its header as data, preferring a valid `Github:` URL over `Source:`. Metadata failure is informational and does not change application versions or the update result. See [application metadata](../applications/README.md#changelog-metadata).
-
-| Final outcome | Changelog cell |
-| --- | --- |
-| Successful LXC, verified version change, usable URL | URL (or numbered reference to the full URL) |
-| Successful LXC, verified version change, no usable URL | `-` |
-| Unchanged or unknown application version, APT-only upgrade, failed/recovered or skipped target, host | Empty |
-
-Single and bulk updates use the same result field and private handoff; presentation never queries upstream metadata again. Older retained records preserve their originally recorded values.
+See [changelog metadata](../applications/README.md#changelog-metadata) for the source, cache and display rules. Bulk execution transports the recorded URL without a second upstream lookup.
 
 ## Actionable final-result details (F224)
 
-The same F220 `result_target` records now include `failed_stage=<stage|->`, `recovery=<success|failed:N|disabled|unavailable|->`, and `result_detail=<percent-encoded UTF-8>`. This text supplies F225's **Result** column. Percent-encoding keeps multiword failure messages and console-untrusted characters inside a single parseable record; the table renderer must URL-decode the field rather than displaying its encoded representation. The authoritative `status`, `reason`, `exit_code`, package counts, version and source-repository fields remain unchanged.
-
-`OK`, `SKIPPED: <reason>`, and `NOT RUN: <blocker>` remain distinguishable. Failure details start with the **actual failed stage and original exit code** and include an explicit `ERROR:`/`E:`/`fatal:`-style diagnostic from **that stage's sanitized log span** only, if such a line exists. If the command emits no explicit diagnostic, the stage/exit code alone is shown; no root cause is inferred from held-package inspection, subsequent recovery or unrelated output. Post-failure recovery status is separately recorded and appended, without converting failed updates to OK. An actual recovery failure remains secondary to the original failure; failure restoring a temporarily started stopped guest is surfaced as a warning. Nonfatal failures of held-package checks, fstrim and reboot checks are shown with a WARNING prefix, leaving authoritative success status untouched.
-
-Nested host/LXC coordinators write their escaped result text/stage/recovery in the existing disposable bulk handoff directory, rather than printing a duplicate result record or changing live log capture. Missing handoff metadata falls back to confirmed status/reason/code. Per-guest preflight blockers identify a known failing VMID and check category when available; no updates start after these checks fail. F225's console table, totals and colours are implemented.
+See [diagnostic details](../results/README.md#diagnostic-details-f224) for the primary failure, recovery and warning fields. Nested updates transfer these facts through the same private handoff.
 
 ## Global result (F157; F226 accepted)
 
-The shared read-only `lib/results/records.py` parser and classifier derive the F157 global result from the authoritative `result_target` records. The `lib/ui/table.py` renderer consumes that classification for F225's table and totals; history validates its recorded counts using the same classification, and notifications reuse it. The console emits one `result_global status=SUCCESS|FAILED|PARTIAL targets=N selected=N attempted=N succeeded=N failed=N skipped=N not_run=N` record after the table totals, followed by an `Overall result:` label. F157 adds no independent notification renderer, collector, Proxmox command or target-counting path.
-
-- **SUCCESS:** no selected target failed or remained eligible-but-unattempted. Intentionally stopped, excluded, template and disabled scopes are `SKIPPED`, not failures. An empty inventory or all-skipped run is `SUCCESS`; the renderer adds `(no targets selected)` only if the selected count is zero. Success does **not** imply a package was updated.
-- **FAILED:** one or more `ERROR` or `NOT_RUN` outcomes and **zero** `OK` target outcomes. This includes all failed guests, host failure before guests, and blocked preflights.
-- **PARTIAL:** at least one `OK` and at least one `ERROR` or `NOT_RUN`. A successful host with every selected guest failing is PARTIAL, not SUCCESS.
-
-Recovery success never changes the failed target to OK; informational warnings on an OK result do not become failures. F147's existing basic technical summary and CLI exit codes remain unchanged: a mixed batch still exits nonzero even though its F157 **per-target** global status is PARTIAL. The machine-readable `result_global` is reused by F159 and the optional email notification integration without adding another aggregation model; F157 itself sends no email. If optional table presentation fails, it warns without masking the authoritative existing structured target records or update exit code.
-
-F226 verifies global consistency against all expected individual rows and simulated operations, including empty, skipped, preflight-blocked, mixed, recovery and failure outcomes, as an acceptance prerequisite for F225/F157.
+See [global classification](../results/README.md#global-classification-f157). The bulk coordinator publishes the final inventory once; the shared classifier and renderer derive the global result from those rows, not from an independent bulk counter.
 
 ## Rich console results (F225; F226 accepted)
 
-The `lib/ui/table.py` read-only renderer consumes the exact `result_target` records already produced by F220–F224. After the current structured output and F147 summary, each supported completed run now emits **one** `Forge final results` table with `VMID | Name | Packages | Application version | Changelog | Result` plus totals of actual records and selections. This is a presentation of the existing authoritative rows, not a second aggregation or notification. A measured 0 differs from unmeasurable `—`; known unchanged application versions appear once, real changes as `before → after`, unknown package counts or unverified version pairs display as `—`, while the Changelog column follows the F223 rules above. For the host, the version column instead shows available Proxmox VE, Debian and kernel facts from `host_platform`.
-
-The display uses a padded six-column grid at every terminal width (minimum 60 columns). Below 166 columns it adjusts column widths and wraps cell content, referencing long source URLs with numeric links in a short `Changelog links:` legend directly below the grid; full URLs remain copyable/clickable and diagnostics are not truncated. Wide terminals retain the original direct-link layout. Literal newline/control/ANSI sequences from source diagnostics cannot change terminal state. Colours are enabled only on interactive terminals by default (honour `NO_COLOR`); redirected logs remain plain. The existing target records are emitted first. Compact live presentation hides the raw global record from the screen, but the canonical English run-log table retains it. If Python/table presentation fails, a warning is emitted but the **original mutating command's exit code and recovery behaviour remain authoritative**. Single host/LXC workflows render after their own record; a bulk run collects the printed records during its existing final trap and renders once after all rows, including preflight/host blockers and empty inventories. No updater is invoked merely to produce a table.
-
-**Acceptance:** The F226 regression matrix covers host/guest success and failure, recovery, terminal width and colours, invalid records, explicitly stopped guests, bulk scope and F157 global consistency. A read-only synthetic mixed-results check was also confirmed on the Proxmox host (2026-10-13).
+See [final results table](../ui/README.md#final-results-table) for formatting, terminal behavior and historical acceptance. Nested updates suppress their table; bulk renders once from the completed inventory.
 
 ## Failure and blocked-target digest (F159)
 
-The existing F225/F157 renderer prints a compact `Failed and blocked targets (N)` section **only when** one or more authoritative `result_target` rows have `status=ERROR` or `status=NOT_RUN`. Each entry retains the actual host/VMID and name, shows whether the target failed or never ran, and repeats that row's already percent-decoded/sanitized F224 `result_detail`. It therefore carries the known failed stage and original exit code, explicit diagnostic when captured, and recovery result, or the known preflight/host blocking reason. Where no explicit cause was recorded, no new cause is invented.
-
-`SKIPPED` targets, including stopped guests, templates, exclusions and disabled scopes, are **not failures**; warning-only `OK` results also do not appear in the digest. Display wraps long/multiline diagnostics, removes untrusted control sequences and honours existing terminal-colour settings. The same frozen target records are used for the main table, F157 status, this digest and the existing F153/F237 notification integration; the digest is presentation, not a new results store, and emails are only sent when independently enabled by policy. The technical exit code, F147 summary, update selection, recovery policy and operation counts remain unchanged. Regression coverage includes real coordinator fixtures with mocked external operations, individual host/LXC results, multiple errors and preflight blocking.
+See [failure and blocked-target digest](../ui/README.md#failure-and-blocked-target-digest) for display rules. The same authoritative records feed the bulk summary and optional notification.
 
 ## Email notifications (F153/F237)
 
@@ -148,7 +114,7 @@ Tests use a fake `sendmail` to cover defaults, policy combinations, host/LXC/bul
 
 ## Community Scripts resource policy
 
-Every selected LXC is inspected before updates begin. A recognizable official updater whose requirements cannot be obtained is skipped, as is a guest with insufficient CPU, RAM or rootfs capacity for which permanent increases were not explicitly authorized. Manual terminal runs request authorization before starting any update or persistent session, defaulting to no; scheduled and noninteractive runs never authorize permanent increases. Non-Community Scripts targets retain their existing update workflow. Skipped guests retain their reason and current/required limits (when known) in the final table/history and policy-controlled email, and do not block independent eligible guests. Existing free-space, memory and backup checks remain in force. Approved permanent increases occur after the recovery backup and before temporary acceleration floors; the latter restore to the new permanent values. On successful later backup recovery, completed approved increases are reapplied and verified.
+See [planning and authorization](../lxc/resources/README.md#planning-and-authorization) and [protected application and recovery](../lxc/resources/README.md#protected-application-and-recovery). The bulk coordinator skips guests refused or blocked by resource authorization and continues eligible targets; the final inventory preserves the skip reason and available current/required limits.
 
 ### Unified preflight presentation
 
@@ -156,4 +122,4 @@ Manual compact updates use one presenter from foreground target selection and re
 
 ### Bulk update composition
 
-The guarded `update-all.sh` coordinator sources four internal libraries under `lib/workflows/update-all/`: `scope.sh` (selection, inventory and authorization revalidation), `preflight.sh` (capacity and backup protection), `execute.sh` (serial host and guest execution), and `results.sh` (private result handoff, final inventory and overall outcome). The coordinator owns the EXIT trap and retains the explicit sequence of checks and operations. The modules share run state in the same Bash process; no selection policy, recovery behavior or authoritative exit code is changed.
+See [internal composition](#internal-composition) for the coordinator and its four transaction libraries.
