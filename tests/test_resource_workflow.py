@@ -30,6 +30,7 @@ class ResourceWorkflowTests(unittest.TestCase):
             "lib/lxc/resource-decisions.sh", "lib/lxc/target-records.sh",
             "lib/lxc/exclusions.sh", "lib/logging/init.sh",
             "lib/logging/write.sh", "lib/i18n/translate.py", "lib/i18n/formatting.py",
+            "lib/i18n/resource-table.py",
             "lib/i18n/en.json", "lib/i18n/es.json", "lib/ui/progress.py",
         ):
             dest = self.repo / path
