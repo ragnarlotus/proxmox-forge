@@ -160,6 +160,7 @@ class ResultAggregationTests(unittest.TestCase):
             "lxc/resource-decisions.sh": None,
             "results/inventory.sh": "inventory",
             "results/record.sh": None,
+            "results/log-analysis.py": None,
             "results/table.py": None,
             "notifications/send.py": None,
         }

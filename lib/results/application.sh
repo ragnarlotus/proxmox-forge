@@ -260,50 +260,11 @@ forge_app_marker_version() {
 # confirm an old/new version AND the exact deployed version. Neither progress
 # text nor a failed stage is evidence of the final installed application.
 forge_app_log_versions() {
-  local log_file="$1" slug="$2" observation old new
+  local log_file="$1" slug="$2" parser
   [[ -f "$log_file" && "$slug" =~ ^[a-z0-9_-]+$ ]] || return 1
-  observation="$(awk -v slug="$slug" '
-    / event=stage_start / {
-      active=(index($0," stage=application_update ")>0)
-      if (active) { old=""; new=""; deployed=""; succeeded=0 }
-      next
-    }
-    / event=stage_end / {
-      if (active && index($0," stage=application_update ")>0) {
-        succeeded=(index($0," status=success ")>0)
-        active=0
-      }
-      next
-    }
-    active {
-      if (index($0,"Update available: " slug " ")>0) {
-        line=$0
-        sub(/^.*Update available: /,"",line)
-        count=split(line,part,/ +/)
-        if (count>=4 && part[1]==slug && part[3]=="->") {
-          old=part[2]; new=part[4]
-        }
-      }
-      if (index($0,"Deployed: " slug " (")>0) {
-        line=$0
-        sub(/^.*Deployed: /,"",line)
-        if (index(line,slug " (")==1) {
-          sub(/^[^(]*\(/,"",line)
-          sub(/\).*$/,"",line)
-          deployed=line
-        }
-      }
-    }
-    END {
-      if (succeeded && old!="" && new!="" && deployed==new)
-        printf "%s|%s\n",old,new
-    }
-  ' "$log_file")" || return 1
-  [[ "$observation" == *"|"* ]] || return 1
-  old="${observation%%|*}"
-  new="${observation#*|}"
-  [[ "$old" =~ ^v?[0-9][A-Za-z0-9._+~:-]*$ && "$new" =~ ^v?[0-9][A-Za-z0-9._+~:-]*$ ]] || return 1
-  printf '%s|%s\n' "$old" "$new"
+  parser="$(dirname -- "${BASH_SOURCE[0]}")/log-analysis.py"
+  [[ -r "$parser" ]] || return 1
+  python3 "$parser" versions "$log_file" "$slug" 200>&-
 }
 
 # Prefer the same installed-version adapters used by final results. A native
