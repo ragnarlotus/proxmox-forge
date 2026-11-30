@@ -13,8 +13,11 @@ forge lxc update all
 forge update all
 forge update scheduled
 forge self-update [BRANCH]
+forge back
 forge help
 ```
+
+`forge -h` and `forge --help` are aliases for `forge help`. Every command first verifies the tracked defaults against the installed Git commit and loads the validated merged configuration; see [Configuration](../config/README.md).
 
 `TARGET` may be either:
 
@@ -127,7 +130,7 @@ Updates the LXC targets selected by `forge lxc list-targets` serially, without u
 
 ## `forge update all`
 
-Validates configuration and freezes the currently running LXC VMID scope when `UPDATE_RUNNING_LXC=true`, updates the Proxmox host first if `UPDATE_HOST=true`, then updates those VMIDs serially. Selected stopped LXCs are temporarily started and returned to their original state.
+Validates configuration and freezes the automatically selected LXC scope: running non-template guests, plus stopped non-template guests if `UPDATE_STOPPED_LXC=true`, excluding exact VMIDs/hostnames in `EXCLUDE`. It updates the Proxmox host first if `UPDATE_HOST=true`, then processes the selected LXCs serially. Availability and resource planning may skip individual guests before mutation. Selected stopped LXCs are temporarily started and returned to their original state. There is no `UPDATE_RUNNING_LXC` switch; use `EXCLUDE` or explicit target selection to narrow the LXC scope.
 
 Successful host/LXC updates include `reboot_required=yes|no|unknown` in structured results and logs. Forge does not automatically reboot hosts or restart guests. The host check covers the Debian marker and newer installed Proxmox kernels.
 
@@ -152,6 +155,14 @@ checks for a newer Forge `main` revision. If found, Forge asks whether to
 update itself first, skip this version or cancel the system update.
 A local `CHECK_FORGE_UPDATES_BEFORE_UPDATE=false` disables this prompt.
 Scheduled and noninteractive runs never prompt or update Forge automatically.
+
+## `forge back`
+
+Reattaches to the currently active persistent manual update started with `PERSISTENT_UPDATE_SESSION=true`. It does not start another update or acquire the existing worker's lock. After the run completes, its tmux session is not retained; use `forge status` or `forge history RUN_ID` to inspect the saved result. See [Persistent manual update sessions](../runtime/README.md#persistent-manual-update-sessions-f131).
+
+## `forge help`
+
+Displays the supported public commands in the configured language. Internal scripts are not additional public CLI commands.
 
 ## `forge update scheduled`
 
