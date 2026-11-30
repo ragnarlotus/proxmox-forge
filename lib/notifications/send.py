@@ -19,6 +19,8 @@ from records import parse, summarize  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ui"))
 import table  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "i18n"))
 from translate import tr  # noqa: E402
 
 

@@ -13,7 +13,7 @@ bash "$FORGE_RUNTIME_GUARD" || exit 1
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 # shellcheck source=/dev/null
-source "$script_dir/get.sh" || exit 1
+source "$script_dir/../../config/get.sh" || exit 1
 config_get || exit 1
 
 node="$(hostname -s)" || exit 1
@@ -22,6 +22,6 @@ jobs_json="$(pvesh get /cluster/backup --output-format json)" || {
   exit 1
 }
 
-python3 "$script_dir/../backup/backup-jobs.py" conflicts "$node" \
+python3 "$script_dir/../backup-jobs.py" conflicts "$node" \
   "${CONFIG[CREATE_BACKUP_BEFORE_LXC_UPDATE]}" \
   "${CONFIG[ROLLBACK_ON_FAILURE]}" "$@" <<< "$jobs_json"

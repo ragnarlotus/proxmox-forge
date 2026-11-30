@@ -156,7 +156,7 @@ class ResultAggregationTests(unittest.TestCase):
             "config/get.sh": "config",
             "host/update.sh": "host",
             "lxc/list-targets.sh": "list",
-            "config/conflicts.sh": "preflight",
+            "backup/lxc/conflicts.sh": "preflight",
             "preflight/lxc-capacity.sh": "capacity",
             "preflight/root-space.sh": "space",
             "preflight/memory.sh": "memory",

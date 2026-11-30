@@ -106,7 +106,7 @@ printf 'type=lxc vmid=%s name=guest%s state=running template=false\n' "$id" "$id
 ''')
         write("lib/lxc/get-state.sh", "printf 'running\\n'")
         write("lib/lxc/list-targets.sh", "exit 99")
-        write("lib/config/conflicts.sh", r'''printf 'conflicts:%s\n' "$*" >> "$TEST_CALLS"''')
+        write("lib/backup/lxc/conflicts.sh", r'''printf 'conflicts:%s\n' "$*" >> "$TEST_CALLS"''')
         write("lib/preflight/update-availability.sh", r'''
 if [[ "${TEST_NO_UPDATES:-}" == "$1" ]]; then
   printf 'current app_slug=caddy app_version=v2.11.6\n'

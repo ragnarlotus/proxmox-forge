@@ -64,7 +64,7 @@ config_get_files "$1/forge.conf.default" "$2" || exit 1
   done
 } > "$FORGE_LOCK_FILE" || exit 1
 export FORGE_RUNTIME_CONFIG_READY=true
-bash "$1/lib/config/conflicts.sh" "${@:3}"
+bash "$1/lib/backup/lxc/conflicts.sh" "${@:3}"
 """
 
 BASE = {
