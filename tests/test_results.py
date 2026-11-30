@@ -149,6 +149,10 @@ class ResultAggregationTests(unittest.TestCase):
         lib = self.root / "lib"
         paths = {
             "workflows/update-all.sh": None,
+            "workflows/update-all/scope.sh": None,
+            "workflows/update-all/preflight.sh": None,
+            "workflows/update-all/results.sh": None,
+            "workflows/update-all/execute.sh": None,
             "config/get.sh": "config",
             "host/update.sh": "host",
             "lxc/list-targets.sh": "list",
