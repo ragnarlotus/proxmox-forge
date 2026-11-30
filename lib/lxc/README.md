@@ -10,7 +10,9 @@
 - `update.sh` and `recover.sh`: update and recovery coordinators.
 
 
-After CLI scope planning, availability checks and resource authorization, the protected transaction for one selected LXC is:
+The CLI first freezes the selected scope and checks backup/recovery conflicts. The resource planner checks update availability before requesting resource authorization; temporarily started guests return to their initial stopped state before consent. The plan is validated under the global lock before dispatch. For bulk runs, the coordinator also checks running guests' actual free space and available memory before updating the host or any guest. See [resource management](resources/README.md) and [bulk execution](../workflows/README.md).
+
+The protected transaction for one eligible LXC is:
 
 ```text
 validate configuration and resolve exact target/current state
@@ -26,20 +28,21 @@ validate configuration and resolve exact target/current state
 → application update
 → update hooks
 → post-update hooks (only on verified built-in changes)
-→ restore original CPU/RAM limits
-→ generic health check
-→ optional health.d/<VMID>/*.sh functional checks
-→ pct fstrim
+→ restore temporary CPU/RAM limits to the pre-temporary configuration
+  (including any authorized permanent increases)
+→ generic health check, then optional functional checks (if enabled and mutation planned)
+→ pct fstrim (if mutation planned; failure is a warning)
 → inspect /run/reboot-required inside the running LXC
+→ observe final installed package/application state while still running
 → if originally stopped, stop again
-→ success
+→ publish the target outcome
 ```
 
 Identity collection and policy classification share `lib/lxc/targets/target-records.sh`. Bulk planning takes one initial inventory (hostname, VMID, state and template); exact name/VMID resolution and automatic selection reuse those records. Single explicit targets read only their own live state (name lookup scans configuration names). The resource planner consumes the locked records and still verifies state before guest inspection. Bulk execution uses a fresh inventory, or the persistent worker's already revalidated inventory, for scope comparison and final results. Each actual LXC update still resolves the target live before mutation. No persistent inventory cache is created.
 
 `UPDATE_STOPPED_LXC` and `EXCLUDE` apply to automatic and scheduled target discovery for `forge lxc list-targets`, `forge lxc update all` and `forge update all` (scheduled updates additionally require positive authorization). `EXCLUDE` accepts comma-separated, case-sensitive exact VMIDs or hostnames and filters before preflights and mutation. Explicit `forge lxc update TARGET [TARGET...]` ignores these automatic-scope settings. Two or more targets are updated sequentially in argument order with one combined result; all identities are resolved and backup recovery policies are checked before the first mutation. The default `UPDATE_STOPPED_LXC=false` excludes stopped LXCs from automatic selection. A selected stopped LXC retains the existing temporary-start and original-state restoration behavior; its root/memory checks run after startup rather than through `pct exec` while stopped.
 
-`lib/backup/lxc/conflicts.sh` checks Proxmox backup-job policy and snapshot compatibility for the selected LXCs before mutation. Bulk updates check every selected running LXC before the host update; `forge validate-config` checks the automatic LXC scope. Stopped LXCs are included automatically only when `UPDATE_STOPPED_LXC=true`, or when explicitly selected by the CLI. Conflicts stop the entire operation before any changes.
+`lib/backup/lxc/conflicts.sh` checks Proxmox backup-job policy and snapshot compatibility for the selected LXCs before mutation. Bulk updates check every selected running LXC before the host update; `forge validate-config` checks the automatic LXC scope. Stopped LXCs are included automatically only when `UPDATE_STOPPED_LXC=true`, or when explicitly selected by the CLI. Conflicts stop the operation before protected update mutations; a selected stopped guest may subsequently be started temporarily for read-only inspection when protection checks pass.
 
 Forge does not use the LXC snapshot-capability API or create persistent `Update_*` snapshots. Recovery uses the exact same-run `vzdump` archive and guards against pre-existing snapshots that a forced restore could destroy. External bind-mounted data is outside the managed backup/rollback boundary. See [LXC recovery policy](../backup/README.md#lxc-recovery-policy).
 
@@ -104,9 +107,7 @@ published application defaults, not independently measured runtime/compilation
 requirements or the required free disk space. The helper does not start
 guests, change Proxmox resource limits, or invoke the updater.
 
-This standalone discovery component is not yet wired into update planning or
-resource authorization; existing update and temporary-resource behavior is
-unchanged.
+The resource planner consumes this discovery result before dispatch, after the update-availability gate. It compares published defaults with current configured limits and records ready, approved or skip decisions. The discovery helper itself does not apply resource changes.
 
 ## Hooks
 
@@ -152,7 +153,7 @@ F221: pre/post read-only dpkg comparison adds `apt_upgraded=N|-` to the final re
 
 F222: a read-only version probe detects Community Scripts identity from the installed `/usr/bin/update` launcher (without executing it). It first uses supported installed-package/binary probes; for other slugs it reads the standard `/root/.<slug>` installed-release marker used by Community Scripts' `check_for_gh_release`, when present and valid. If neither source exists, a successful updater can provide a version delta only when its captured `application_update` stage explicitly confirms old/new and the exact deployed version (such as Trek). Failed updates/rollback never infer versions from logs; only the final guest state is probed. The final `result_target` contains `app_before` and `app_after` (`-` if unknown). No new network requests or update executions are made.
 
-F223: `app_repository` on the final LXC `result_target` record is the independently verified official source-code repository (or `-`). It derives from the already-identified Community Scripts slug even when the installed version cannot be measured; the repository is not the installation script URL. This informational field never invokes an updater or performs a network query.
+F223: `app_repository` on the final LXC `result_target` record is obtained from the official Community Scripts definition metadata (`GitHub:` preferred, otherwise `Source:`), or `-` when unavailable. The final Changelog column is shown only for a successful, verified application version change; otherwise it is empty. The URL can be a publisher website rather than a source-code repository. See [application metadata](../applications/README.md) for the shared definition cache and link policy.
 
 F224: each individual LXC emits a human-actionable, percent-escaped `result_detail` alongside `failed_stage` and `recovery` in its final authoritative `result_target`. The detail preserves the primary stage and exit code, optionally an explicit sanitized error from that same stage, secondary recovery outcome and actual nonfatal warnings. When nested in bulk, it is transferred through a private temporary file and printed only by the bulk coordinator. It does not alter update, rollback or exit semantics.
 

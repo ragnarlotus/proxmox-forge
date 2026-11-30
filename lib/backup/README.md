@@ -83,7 +83,7 @@ job with `mode=snapshot` creates a **temporary** source-volume snapshot and
 cleans it up when the backup finishes; the archive is stored on the job's
 configured backup storage.
 
-When a recoverable package, application, hook or health stage fails and
+When a recoverable package, application, hook, health or partially applied permanent resource stage fails and
 `ROLLBACK_ON_FAILURE=true`, Forge uses **only** the exact newly created
 `vzdump` archive for automatic guest recovery. The guarded restore helper
 uses `pct restore --force`, preserves excluded storage-backed mount volumes,
@@ -94,8 +94,7 @@ snapshot query remains separate and immediately precedes mutation. Native
 Proxmox configuration handling stays in Perl, and Bash retains the restore
 command, volume-preservation sequence and exit-code handling. A restored guest
 still reports its original failed update; succeeding at recovery never changes
-the primary exit status. Initially stopped explicitly selected guests are
-returned to stopped after the update/recovery attempt.
+the primary exit status. The transaction attempts temporary resource cleanup before recovery. Since the archive predates permanent resource increases, completed authorized increases are reapplied after successful recovery; failure to reapply is recorded as a recovery failure. Initially stopped selected guests are returned to stopped after the update/recovery attempt. See [resource management](../lxc/resources/README.md).
 
 For safe automatic restore, the preflight requires exactly one applicable
 enabled Proxmox backup job, `CREATE_BACKUP_BEFORE_LXC_UPDATE=true`, a
