@@ -2,9 +2,9 @@
 
 ## Single-run execution model
 
-`forge` is the only normal public entry point. Every invocation acquires the same non-blocking global lock before dispatching any command, including read-only commands. While one Forge execution is active, another invocation fails immediately instead of waiting or running concurrently.
+`forge` is the public CLI. Commands that dispatch work, including read-only queries, acquire the same non-blocking global lock. A competing update is rejected instead of waiting or executing concurrently. The persistent-session frontend (`forge back`) is handled before acquiring a new lock and attaches to the existing worker without launching another update.
 
-All `lib/**/*.sh` files are internal implementation components and require the runtime context inherited from the owning `forge` process. They are deliberately not standalone command-line entry points.
+Files under `lib/` are implementation components, not additional public CLI commands. Guarded Bash executables validate the inherited runtime context before protected work. Sourced Bash libraries inherit the owning shell's state and are not independently dispatched; read-only Python parsers/renderers operate on supplied data and are not runtime-lock owners.
 
 Each update owner resolves and validates the local host FQDN once before opening
 the run log, exports it to its guarded components, and ignores any externally
@@ -76,7 +76,7 @@ complete run logs and authoritative exit status.
 Current implementation deliberately enforces these rules:
 
 - only one Forge execution may hold the global runtime lock at a time;
-- `forge` is the normal public entry point and internal `lib/**/*.sh` components reject direct execution;
+- `forge` is the public CLI; guarded internal executables reject execution without the owning runtime context;
 - the standalone PVE restore utility is the sole internal exception and acquires the same global lock itself;
 - configuration and the effective LXC VMID scope are frozen before mutation, while each selected LXC's current existence, name, state and template flag are revalidated when its own update begins;
 - LXC templates are never update targets;
@@ -97,4 +97,4 @@ Before launching a persistent LXC update, the outer CLI resolves the complete ta
 
 ### CLI composition
 
-The public `forge` entry point resolves the checkout and loads internal Bash libraries in the same owning shell. `lib/cli/bootstrap.sh` handles startup and configuration policy; `lib/runtime/run-context.sh` owns lock acquisition, authenticated handoff, runtime state, cache and cleanup; `lib/logging/run.sh` records run start and completion; `lib/workflows/prepare-lxc.sh` freezes and authorizes the guest scope; `lib/cli/commands.sh` dispatches commands; `lib/cli/session.sh` coordinates the interactive prompt, persistent worker and compact presentation. These are sourced libraries, not independent executable entry points. The existing descriptor, traps, locked records and authoritative exit status are retained.
+The public `forge` entry point resolves the checkout and loads internal Bash libraries in the same owning shell. `lib/cli/bootstrap.sh` handles startup and configuration policy; `lib/runtime/run-context.sh` owns lock acquisition, authenticated handoff, runtime state, cache and cleanup; `lib/logging/run.sh` records run start and completion; `lib/workflows/prepare-lxc.sh` freezes and authorizes the guest scope; `lib/cli/commands.sh` dispatches commands; `lib/cli/session.sh` coordinates the interactive prompt, persistent worker and compact presentation. These are sourced libraries, not independent executable entry points. The existing descriptor, traps, locked records and authoritative exit status are retained. The CLI prepares the LXC scope and resource authorization before launching a persistent worker or initializing its run log. The actual execution owner then opens the general log and dispatches the update; early planning rejection can occur before a run log exists. The worker revalidates the handoff rather than requesting consent again. See [internal architecture](../README.md) for the domain map.

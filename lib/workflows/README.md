@@ -1,32 +1,36 @@
 # Bulk update workflow
 
+## Internal composition
+
+`prepare-lxc.sh` is sourced by the CLI and owns scope preparation and resource authorization before dispatch. `update-all.sh` is the guarded bulk coordinator and sources four transaction libraries from `update-all/`: `scope.sh` (selection, inventory and authorization revalidation), `preflight.sh` (capacity and recovery protection), `execute.sh` (serial host/LXC execution), and `results.sh` (one final inventory and shared result handoffs). The coordinator owns the stage order and exit trap. These modules are not separate public commands. See [internal architecture](../README.md).
+
 ## Bulk-update failure model
 
 `forge update all` performs the host stage first, followed by the independent
-LXC stage. `forge lxc update all` runs only the LXC stage:
+LXC stage. `forge lxc update all` and explicit multi-target updates run only the LXC stage; scheduled runs reuse the same bulk coordinator with their authorized scope.
 
 ```text
-freeze effective running-LXC VMID scope
+CLI: resolve and authorize the selected LXC scope
+     (availability, recovery conflicts and resource plan)
         │
         ▼
-check root space, memory and recovery compatibility for selected LXCs
-   │
-   ├─ conflict → abort before host or guest mutation
-   │
-   ▼
-update host (if enabled)
-   │
-   ├─ failure → preserve host ERROR and its actual exit code
-   │             continue with the preflight-approved LXCs
-   ▼
-update LXCs serially
-   │
-   ├─ target failure → recover if possible, record failure, continue
-   │
-   └─ remaining targets continue
+execution owner: initialize run log
         │
         ▼
-aggregate final result
+bulk coordinator: revalidate scope, inventory and plan
+check running guests' root space, memory and recovery compatibility
+   │
+   ├─ blocker → no host/package/application mutations
+   ▼
+update host (if enabled and selected)
+   │
+   ├─ failure → preserve host ERROR and original exit code
+   ▼
+update eligible LXCs serially
+   │
+   ├─ target failure → recover if eligible, record failure, continue
+   ▼
+emit authoritative inventory and final result once
 ```
 
 F247 also reuses this coordinator for `forge lxc update TARGET TARGET...`: it freezes the explicitly named VMIDs in user-supplied order, skips automatic LXC selection and host updates, preserves one final inventory/summary and the existing per-guest failure isolation. Explicitly chosen stopped LXCs are permitted and pass their resource requirements after temporary startup; running selected LXCs are all checked before any mutation. Recovery conflicts for the complete explicit scope remain blocking.
@@ -35,8 +39,8 @@ Host backup/requirements/package update failures never turn into success and do 
 otherwise eligible LXC updates. A failed host still makes the combined command
 exit nonzero (preserving its original failure code); the authoritative result
 table shows host `ERROR` and each guest's actual `OK` or `ERROR`, with an
-overall `PARTIAL` when at least one guest succeeds. Global selection, resource,
-and recovery preflight failures still block **all** mutation. The selected running LXCs are checked for root free space and available memory before any host/guest mutation. One read-only `pct exec` per running LXC collects both measurements using `lib/preflight/lxc-capacity.sh`; the existing independent space and memory validators consume the collected values in their original order. Only in-memory values are retained for this bulk preflight. Missing, invalid or insufficient measurements block mutation. The two validators share decimal KiB normalization and MiB threshold validation in `lib/preflight/capacity-values.sh`; values outside the signed 64-bit integer range are rejected before arithmetic to prevent wraparound. Their independent messages, thresholds, probes and execution order are unchanged. The centralized read-only recovery conflict checker then runs once for the complete scope. Individual LXC requirements repeat both resource checks immediately before mutation. Forge now uses only same-run `vzdump` archives for LXC recovery, regardless of snapshot support. With automatic recovery enabled, old persistent LXC snapshots must be removed manually before an update because forced restore would destroy them. Stopped LXCs enter automatic bulk scope only with `UPDATE_STOPPED_LXC=true`; guest space/memory preflights run after temporary startup, and their original stopped state is restored. Scheduled runs still require an explicitly authorized VMID.
+overall `PARTIAL` when at least one guest succeeds. Global selection, execution-capacity,
+and recovery preflight blockers prevent protected host/guest updates. Resource refusals and unavailable application requirements instead skip the affected LXC; temporary inspection of a stopped guest can occur during scope preparation. The selected running LXCs are checked for root free space and available memory before any host/guest mutation. One read-only `pct exec` per running LXC collects both measurements using `lib/preflight/lxc-capacity.sh`; the existing independent space and memory validators consume the collected values in their original order. Only in-memory values are retained for this bulk preflight. Missing, invalid or insufficient measurements block mutation. The two validators share decimal KiB normalization and MiB threshold validation in `lib/preflight/capacity-values.sh`; values outside the signed 64-bit integer range are rejected before arithmetic to prevent wraparound. Their independent messages, thresholds, probes and execution order are unchanged. The centralized read-only recovery conflict checker then runs once for the complete scope. Individual LXC requirements repeat both resource checks immediately before mutation. Forge now uses only same-run `vzdump` archives for LXC recovery, regardless of snapshot support. With automatic recovery enabled, old persistent LXC snapshots must be removed manually before an update because forced restore would destroy them. Stopped LXCs enter automatic bulk scope only with `UPDATE_STOPPED_LXC=true`; guest space/memory preflights run after temporary startup, and their original stopped state is restored. Scheduled runs still require an explicitly authorized VMID.
 
 ## Final result summary
 

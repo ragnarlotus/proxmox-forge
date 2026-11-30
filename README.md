@@ -21,33 +21,50 @@ The [feature checklist](FEATURE_CHECKLIST.md) tracks implemented capabilities, a
 
 Forge is an updater, not a pending-upgrade preview tool. It does not provide standalone package-update discovery, CVE reporting or package-by-package selection.
 
-Not currently supported: QEMU VM updates, remote/SSH host updates, cluster orchestration, a Web UI, automatic Proxmox host rollback/reboot, or a generic pre/post-hook framework.
+Not currently supported: QEMU VM updates, remote/SSH host updates, cluster orchestration, a Web UI, automatic Proxmox host rollback/reboot, or arbitrary host-level hooks (LXC phased hooks are supported).
 
 ## Repository layout
 
 ```text
 proxmox-forge/
-├── forge                       # Public CLI and global lock owner
-├── forge.conf.default          # Git-tracked default configuration
+├── forge                       # Public CLI and runtime entry point
+├── forge.conf.default          # Tracked default configuration
 ├── forge.conf                  # Optional local overrides (Git-ignored)
-├── FEATURE_CHECKLIST.md
+├── FEATURE_CHECKLIST.md        # Feature and acceptance history
 ├── README.md
 ├── lib/
-│   ├── backup/                 # Host and LXC backup/restore helpers
-│   ├── cli/                    # CLI help and documentation
-│   ├── config/                 # Configuration and preflight policy
-│   ├── host/                   # Host update
-│   ├── i18n/                   # English/Spanish presentation catalogues
-│   ├── logging/                # Complete output capture and retained logs
-│   ├── lxc/                    # Guest updates and lifecycle
-│   ├── runtime/                # Locking and persistent sessions
-│   ├── ui/                     # Compact live terminal presentation
-│   └── workflows/              # Bulk update orchestration
+│   ├── README.md               # Internal architecture and domain boundaries
+│   ├── applications/           # Community Scripts identity, definitions and versions
+│   ├── apt/                    # Shared host/LXC package management
+│   ├── backup/                 # Host/LXC backup and restore, job and storage policy
+│   ├── cli/                    # Bootstrap, dispatch, session and help
+│   ├── config/                 # Configuration loading and validation
+│   ├── host/                   # Local host update coordinator
+│   ├── i18n/                   # Translation lookup and language catalogues
+│   ├── logging/                # Stream capture, structured events and retention
+│   ├── lxc/                    # Guest update/recovery and functional domains
+│   │   ├── checks/
+│   │   ├── resources/
+│   │   ├── scripts/
+│   │   ├── targets/
+│   │   └── update/
+│   ├── notifications/          # Final-result email delivery
+│   ├── postflight/             # Reboot indicators
+│   ├── preflight/              # Capacity checks and update-availability gate
+│   ├── results/                # Observations, records, classification and history data
+│   ├── runtime/                # Lock, runtime state and persistent sessions
+│   ├── ui/                     # Help, progress, tables and history presentation
+│   ├── workflows/              # Scope authorization and bulk orchestration
+│   └── self-update.sh          # Guarded Git checkout update
 ├── health.d/                   # Local per-LXC functional checks
-├── hooks.d/                    # Local per-LXC update hooks
+├── hooks.d/                    # Local per-LXC phased update hooks
+├── scripts.d/                  # Legacy migration directory; no new scripts
 ├── systemd/                    # Optional scheduled update unit/timer
-└── tests/                      # Automated regression tests
+├── tests/                      # Automated regression tests
+└── .github/workflows/          # CI validation
 ```
+
+See [internal architecture](lib/README.md) for the execution flow, ownership of shared state, and the division between orchestration, domain operations, and presentation.
 
 Forge runs directly from its checkout; there is no application installer or always-on web service. The optional systemd components only enable explicitly authorized scheduled updates or short-lived persistent manual sessions.
 
@@ -90,6 +107,7 @@ For commands and output modes, see the [CLI reference](lib/cli/README.md).
 
 | Section | Description |
 | --- | --- |
+| [Architecture](lib/README.md) | Internal domains, execution flow and implementation boundaries |
 | [CLI](lib/cli/README.md) | Commands, interactive progress, results and self-update |
 | [Configuration](lib/config/README.md) | Defaults, local overrides, validation and options |
 | [Languages](lib/i18n/README.md) | English/Spanish presentation, translation catalogues and technical output |
@@ -97,11 +115,17 @@ For commands and output modes, see the [CLI reference](lib/cli/README.md).
 | [Runtime and safety](lib/runtime/README.md) | Global lock and **persistent manual updates (F131)** |
 | [Host update](lib/host/README.md) | Local Proxmox host update and reboot notices |
 | [LXC](lib/lxc/README.md) | Guest selection, lifecycle, updates and maintenance |
-| [Workflows](lib/workflows/README.md) | Full and LXC-only bulk runs and failure handling |
+| [Workflows](lib/workflows/README.md) | Full, explicit-target and scheduled bulk runs; failure handling |
+| [APT](lib/apt/README.md) | Shared host/LXC package operations and measurements |
+| [Applications](lib/applications/README.md) | Community Scripts inspection, version and changelog metadata |
+| [LXC resources](lib/lxc/resources/README.md) | Resource planning, authorization and adjustments |
+| [Results and history](lib/results/README.md) | Authoritative records, outcomes and history JSON |
+| [Presentation](lib/ui/README.md) | Console, history, help and shared renderers |
 | [Logging](lib/logging/README.md) | Full logs, retention and console capture |
 | [Optional scheduling](systemd/README.md) | Authorized systemd service and timer |
 | [Hooks](hooks.d/README.md) | Per-LXC pre-update, update and post-update hooks |
 | [Functional health checks](health.d/README.md) | Optional per-LXC service/application verification |
+| [Legacy scripts](scripts.d/README.md) | Migration to phased hooks |
 
 ### Community Scripts resource requirements
 

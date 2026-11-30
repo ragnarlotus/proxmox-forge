@@ -28,9 +28,12 @@ General update-run logs:
 LOG_DIR/<PVE_FQDN>/runs/<FORGE_RUN_ID>.log
 ```
 
-Each admitted host, explicit LXC, bulk or scheduled update invocation
-creates one general log before update preflights or mutations. Early CLI or
-configuration rejection need not produce a run log. `LOG_KEEP`
+The actual execution owner creates one general log for each admitted host,
+explicit LXC, bulk or scheduled update after CLI scope/resource preparation
+and before dispatching the protected update workflow. In persistent mode this
+is the worker, not the attaching frontend. Early CLI, configuration or planning
+rejection may occur before the run log exists; recorded duration starts at
+run-log initialization. `LOG_KEEP`
 retains the newest general logs independently of the per-LXC retention.
 
 The general log includes `run_start`/`run_end` (with CLI exit code),
