@@ -46,6 +46,9 @@ class ForgeSelfUpdateTests(unittest.TestCase):
         (self.checkout / ".gitignore").write_text("forge.conf\n")
         for path in (
             "lib/self-update.sh", "lib/runtime/require-context.sh",
+            "lib/cli/bootstrap.sh", "lib/cli/commands.sh", "lib/cli/session.sh",
+            "lib/runtime/run-context.sh", "lib/logging/run.sh",
+            "lib/workflows/prepare-lxc.sh",
             "lib/runtime/persistent.sh", "lib/runtime/persistent-worker.sh",
             "lib/config/get.sh", "lib/config/load.sh",
             "lib/config/validate.sh", "lib/cli/help.sh",
