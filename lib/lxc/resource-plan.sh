@@ -48,70 +48,19 @@ done
 
 tr() { python3 "$script_dir/../i18n/translate.py" "$@"; }
 
-# Keep binary resource quantities exact in familiar display units.
-format_ram() {
-  if (( $1 % 1024 == 0 )); then
-    printf '%s GB' "$(($1 / 1024))"
-  else
-    printf '%s MB' "$1"
-  fi
-}
-
-format_storage() {
-  case "$1" in
-    *[KMGT]) printf '%s %sB' "${1%?}" "${1: -1}" ;;
-    *) printf '%s B' "$1" ;;
-  esac
-}
-
+# Presentation only: pass the deficient columns selected by the planner.
 show_deficit() {
-  local current_label required_label storage_label index width
-  local -a headers=("") current=() required=() widths=()
-  current_label="$(tr resource.plan.current)" || return 1
-  required_label="$(tr resource.plan.required)" || return 1
-  current+=("$current_label")
-  required+=("$required_label")
+  local -a columns=()
   if (( increase_cores > 0 )); then
-    headers+=("CPU")
-    current+=("$cores")
-    required+=("$required_cores")
+    columns+=(cpu "$cores" "$required_cores")
   fi
   if (( increase_memory > 0 )); then
-    headers+=("RAM")
-    current+=("$(format_ram "$memory")")
-    required+=("$(format_ram "$required_memory")")
+    columns+=(ram "$memory" "$required_memory")
   fi
   if (( increase_disk > 0 )); then
-    storage_label="$(tr resource.plan.storage)" || return 1
-    headers+=("$storage_label")
-    current+=("$(format_storage "$disk")")
-    required+=("$required_disk GB")
+    columns+=(storage "$disk" "$required_disk")
   fi
-  for ((index=0; index<${#headers[@]}; index++)); do
-    width="${#headers[index]}"
-    (( ${#current[index]} <= width )) || width="${#current[index]}"
-    (( ${#required[index]} <= width )) || width="${#required[index]}"
-    widths+=("$width")
-  done
-  tr resource.plan.deficit "vmid=$vmid" "name=$name" || return 1
-  printf '\n'
-  print_resource_row "${headers[@]}"
-  print_resource_row "${current[@]}"
-  print_resource_row "${required[@]}"
-  printf '\n'
-}
-
-# The caller's widths are local to show_deficit (Bash dynamic scoping).
-print_resource_row() {
-  local index=0 value
-  for value in "$@"; do
-    if (( index == $# - 1 )); then
-      printf '%s\n' "$value"
-    else
-      printf '%-*s  ' "${widths[index]}" "$value"
-    fi
-    ((index+=1))
-  done
+  python3 "$script_dir/../i18n/resource-table.py" "$vmid" "$name" "${columns[@]}" </dev/null 200>&-
 }
 
 # Keep at most one temporarily started guest running. Restore its state even
