@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 INIT = ROOT / "lib/logging/init.sh"
 WRITE = ROOT / "lib/logging/write.sh"
 CAPTURE = ROOT / "lib/logging/capture.sh"
-TABLE = ROOT / "lib/results/table.py"
+TABLE = ROOT / "lib/ui/table.py"
 
 
 class RunLoggingTests(unittest.TestCase):

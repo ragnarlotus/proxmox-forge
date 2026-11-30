@@ -11,8 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 I18N = ROOT / "lib/i18n"
-TABLE = ROOT / "lib/results/table.py"
-HISTORY = ROOT / "lib/results/history.py"
+TABLE = ROOT / "lib/ui/table.py"
+HISTORY = ROOT / "lib/ui/history.py"
 PROGRESS = ROOT / "lib/ui/progress.py"
 
 sys.path.insert(0, str(I18N))
@@ -45,8 +45,8 @@ class TranslationTests(unittest.TestCase):
                             done=2, total=5, percentage=40), "2/5 completados · 40%")
 
     def test_bilingual_help_keeps_identical_command_syntax(self):
-        en = self.run_cmd(I18N / "help.py")
-        es = self.run_cmd(I18N / "help.py", language="es")
+        en = self.run_cmd(ROOT / "lib/ui/help.py")
+        es = self.run_cmd(ROOT / "lib/ui/help.py", language="es")
         self.assertEqual((en.returncode, es.returncode), (0, 0), (en.stderr, es.stderr))
         self.assertIn("Usage:", en.stdout)
         self.assertIn("Uso:", es.stdout)

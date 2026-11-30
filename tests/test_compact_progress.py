@@ -445,7 +445,7 @@ class CompactProgressTests(unittest.TestCase):
                 "lib/config/load.sh", "lib/config/validate.sh",
                 "lib/runtime/require-context.sh", "lib/runtime/persistent.sh",
                 "lib/runtime/persistent-worker.sh", "lib/logging/init.sh",
-                "lib/i18n/translate.py", "lib/i18n/formatting.py", "lib/i18n/en.json", "lib/i18n/es.json",
+                "lib/i18n/translate.py", "lib/ui/formatting.py", "lib/i18n/en.json", "lib/i18n/es.json",
                 "lib/logging/write.sh", "lib/ui/progress.py",
             )
             for part in parts:

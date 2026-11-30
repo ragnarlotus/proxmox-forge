@@ -13,7 +13,7 @@ import unittest
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
-HISTORY = ROOT / "lib/results/history.py"
+HISTORY = ROOT / "lib/ui/history.py"
 FQDN = "bv.deulos.com"
 
 
@@ -297,9 +297,9 @@ class HistoryTests(unittest.TestCase):
             "lib/workflows/prepare-lxc.sh",
             "lib/config/load.sh", "lib/config/validate.sh",
             "lib/runtime/require-context.sh", "lib/runtime/persistent.sh",
-            "lib/runtime/persistent-worker.sh", "lib/results/history.py",
-            "lib/results/table.py",
-            "lib/i18n/translate.py", "lib/i18n/formatting.py", "lib/i18n/en.json", "lib/i18n/es.json",
+            "lib/runtime/persistent-worker.sh", "lib/ui/history.py",
+            "lib/results/records.py", "lib/results/history_data.py",
+            "lib/i18n/translate.py", "lib/ui/formatting.py", "lib/i18n/en.json", "lib/i18n/es.json",
         ]
         for part in parts:
             dest = sandbox / part

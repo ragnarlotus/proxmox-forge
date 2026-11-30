@@ -17,7 +17,7 @@ manual updates); systemd-scheduled runs read the same local configuration.
 The human-facing messages are centralized in two UTF-8 JSON catalogues:
 `lib/i18n/en.json` (canonical source) and `lib/i18n/es.json`.
 `translate.py` provides reusable named placeholders and an English fallback
-for missing entries. `formatting.py` shares the duration display between
+for missing entries. `lib/ui/formatting.py` shares the duration display between
 history and live progress, keeping the existing h/m/s units; history still
 localizes unknown measurements and progress truncates fractional seconds and
 clamps negative elapsed time to zero. A new language needs a catalogue plus an explicit update

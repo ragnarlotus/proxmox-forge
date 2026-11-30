@@ -15,7 +15,11 @@ from pathlib import Path
 # Share F225's exact parser, status classification, row diagnostics, F159
 # digest and plain-text presentation. No independent result computation.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "results"))
+from records import parse, summarize  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ui"))
 import table  # noqa: E402
+from translate import tr  # noqa: E402
 
 
 def notify(lines, mode, policy):
@@ -24,8 +28,8 @@ def notify(lines, mode, policy):
     if policy == "none":
         return 0
 
-    rows = [table.parse(line) for line in lines if line.startswith("result_target ")]
-    _, _, _, status = table.summarize(rows)
+    rows = [parse(line) for line in lines if line.startswith("result_target ")]
+    _, _, _, status = summarize(rows)
 
     # An empty/no-change successful run is not an error.
     if policy == "errors" and status == "SUCCESS":
@@ -38,7 +42,7 @@ def notify(lines, mode, policy):
     # Fixed headers eliminate newline/header injection from guest data.
     message = (
         "To: root\n"
-        f"Subject: {table.tr('email.subject', mode=mode.upper(), status=status)}\n"
+        f"Subject: {tr('email.subject', mode=mode.upper(), status=status)}\n"
         "MIME-Version: 1.0\n"
         "Content-Type: text/plain; charset=UTF-8\n"
         "Content-Transfer-Encoding: 8bit\n"

@@ -142,14 +142,14 @@ class ExactlyOnceTests(unittest.TestCase):
             "lxc/update/application.sh", "lxc/update/hooks.sh", "lxc/script-files.sh",
             "lxc/update/fstrim.sh", "lxc/health.sh",
             "logging/init.sh", "logging/capture.sh", "logging/write.sh",
-            "results/record.sh", "results/log-analysis.py", "results/table.py", "results/apt.sh", "results/application.sh",
+            "results/record.sh", "results/log-analysis.py", "ui/table.py", "results/apt.sh", "results/application.sh",
             "notifications/send.py",
         ]
         for path in paths:
             target = lib / path
             target.parent.mkdir(parents=True, exist_ok=True)
             if path in ("lxc/update/lifecycle.sh", "lxc/update/protection.sh", "lxc/update/stages.sh",
-                        "lxc/update/postflight.sh", "lxc/update/outcome.sh", "lxc/update.sh", "lxc/readiness.sh", "runtime/record-fields.sh", "lxc/resources/decisions.sh", "lxc/script-files.sh", "results/record.sh", "results/log-analysis.py", "results/table.py", "notifications/send.py"):
+                        "lxc/update/postflight.sh", "lxc/update/outcome.sh", "lxc/update.sh", "lxc/readiness.sh", "runtime/record-fields.sh", "lxc/resources/decisions.sh", "lxc/script-files.sh", "results/record.sh", "results/log-analysis.py", "ui/table.py", "notifications/send.py"):
                 target.symlink_to(ROOT / "lib" / path)
             elif path == "results/application.sh":
                 target.write_text(

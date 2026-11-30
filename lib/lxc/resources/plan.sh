@@ -60,7 +60,7 @@ show_deficit() {
   if (( increase_disk > 0 )); then
     columns+=(storage "$disk" "$required_disk")
   fi
-  python3 "$script_dir/../../i18n/resource-table.py" "$vmid" "$name" "${columns[@]}" </dev/null 200>&-
+  python3 "$script_dir/../../ui/resource-table.py" "$vmid" "$name" "${columns[@]}" </dev/null 200>&-
 }
 
 # Keep at most one temporarily started guest running. Restore its state even
