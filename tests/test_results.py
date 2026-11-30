@@ -161,7 +161,7 @@ class ResultAggregationTests(unittest.TestCase):
             "preflight/root-space.sh": "space",
             "preflight/memory.sh": "memory",
             "lxc/update.sh": "lxc",
-            "lxc/resource-decisions.sh": None,
+            "lxc/resources/decisions.sh": None,
             "results/inventory.sh": "inventory",
             "results/record.sh": None,
             "results/log-analysis.py": None,
