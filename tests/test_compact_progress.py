@@ -64,7 +64,7 @@ class CompactProgressTests(unittest.TestCase):
             "space=ok target=100 free_kb=11111 minimum_mb=1024\n"
             "update_all=start mode=all update_host=true update_running_lxc=true lxc_targets=2\n"
             "update_all_stage=start stage=host\n"
-            "stage=start name=os_update\n"
+            "stage=start name=packages_update\n"
             "Reading package lists...\n"
             "apt package installed\n"
             "update_all_stage=success stage=host exit_code=0\n"
@@ -95,13 +95,13 @@ class CompactProgressTests(unittest.TestCase):
             "update_all=start mode=lxc update_host=false update_running_lxc=true lxc_targets=1\n"
             "update_all_target=start vmid=103\n"
             "type=lxc vmid=103 name=seafile state=running\n"
-            "stage=start name=os_update\n"
+            "stage=start name=packages_update\n"
             "WARNING: 3 explicitly held APT package(s) have newer candidate versions\n"
             "ERROR: package manager failed\n"
             "update_all_target=failed vmid=103 exit_code=42\n"
             "result_target type=lxc vmid=103 name=seafile selected=true attempted=true "
-            "status=ERROR reason=update_failed exit_code=42 failed_stage=os_update "
-            "result_detail=ERROR%3A%20os_update%20%28exit%2042%29\n"
+            "status=ERROR reason=update_failed exit_code=42 failed_stage=packages_update "
+            "result_detail=ERROR%3A%20packages_update%20%28exit%2042%29\n"
             "result_global status=FAILED targets=1 succeeded=0 failed=1 skipped=0\n"
         )
         result = run_presenter(lines)
@@ -153,7 +153,7 @@ class CompactProgressTests(unittest.TestCase):
         result = run_presenter(
             "update_all=start mode=selected update_host=false lxc_targets=2\n"
             "update_all_target=start vmid=101\n"
-            "stage=start name=os_update\n"
+            "stage=start name=packages_update\n"
             "Reading package lists (must remain hidden)\n"
             "update_all_target=success vmid=101 exit_code=0\n"
             "update_all_target=start vmid=105\n"
@@ -269,7 +269,7 @@ class CompactProgressTests(unittest.TestCase):
             self.assertEqual(percentage(progress), 20)  # No double counting
             progress.parse(b"stage=skipped name=backup reason=disabled")
             self.assertEqual(percentage(progress), 40)
-            progress.parse(b"stage=completed name=os_update")
+            progress.parse(b"stage=completed name=packages_update")
             self.assertEqual(percentage(progress), 60)
             progress.parse(b"stage=completed name=recovery")
             progress.parse(b"stage=completed name=reboot_check")
@@ -303,7 +303,7 @@ class CompactProgressTests(unittest.TestCase):
             for stage, expected in [
                 ("requirements", 1),
                 ("backup", 2),
-                ("os_update", 4),
+                ("packages_update", 4),
                 ("held_packages", 5),
                 ("health", 6),
             ]:
@@ -386,7 +386,7 @@ class CompactProgressTests(unittest.TestCase):
             process.stdin.write(
                 b"update_all=start mode=all update_host=true lxc_targets=1\n"
                 b"update_all_stage=start stage=host\n"
-                b"stage=start name=os_update\n"
+                b"stage=start name=packages_update\n"
             )
             process.stdin.close()
             self.assertEqual(process.wait(timeout=10), 0,
@@ -462,7 +462,7 @@ class CompactProgressTests(unittest.TestCase):
             host.parent.mkdir(parents=True, exist_ok=True)
             host.write_text(
                 '#!/bin/bash\n'
-                'printf "stage=start name=os_update\\n"\n'
+                'printf "stage=start name=packages_update\\n"\n'
                 'printf "internal package output must stay hidden\\n"\n'
                 'printf "ERROR: deliberate failure\\n"\n'
                 'printf "update=failed type=host exit_code=37\\n"\n'

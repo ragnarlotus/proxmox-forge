@@ -23,14 +23,14 @@ from formatting import format_duration  # noqa: E402
 # completed; recovery-only activities are additional, not planned milestones.
 LXC_PROGRESS_STAGES = frozenset((
     "lifecycle_start", "requirements", "backup", "snapshot",
-    "permanent_resources", "resource_apply", "hooks_pre_update", "os_update", "held_packages", "application_update",
+    "permanent_resources", "resource_apply", "hooks_pre_update", "packages_update", "held_packages", "application_update",
     "hooks_update", "hooks_post_update", "resource_restore", "health", "fstrim",
     "reboot_check", "lifecycle_stop",
 ))
 # The host workflow emits these five planned stage outcomes. Treat the host
 # as one target whose progress advances as those stages finish.
 HOST_PROGRESS_STAGES = frozenset((
-    "requirements", "backup", "os_update", "held_packages", "health",
+    "requirements", "backup", "packages_update", "held_packages", "health",
 ))
 STAGES = LXC_PROGRESS_STAGES | HOST_PROGRESS_STAGES | frozenset((
     "recovery", "permanent_resource_recovery", "lifecycle_readiness", "startup", "shutdown",

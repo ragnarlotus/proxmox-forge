@@ -525,13 +525,13 @@ class ResultAggregationTests(unittest.TestCase):
         result, calls = self.invoke(
             "all", FORGE_TEST_HOST_CODE="42",
             FORGE_TEST_HOST_DETAIL=json.dumps([
-                "ERROR%3A%20os_update%20%28exit%2042%29", "os_update", "-",
+                "ERROR%3A%20packages_update%20%28exit%2042%29", "packages_update", "-",
             ]),
         )
         self.assertEqual(result.returncode, 42)
         rows = self.inventory(result)
-        self.assertEqual(rows[0]["failed_stage"], "os_update")
-        self.assertEqual(rows[0]["result_detail"], "ERROR%3A%20os_update%20%28exit%2042%29")
+        self.assertEqual(rows[0]["failed_stage"], "packages_update")
+        self.assertEqual(rows[0]["result_detail"], "ERROR%3A%20packages_update%20%28exit%2042%29")
         self.assertTrue(all(
             r["status"] == "OK" and r["reason"] == "completed"
             for r in rows[1:]

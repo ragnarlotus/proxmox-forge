@@ -74,8 +74,8 @@ class ConsoleTableTests(unittest.TestCase):
                    after="-", url="-", detail="SKIPPED: container is stopped"),
             record(vmid="10", name="ok", apt="3"),
             record(vmid="100", name="failed", status="ERROR",
-                   reason="update_failed", exit_code="42", stage="os_update",
-                   recovery="success", detail="ERROR: os_update (exit 42); recovery succeeded"),
+                   reason="update_failed", exit_code="42", stage="packages_update",
+                   recovery="success", detail="ERROR: packages_update (exit 42); recovery succeeded"),
             record(vmid="111", name="blocked", status="NOT_RUN",
                    reason="host_update_failed", attempted=False,
                    apt="-", before="-", after="-", url="-",
@@ -83,7 +83,7 @@ class ConsoleTableTests(unittest.TestCase):
         ]
         r = self.render(data)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("ERROR: os_update (exit 42); recovery succeeded", r.stdout)
+        self.assertIn("ERROR: packages_update (exit 42); recovery succeeded", r.stdout)
         self.assertIn("SKIPPED: container is stopped", r.stdout)
         self.assertIn("NOT RUN: host update failed", r.stdout)
         self.assert_compact_row(r.stdout, "9", "old", "—", "—")

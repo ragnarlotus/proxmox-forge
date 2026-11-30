@@ -285,7 +285,7 @@ class FinalResultsMatrixTests(unittest.TestCase):
 
     def test_metadata_diagnostics_and_counts_from_real_handoffs(self):
         repository = "https://github.com/Whisparr/Whisparr"
-        message = "ERROR: os_update (exit 41): dependency could not be resolved"
+        message = "ERROR: packages_update (exit 41): dependency could not be resolved"
         warning = "OK; WARNING: fstrim failed (exit 8)"
         result, calls = self.invoke(
             "all", FORGE_TABLE_WIDTH="110",
@@ -300,7 +300,7 @@ class FinalResultsMatrixTests(unittest.TestCase):
             FORGE_TEST_LXC_DETAIL=json.dumps({
                 "100": [quote(warning, safe=""), "-", "-"],
                 "111": [quote(message + "; recovery succeeded", safe=""),
-                        "os_update", "success"],
+                        "packages_update", "success"],
                 "115": [quote("ERROR: application_update (exit 43); "
                               "recovery failed (exit 77)", safe=""),
                         "application_update", "failed:77"],
@@ -331,7 +331,7 @@ class FinalResultsMatrixTests(unittest.TestCase):
         self.assertIn("recovery succeeded", table)
         self.assertIn("recovery failed (exit 77)", table)
         self.assertIn(warning, table)
-        self.assertEqual(rows[2]["failed_stage"], "os_update")
+        self.assertEqual(rows[2]["failed_stage"], "packages_update")
         self.assertEqual(rows[2]["exit_code"], "41")
         self.assertEqual(rows[3]["recovery"], "failed:77")
         self.assertEqual(rows[3]["exit_code"], "43")

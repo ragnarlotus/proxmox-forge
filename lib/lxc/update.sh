@@ -45,7 +45,7 @@ requirements_script="$script_dir/checks/check-requirements.sh"
 backup_create_script="$lib_dir/backup/lxc/create.sh"
 recovery_script="$script_dir/recover.sh"
 resource_script="$script_dir/resources/temporary.sh"
-os_update_script="$script_dir/update/os.sh"
+packages_update_script="$lib_dir/apt/update.sh"
 application_update_script="$script_dir/update/application.sh"
 hooks_script="$script_dir/scripts/hooks.sh"
 fstrim_script="$script_dir/update/fstrim.sh"
@@ -66,7 +66,7 @@ for helper in \
   "$requirements_script" \
   "$backup_create_script" \
   "$recovery_script" \
-  "$os_update_script" \
+  "$packages_update_script" \
   "$application_update_script" \
   "$hooks_script" \
   "$fstrim_script" \

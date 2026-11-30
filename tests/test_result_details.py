@@ -101,7 +101,7 @@ class ActionableResultTests(unittest.TestCase):
 
     def test_percent_encoding_prevents_multiline_or_field_injection(self):
         row, detail = self.parse(self.result(
-            "lxc", "ERROR", "update_failed", "9", "os_update",
+            "lxc", "ERROR", "update_failed", "9", "packages_update",
             "OSError: inválido\nstatus=OK injected field", "-",
         ))
         self.assertIn("inválido\nstatus=OK injected field", detail)
@@ -114,9 +114,9 @@ class ActionableResultTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "log.txt"
             log.write_text(
-                "2026 level=INFO event=stage_start stage=os_update command=update\n"
+                "2026 level=INFO event=stage_start stage=packages_update command=update\n"
                 "ERROR: Package cache is inaccessible\n"
-                "2026 level=ERROR event=stage_end stage=os_update status=failed exit_code=42\n"
+                "2026 level=ERROR event=stage_end stage=packages_update status=failed exit_code=42\n"
                 "2026 level=INFO event=stage_start stage=held_packages command=held\n"
                 "ERROR: Cannot inspect held packages\n"
                 "2026 level=INFO event=stage_end stage=held_packages status=success exit_code=0\n"
@@ -127,7 +127,7 @@ class ActionableResultTests(unittest.TestCase):
                 encoding="utf-8",
             )
             r = self.run_helper(
-                f"forge_result_stage_error '{log}' os_update"
+                f"forge_result_stage_error '{log}' packages_update"
             )
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(r.stdout.strip(), "ERROR: Package cache is inaccessible")
@@ -149,9 +149,9 @@ class ActionableResultTests(unittest.TestCase):
                 "npm ERR! Conflicting peer dependency: example@1.2",
             ]
             log.write_text(
-                "2026 level=INFO event=stage_start stage=os_update command=apt\n"
+                "2026 level=INFO event=stage_start stage=packages_update command=apt\n"
                 "ERROR: failure from unrelated earlier stage\n"
-                "2026 level=ERROR event=stage_end stage=os_update status=failed exit_code=1\n"
+                "2026 level=ERROR event=stage_end stage=packages_update status=failed exit_code=1\n"
                 "2026 level=INFO event=stage_start stage=application_update command=helper\n"
                 "Downloading app...\n"
                 + "\n".join(diagnostics) + "\n"
@@ -316,13 +316,13 @@ class ActionableResultTests(unittest.TestCase):
             r = self.run_helper(
                 f'FORGE_RESULTS_AGGREGATE=bulk FORGE_RESULT_DETAIL_FILE="{handoff}" '
                 "forge_result_publish lxc 101 hostname true true ERROR update_failed "
-                '17 - - - - os_update "" success ""',
+                '17 - - - - packages_update "" success ""',
             )
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(r.stdout, "")
             fields = handoff.read_text(encoding="utf-8").rstrip("\n").split("\t")
-            self.assertEqual(fields[1:], ["os_update", "success", "-"])
-            self.assertEqual(unquote(fields[0]), "ERROR: os_update (exit 17); recovery succeeded")
+            self.assertEqual(fields[1:], ["packages_update", "success", "-"])
+            self.assertEqual(unquote(fields[0]), "ERROR: packages_update (exit 17); recovery succeeded")
 
     def test_malformed_encoded_result_is_rejected(self):
         r = self.run_helper(

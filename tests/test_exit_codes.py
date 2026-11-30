@@ -116,7 +116,7 @@ class ExitCodeTests(unittest.TestCase):
         self.assertIn("status=success", self.log_file.read_text())
         self.assertIn("exit_code=0", self.log_file.read_text())
 
-    def test_os_update_preserves_failure_at_each_apt_stage(self):
+    def test_packages_update_preserves_failure_at_each_apt_stage(self):
         for failed, code, expected_calls in (
             ("update", 17, ["update"]),
             ("dist-upgrade", 23, ["update", "dist-upgrade"]),
@@ -125,17 +125,17 @@ class ExitCodeTests(unittest.TestCase):
             with self.subTest(failed=failed):
                 self.calls_file.write_text("")
                 self.env["FORGE_TEST_EXIT_CODES"] = json.dumps({failed: code})
-                result = self.execute("lib/lxc/update/os.sh", "111", "apt")
+                result = self.execute("lib/apt/update.sh", "111", "apt")
                 self.assertEqual(result.returncode, code, result.stderr)
                 self.assertEqual(self.calls(), expected_calls)
                 self.assertIn(f"exit code: {code}", result.stderr)
-                self.assertNotIn("os_update=success", result.stdout)
+                self.assertNotIn("packages_update=success", result.stdout)
 
-    def test_os_update_success(self):
-        result = self.execute("lib/lxc/update/os.sh", "111", "apt")
+    def test_packages_update_success(self):
+        result = self.execute("lib/apt/update.sh", "111", "apt")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), ["update", "dist-upgrade", "autoremove"])
-        self.assertIn("os_update=success", result.stdout)
+        self.assertIn("packages_update=success", result.stdout)
 
     def test_application_failure_exit_code(self):
         self.env["FORGE_TEST_EXIT_CODES"] = json.dumps({"application": 42})

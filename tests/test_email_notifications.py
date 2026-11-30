@@ -138,13 +138,13 @@ class BulkNotificationTests(unittest.TestCase):
         result, calls = self.invoke(
             "all", FORGE_TEST_EMAIL_NOTIFICATIONS="true",
             FORGE_TEST_HOST_CODE="42",
-            FORGE_TEST_HOST_DETAIL='["ERROR%3A%20os_update%20%28exit%2042%29","os_update","-"]',
+            FORGE_TEST_HOST_DETAIL='["ERROR%3A%20packages_update%20%28exit%2042%29","packages_update","-"]',
         )
         self.assertEqual(result.returncode, 42, result.stderr)
         self.assertEqual(len(self.messages()), 1)
         email = self.messages()[0]["email"]
         self.assertIn("Subject: [Proxmox Forge] [MANUAL] PARTIAL", email)
-        self.assertIn("ERROR: os_update (exit 42)", email)
+        self.assertIn("ERROR: packages_update (exit 42)", email)
         self.assertIn("Overall result: PARTIAL", email)
         self.assertNotIn("NOT RUN: host update failed", email)
         self.assertEqual([c["args"][0] for c in calls if c["kind"] == "lxc"],

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the shared APT policy through the real host and guest wrappers."""
+"""Verify the shared APT policy through the shared guarded host/guest entry point."""
 import json
 import os
 from pathlib import Path
@@ -58,13 +58,13 @@ class AptCommandTests(unittest.TestCase):
         result = subprocess.run(["bash", str(ROOT / script), *args],
                                 env={**self.env, "TEST_APT_FAIL": fail},
                                 capture_output=True, text=True, timeout=10)
-        calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
+        calls = [json.loads(line) for line in self.calls.read_text().splitlines()] if self.calls.exists() else []
         return result, calls
 
     def test_host_and_lxc_exact_policy_and_first_failure(self):
         for script, args, target, upgrade, label in (
-            ("lib/host/update/os.sh", (), "host", "full-upgrade", "Proxmox host"),
-            ("lib/lxc/update/os.sh", ("111", "apt"), "111", "dist-upgrade", "LXC 111"),
+            ("lib/apt/update.sh", ("host",), "host", "full-upgrade", "Proxmox host"),
+            ("lib/apt/update.sh", ("111", "apt"), "111", "dist-upgrade", "LXC 111"),
         ):
             operations = ["update", upgrade, "autoremove"]
             expected = [["update"], OPTIONS + [upgrade], OPTIONS + ["autoremove"]]
@@ -78,9 +78,17 @@ class AptCommandTests(unittest.TestCase):
                     if failed:
                         self.assertIn(f"ERROR: apt-get {failed} failed for {label} (exit code: 23)",
                                       result.stderr)
-                        self.assertNotIn("os_update=success", result.stdout)
+                        self.assertNotIn("packages_update=success", result.stdout)
                     else:
-                        self.assertIn("os_update=success", result.stdout)
+                        self.assertIn("packages_update=success", result.stdout)
+
+    def test_invalid_targets_and_extra_host_arguments_fail_without_apt(self):
+        for args in ((), ("host", "apt"), ("bad",), ("111", "unknown")):
+            with self.subTest(args=args):
+                result, calls = self.invoke("lib/apt/update.sh", *args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(calls, [])
+                self.assertNotIn("packages_update=success", result.stdout)
 
     def test_host_availability_retains_strict_refresh_and_simulation(self):
         result, calls = self.invoke("lib/apt/availability.sh", "host")

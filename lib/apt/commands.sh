@@ -46,7 +46,7 @@ forge_apt_run_update() {
   return "$result"
 }
 
-# A verified reused index is an LXC-only optimization; the caller owns
+# A verified reused index is an LXC-only optimization; the guarded update entry point owns
 # fingerprint validation and its reuse message. Never retry a failed stage.
 forge_apt_update_packages() {
   local target="$1" reused="$2" upgrade

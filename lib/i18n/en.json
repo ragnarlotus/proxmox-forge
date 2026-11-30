@@ -26,7 +26,7 @@
   "progress.stage.permanent_resources": "Applying approved permanent resources",
   "progress.stage.permanent_resource_recovery": "Restoring approved permanent resources",
   "progress.stage.resource_apply": "Preparing resources",
-  "progress.stage.os_update": "Updating operating system",
+  "progress.stage.packages_update": "Updating packages",
   "progress.stage.held_packages": "Checking held packages",
   "progress.stage.application_update": "Updating application",
   "progress.stage.custom_scripts": "Running custom scripts",

@@ -82,7 +82,7 @@ required before LXC mutation even if automatic rollback is disabled.
 | `NOTIFY_SCHEDULED` | `none`, `errors` or `all`; default `all` | Same policy for `forge update scheduled`. Requires `EMAIL_NOTIFICATIONS=true` and an independently authorized scheduled update; never enables a timer or target selection. |
 | `UPDATE_STOPPED_LXC` | Boolean, default `false` | Also include stopped LXCs in automatic and authorized scheduled updates. Running eligible LXCs are always included in automatic selection. Explicit CLI targets ignore this setting. |
 | `EXCLUDE` | Empty string or comma-separated VMIDs/exact LXC names | Remove matching LXCs from automatic listing and both bulk update commands **before** preflight, backup or update. Case-sensitive; no partial or wildcard matching. Does not affect explicit `forge lxc update TARGET` or host updates. Entries for absent LXCs are inactive. Example: `EXCLUDE="108,share"`. |
-| `UPDATE_LXC_PACKAGES` | Boolean: `true` or `false` | Run the LXC OS/package-manager stage. |
+| `UPDATE_LXC_PACKAGES` | Boolean: `true` or `false` | Run the LXC package update stage. |
 | `UPDATE_LXC_APPLICATION` | Boolean: `true` or `false` | Run the detected Community Scripts application updater. |
 | `UPDATE_LXC_IF_PACKAGES_UPDATE` | Boolean: `true` or `false` | Let pending package changes trigger the entire LXC workflow (default true). |
 | `UPDATE_LXC_IF_APPLICATION_UPDATE` | Boolean: `true` or `false` | Let pending application releases trigger the entire LXC workflow (default true). |
