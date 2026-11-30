@@ -22,8 +22,8 @@ command -v pct >/dev/null 2>&1 || fail "pct is not available"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || fail "could not determine LXC script directory"
 state_script="$script_dir/get-state.sh"
-functional_script="$script_dir/health-scripts.sh"
-config_get_script="$script_dir/../config/get.sh"
+functional_script="$script_dir/../scripts/health-scripts.sh"
+config_get_script="$script_dir/../../config/get.sh"
 for helper in "$state_script" "$functional_script" "$config_get_script"; do
   [[ -r "$helper" ]] || fail "LXC health helper is not readable: $helper"
 done

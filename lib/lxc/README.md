@@ -1,5 +1,14 @@
 # LXC update workflow
 
+## Internal structure
+
+- `targets/`: local inventory, canonical target records, exact selection and exclusions.
+- `checks/`: environment, guest state, inspection, requirements, readiness and health checks.
+- `scripts/`: shared script discovery/execution, update hooks and functional health scripts.
+- `resources/`: resource planning, decisions and adjustments.
+- `update/`: internal stages of a protected LXC update.
+- `update.sh` and `recover.sh`: update and recovery coordinators.
+
 
 For one explicitly selected LXC, the current workflow is:
 
@@ -24,7 +33,7 @@ validate configuration and resolve exact target/current state
 → success
 ```
 
-Identity collection and policy classification share `lib/lxc/target-records.sh`. Bulk planning takes one initial inventory (hostname, VMID, state and template); exact name/VMID resolution and automatic selection reuse those records. Single explicit targets read only their own live state (name lookup scans configuration names). The resource planner consumes the locked records and still verifies state before guest inspection. Bulk execution uses a fresh inventory, or the persistent worker's already revalidated inventory, for scope comparison and final results. Each actual LXC update still resolves the target live before mutation. No persistent inventory cache is created.
+Identity collection and policy classification share `lib/lxc/targets/target-records.sh`. Bulk planning takes one initial inventory (hostname, VMID, state and template); exact name/VMID resolution and automatic selection reuse those records. Single explicit targets read only their own live state (name lookup scans configuration names). The resource planner consumes the locked records and still verifies state before guest inspection. Bulk execution uses a fresh inventory, or the persistent worker's already revalidated inventory, for scope comparison and final results. Each actual LXC update still resolves the target live before mutation. No persistent inventory cache is created.
 
 `UPDATE_STOPPED_LXC` and `EXCLUDE` apply to automatic and scheduled target discovery for `forge lxc list-targets`, `forge lxc update all` and `forge update all` (scheduled updates additionally require positive authorization). `EXCLUDE` accepts comma-separated, case-sensitive exact VMIDs or hostnames and filters before preflights and mutation. Explicit `forge lxc update TARGET [TARGET...]` ignores these automatic-scope settings. Two or more targets are updated sequentially in argument order with one combined result; all identities are resolved and backup recovery policies are checked before the first mutation. The default `UPDATE_STOPPED_LXC=false` excludes stopped LXCs from automatic selection. A selected stopped LXC retains the existing temporary-start and original-state restoration behavior; its root/memory checks run after startup rather than through `pct exec` while stopped.
 
@@ -113,13 +122,13 @@ The current generic post-update LXC health check verifies that:
 - `pct exec` succeeds;
 - when systemd is active inside the LXC, there are no failed systemd service units.
 
-A mandatory health failure is an update failure and can trigger rollback when configured. After rollback and guest restart, Forge waits up to 30 seconds for `pct exec` readiness and reuses the same `health.sh` check before declaring recovery successful. Update startup, resource planning and recovery share the polling helper in `readiness.sh` (two-second probes, one-second retry intervals); each workflow retains its own logging and failure handling. A failed recovery check is reported separately; the original update failure remains authoritative.
+A mandatory health failure is an update failure and can trigger rollback when configured. After rollback and guest restart, Forge waits up to 30 seconds for `pct exec` readiness and reuses the same `checks/health.sh` check before declaring recovery successful. Update startup, resource planning and recovery share the polling helper in `checks/readiness.sh` (two-second probes, one-second retry intervals); each workflow retains its own logging and failure handling. A failed recovery check is reported separately; the original update failure remains authoritative.
 
 ## Functional health checks (F101)
 
 Forge always performs its existing generic checks first. When `HEALTH_CHECK=true` (default), it then runs ordinary regular `.sh` files from `HEALTH_SCRIPTS_DIR/<VMID>/` inside that LXC in lexicographical order, using `pct exec VMID -- bash -s --` with each script streamed from the host. The directory defaults to `/opt/proxmox-forge/health.d` and is optional per VMID; with no checks, the existing generic behavior is preserved. `HEALTH_CHECK=false` skips the post-update health stage entirely.
 
-The first nonzero exit code or unreadable check fails the `health` stage and participates in the existing same-run rollback policy. Checks are rerun through the same `health.sh` during post-rollback verification; a failed recovery check cannot convert the failed update into success. For an updated stopped LXC, checks run while the guest is temporarily started. This feature does not restart containers automatically.
+The first nonzero exit code or unreadable check fails the `health` stage and participates in the existing same-run rollback policy. Checks are rerun through the same `checks/health.sh` during post-rollback verification; a failed recovery check cannot convert the failed update into success. For an updated stopped LXC, checks run while the guest is temporarily started. This feature does not restart containers automatically.
 
 Scripts should **only inspect application functionality**, never mutate files, databases, processes, or services. Forge cannot enforce that policy on arbitrary shell code. Tests should be repeatable, bounded (for HTTP requests, use a timeout) and reliably return nonzero when the check fails. See [health.d](../../health.d/README.md).
 

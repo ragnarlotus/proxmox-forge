@@ -32,10 +32,10 @@ primary_result="$6"
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || fail "could not determine LXC script directory"
 lib_dir="$(cd "$script_dir/.." && pwd)" || fail "could not determine lib directory"
 
-source "$script_dir/readiness.sh" || fail "could not load LXC readiness helper"
-state_script="$script_dir/get-state.sh"
+source "$script_dir/checks/readiness.sh" || fail "could not load LXC readiness helper"
+state_script="$script_dir/checks/get-state.sh"
 backup_restore_script="$lib_dir/backup/lxc/restore.sh"
-health_script="$script_dir/health.sh"
+health_script="$script_dir/checks/health.sh"
 log_capture_script="$lib_dir/logging/capture.sh"
 log_write_script="$lib_dir/logging/write.sh"
 

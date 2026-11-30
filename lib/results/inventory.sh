@@ -16,12 +16,12 @@ update_stopped="$1"
 [[ "$update_stopped" == true || "$update_stopped" == false ]] || fail "invalid stopped-LXC policy"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || fail "could not resolve script directory"
-exclude_script="$script_dir/../lxc/exclusions.sh"
+exclude_script="$script_dir/../lxc/targets/exclusions.sh"
 [[ -r "$exclude_script" ]] || fail "exclusion helper is not readable"
 # shellcheck source=/dev/null
 source "$exclude_script" || fail "could not load exclusion helper"
 
-source "$script_dir/../lxc/target-records.sh" || fail "cannot load target records"
+source "$script_dir/../lxc/targets/target-records.sh" || fail "cannot load target records"
 if [[ "${FORGE_LXC_SNAPSHOT_READY:-}" == revalidated ]]; then
   forge_lxc_load_run_snapshot || fail "invalid revalidated LXC inventory"
 else

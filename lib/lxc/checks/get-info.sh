@@ -25,8 +25,8 @@ target_record="${3:-}"
 [[ -z "$mode" || "$mode" == all ]] || fail "unsupported information mode '$mode'; expected 'all'"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || fail "could not determine script directory"
-source "$script_dir/../runtime/record-fields.sh" || fail "could not load record parser"
-target_script="$script_dir/get-target.sh"
+source "$script_dir/../../runtime/record-fields.sh" || fail "could not load record parser"
+target_script="$script_dir/../targets/get-target.sh"
 [[ -r "$target_script" ]] || fail "LXC target helper is not readable: $target_script"
 
 if [[ -z "$target_record" ]]; then

@@ -18,7 +18,7 @@ class LxcExclusionTests(unittest.TestCase):
             env = {**os.environ, "FORGE_RUNTIME_GUARD": str(guard)}
             return subprocess.run(
                 ["bash", "-c",
-                 'source "$1/lib/lxc/exclusions.sh"; lxc_is_excluded "$2" "$3" "$4"',
+                 'source "$1/lib/lxc/targets/exclusions.sh"; lxc_is_excluded "$2" "$3" "$4"',
                  "_", str(ROOT), vmid, hostname, exclusions],
                 env=env, capture_output=True, text=True, check=False,
             )

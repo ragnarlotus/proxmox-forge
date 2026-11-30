@@ -26,9 +26,9 @@ class LxcInspectionTests(unittest.TestCase):
         self.bin.mkdir()
 
         paths = (
-            "lxc/get-info.sh",
+            "lxc/checks/get-info.sh",
             "runtime/record-fields.sh",
-            "lxc/check-requirements.sh",
+            "lxc/checks/check-requirements.sh",
             "preflight/root-space.sh",
             "preflight/memory.sh",
             "preflight/capacity-values.sh",
@@ -38,7 +38,8 @@ class LxcInspectionTests(unittest.TestCase):
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.symlink_to(ROOT / "lib" / path)
 
-        target = self.lib / "lxc/get-target.sh"
+        target = self.lib / "lxc/targets/get-target.sh"
+        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(
             '#!/bin/bash\nprintf "%s\\n" "$FORGE_TEST_TARGET_RECORD"\n',
             encoding="utf-8",
@@ -110,7 +111,7 @@ fi
                          ["df", "mem"])
 
     def test_basic_info_reports_root_space_once(self):
-        result = self.invoke("lxc/get-info.sh", "111", "", TARGET)
+        result = self.invoke("lxc/checks/get-info.sh", "111", "", TARGET)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.count("root_free_kb="), 1)
         self.assertIn("root_free_kb=2097152", result.stdout)
@@ -120,7 +121,7 @@ fi
         self.assert_one_df_call()
 
     def test_full_info_reports_root_space_once(self):
-        result = self.invoke("lxc/get-info.sh", "111", "all", TARGET)
+        result = self.invoke("lxc/checks/get-info.sh", "111", "all", TARGET)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.count("root_free_kb="), 1)
         self.assertIn("root_free_kb=2097152", result.stdout)
@@ -132,19 +133,19 @@ fi
     def test_ambiguous_target_record_fails_before_guest_inspection(self):
         for malformed in (" vmid=222", " =invalid", " bad[key]=value"):
             with self.subTest(malformed=malformed):
-                result = self.invoke("lxc/get-info.sh", "111", "", TARGET + malformed)
+                result = self.invoke("lxc/checks/get-info.sh", "111", "", TARGET + malformed)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("invalid LXC target record", result.stderr)
                 self.assertFalse(self.calls.exists())
 
     def test_target_resolution_without_existing_record(self):
-        result = self.invoke("lxc/get-info.sh", "111")
+        result = self.invoke("lxc/checks/get-info.sh", "111")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("vmid=111", result.stdout)
         self.assert_one_df_call()
 
     def test_real_requirements_pass_using_one_measurement(self):
-        result = self.invoke("lxc/check-requirements.sh", "111", TARGET)
+        result = self.invoke("lxc/checks/check-requirements.sh", "111", TARGET)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("requirements=ok", result.stdout)
         self.assertIn("space=ok", result.stdout)
@@ -152,7 +153,7 @@ fi
         self.assert_one_df_call()
 
     def test_real_requirements_reject_low_space(self):
-        result = self.invoke("lxc/check-requirements.sh", "111", TARGET,
+        result = self.invoke("lxc/checks/check-requirements.sh", "111", TARGET,
                              free_kb="1048575")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("insufficient free space", result.stderr)
@@ -160,7 +161,7 @@ fi
         self.assert_one_df_call()
 
     def test_real_requirements_reject_low_memory(self):
-        result = self.invoke("lxc/check-requirements.sh", "111", TARGET,
+        result = self.invoke("lxc/checks/check-requirements.sh", "111", TARGET,
                              mem_kb="131071")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("insufficient available memory", result.stderr)
@@ -168,7 +169,7 @@ fi
         self.assert_one_df_call()
 
     def test_real_requirements_reject_invalid_memory(self):
-        result = self.invoke("lxc/check-requirements.sh", "111", TARGET,
+        result = self.invoke("lxc/checks/check-requirements.sh", "111", TARGET,
                              mem_kb="unknown")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("invalid available-memory value", result.stderr)
@@ -176,7 +177,7 @@ fi
         self.assert_one_df_call()
 
     def test_real_requirements_reject_invalid_measurement(self):
-        result = self.invoke("lxc/check-requirements.sh", "111", TARGET,
+        result = self.invoke("lxc/checks/check-requirements.sh", "111", TARGET,
                              free_kb="unknown")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("invalid root filesystem free-space value", result.stderr)

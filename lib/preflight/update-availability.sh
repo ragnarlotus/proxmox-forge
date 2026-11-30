@@ -15,7 +15,7 @@ if [[ "$packages" == false && "$application" == false ]]; then
   exit 0
 fi
 if [[ "$hooks" == true ]]; then
-  source "$script_dir/../lxc/script-files.sh" || exit 2
+  source "$script_dir/../lxc/scripts/script-files.sh" || exit 2
   for phase in pre-update update; do
     forge_lxc_has_hooks "$hooks_dir/$vmid/$phase"
     case $? in

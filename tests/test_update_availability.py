@@ -33,8 +33,8 @@ class AvailabilityTests(unittest.TestCase):
         apt.mkdir()
         applications = self.root / "applications"
         applications.mkdir()
-        (self.root / "lxc").mkdir()
-        (self.root / "lxc/script-files.sh").symlink_to(ROOT / "lib/lxc/script-files.sh")
+        (self.root / "lxc/scripts").mkdir(parents=True)
+        (self.root / "lxc/scripts/script-files.sh").symlink_to(ROOT / "lib/lxc/scripts/script-files.sh")
         (self.preflight / "update-availability.sh").symlink_to(
             PREFLIGHT / "update-availability.sh")
         for kind in ("package", "application"):

@@ -29,9 +29,9 @@ class ResourceWorkflowTests(unittest.TestCase):
             "lib/workflows/prepare-lxc.sh",
             "lib/config/load.sh", "lib/config/validate.sh",
             "lib/runtime/require-context.sh", "lib/runtime/persistent.sh",
-            "lib/runtime/persistent-worker.sh", "lib/lxc/resources/plan.sh", "lib/lxc/readiness.sh",
-            "lib/lxc/resources/decisions.sh", "lib/lxc/target-records.sh",
-            "lib/lxc/exclusions.sh", "lib/logging/init.sh",
+            "lib/runtime/persistent-worker.sh", "lib/lxc/resources/plan.sh", "lib/lxc/checks/readiness.sh",
+            "lib/lxc/resources/decisions.sh", "lib/lxc/targets/target-records.sh",
+            "lib/lxc/targets/exclusions.sh", "lib/logging/init.sh",
             "lib/logging/write.sh", "lib/i18n/translate.py", "lib/ui/formatting.py",
             "lib/ui/resource-table.py",
             "lib/i18n/en.json", "lib/i18n/es.json", "lib/ui/progress.py",
@@ -88,8 +88,8 @@ forge_app_load_launcher() {
 printf '%s\n' "$1" >> "$TEST_HOSTNAME_CALLS"
 printf 'bv.deulos.com\n'
 ''')
-        write("lib/lxc/get-environment.sh", "exit 0")
-        write("lib/lxc/get-target.sh", r'''
+        write("lib/lxc/checks/get-environment.sh", "exit 0")
+        write("lib/lxc/targets/get-target.sh", r'''
 printf '%s\n' "$*" >> "$TEST_INVENTORY_CALLS"
 if [[ "$*" == "--inventory all" ]]; then
   printf 'type=lxc vmid=100 name=%s state=running template=false\n' "${TEST_NAME_100:-guest100}"
@@ -104,8 +104,8 @@ case "$1" in
 esac
 printf 'type=lxc vmid=%s name=guest%s state=running template=false\n' "$id" "$id"
 ''')
-        write("lib/lxc/get-state.sh", "printf 'running\\n'")
-        write("lib/lxc/list-targets.sh", "exit 99")
+        write("lib/lxc/checks/get-state.sh", "printf 'running\\n'")
+        write("lib/lxc/targets/list-targets.sh", "exit 99")
         write("lib/backup/lxc/conflicts.sh", r'''printf 'conflicts:%s\n' "$*" >> "$TEST_CALLS"''')
         write("lib/preflight/update-availability.sh", r'''
 if [[ "${TEST_NO_UPDATES:-}" == "$1" ]]; then
@@ -134,7 +134,7 @@ source "$(dirname "$0")/../lxc/resources/decisions.sh" || exit 1
 [[ "$FORGE_RESOURCE_PLAN_READY" == true ]] || exit 90
 [[ "$FORGE_HOST_FQDN" == bv.deulos.com ]] || exit 98
 forge_resource_load_plan || exit 91
-source "$(dirname "$0")/../lxc/target-records.sh" || exit 1
+source "$(dirname "$0")/../lxc/targets/target-records.sh" || exit 1
 forge_lxc_load_run_snapshot || exit 96
 [[ "$FORGE_LXC_SNAPSHOT_READY" == initial || "$FORGE_LXC_SNAPSHOT_READY" == revalidated ]] || exit 97
 if [[ "${TEST_CACHE_PROBE:-}" == true ]]; then

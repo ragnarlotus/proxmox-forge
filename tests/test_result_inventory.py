@@ -33,10 +33,10 @@ class CompleteLxcInventoryTests(unittest.TestCase):
         target.mkdir(parents=True)
         self.script = target / "inventory.sh"
         self.script.symlink_to(ROOT / "lib/results/inventory.sh")
-        lxc_dir = self.base / "lib" / "lxc"
-        lxc_dir.mkdir()
-        (lxc_dir / "exclusions.sh").symlink_to(ROOT / "lib/lxc/exclusions.sh")
-        original = (ROOT / "lib/lxc/target-records.sh").read_text(encoding="utf-8")
+        lxc_dir = self.base / "lib" / "lxc" / "targets"
+        lxc_dir.mkdir(parents=True)
+        (lxc_dir / "exclusions.sh").symlink_to(ROOT / "lib/lxc/targets/exclusions.sh")
+        original = (ROOT / "lib/lxc/targets/target-records.sh").read_text(encoding="utf-8")
         (lxc_dir / "target-records.sh").write_text(
             original.replace("/etc/pve/lxc", str(self.config)), encoding="utf-8")
 

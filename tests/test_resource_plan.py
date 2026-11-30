@@ -88,16 +88,18 @@ class ResourcePlanTests(unittest.TestCase):
         self.root = Path(tmp.name)
         lxc = self.root / "lib" / "lxc"
         lxc.mkdir(parents=True)
+        (lxc / "checks").mkdir()
+        (lxc / "targets").mkdir()
         resources = lxc / "resources"
         resources.mkdir()
         self.script = resources / "plan.sh"
         self.script.symlink_to(ROOT / "lib/lxc/resources/plan.sh")
-        (lxc / "readiness.sh").symlink_to(ROOT / "lib/lxc/readiness.sh")
+        (lxc / "checks/readiness.sh").symlink_to(ROOT / "lib/lxc/checks/readiness.sh")
         (lxc.parent / "i18n").symlink_to(ROOT / "lib/i18n")
         (lxc.parent / "ui").symlink_to(ROOT / "lib/ui")
         (lxc.parent / "config").symlink_to(ROOT / "lib/config")
         (lxc.parent / "applications").symlink_to(ROOT / "lib/applications")
-        (lxc / "target-records.sh").symlink_to(ROOT / "lib/lxc/target-records.sh")
+        (lxc / "targets/target-records.sh").symlink_to(ROOT / "lib/lxc/targets/target-records.sh")
         (self.root / "forge.conf.default").symlink_to(ROOT / "forge.conf.default")
         self.config = self.root / "forge.conf"
         self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=false\n"
@@ -113,8 +115,8 @@ class ResourcePlanTests(unittest.TestCase):
         tools = self.root / "bin"
         tools.mkdir()
         for path, kind in (
-            (lxc / "get-target.sh", "target"),
-            (lxc / "get-state.sh", "state"),
+            (lxc / "targets/get-target.sh", "target"),
+            (lxc / "checks/get-state.sh", "state"),
             (resources / "requirements.sh", "requirements"),
             (tools / "pct", "pct"),
         ):

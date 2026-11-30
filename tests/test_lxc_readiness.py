@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-HELPER = Path(__file__).resolve().parents[1] / "lib/lxc/readiness.sh"
+HELPER = Path(__file__).resolve().parents[1] / "lib/lxc/checks/readiness.sh"
 
 SCRIPT = r'''
 source "$1"
