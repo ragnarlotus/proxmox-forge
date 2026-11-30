@@ -29,10 +29,13 @@ class AptIndexReuseTests(unittest.TestCase):
         self.key.write_text("key")
         preflight = self.root / "lib/preflight"
         preflight.mkdir(parents=True)
-        self.probe = preflight / "package-updates.sh"
-        self.probe.symlink_to(ROOT / "lib/preflight/package-updates.sh")
-        self.fingerprint = preflight / "apt-index-fingerprint.sh"
-        source = (ROOT / "lib/preflight/apt-index-fingerprint.sh").read_text()
+        apt = self.root / "lib/apt"
+        apt.mkdir()
+        (apt / "commands.sh").symlink_to(ROOT / "lib/apt/commands.sh")
+        self.probe = apt / "availability.sh"
+        self.probe.symlink_to(ROOT / "lib/apt/availability.sh")
+        self.fingerprint = apt / "index-fingerprint.sh"
+        source = (ROOT / "lib/apt/index-fingerprint.sh").read_text()
         # Redirect only the actual guest paths, including expected resolved
         # apt-config paths, to a synthetic filesystem.
         for path in ("/etc/apt", "/var/lib/apt/lists", "/usr/share/keyrings"):
@@ -162,7 +165,7 @@ esac
             self.assertEqual(self.updates(), ["update"])
 
     def test_application_only_probe_propagates_refresh_even_if_release_is_unknown(self):
-        result = self.invoke(self.probe.with_name("update-availability.sh"), "111",
+        result = self.invoke(self.root / "lib/preflight/update-availability.sh", "111",
                              "false", "true", "false", str(self.root / "hooks"),
                              "official true false debian")
         self.assertEqual(result.returncode, 0, result.stderr)

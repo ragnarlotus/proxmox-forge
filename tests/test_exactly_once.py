@@ -138,7 +138,7 @@ class ExactlyOnceTests(unittest.TestCase):
             "lxc/update/postflight.sh", "lxc/update/outcome.sh",
             "lxc/get-state.sh", "workflows/check-requirements.sh",
             "backup/lxc/create.sh",
-            "lxc/recover.sh", "lxc/resources.sh", "lxc/permanent-resources.sh", "lxc/resource-decisions.sh", "postflight/reboot-required.sh", "preflight/held-packages.sh", "lxc/update/os.sh",
+            "lxc/recover.sh", "lxc/resources.sh", "lxc/permanent-resources.sh", "lxc/resource-decisions.sh", "postflight/reboot-required.sh", "apt/held-packages.sh", "lxc/update/os.sh",
             "lxc/update/application.sh", "lxc/update/hooks.sh", "lxc/script-files.sh",
             "lxc/update/fstrim.sh", "lxc/health.sh",
             "logging/init.sh", "logging/capture.sh", "logging/write.sh",
@@ -411,6 +411,7 @@ class ExactlyOnceTests(unittest.TestCase):
         helper = self.root / "lib/results/apt.sh"
         helper.unlink()
         helper.symlink_to(ROOT / "lib/results/apt.sh")
+        (self.root / "lib/apt/state.sh").symlink_to(ROOT / "lib/apt/state.sh")
         self.add_hook("post-update")
         state = self.root / "packages"
         state.write_text("package\t1.0\tii \n")

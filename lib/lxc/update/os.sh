@@ -36,10 +36,10 @@ case "$package_manager" in
   apt)
     script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" ||
       fail "could not resolve package update directory"
-    source "$script_dir/../../runtime/apt-commands.sh" || fail "could not load APT update helper"
+    source "$script_dir/../../apt/commands.sh" || fail "could not load APT update helper"
     reused=false
     if [[ "$apt_index" =~ ^[0-9a-f]{64}:[0-9a-f]{64}$ ]]; then
-      current="$(bash "$script_dir/../../preflight/apt-index-fingerprint.sh" "$vmid" full 2>/dev/null)" ||
+      current="$(bash "$script_dir/../../apt/index-fingerprint.sh" "$vmid" full 2>/dev/null)" ||
         current=""
       [[ "$current" != "$apt_index" ]] || reused=true
     fi

@@ -83,7 +83,7 @@ class AptCommandTests(unittest.TestCase):
                         self.assertIn("os_update=success", result.stdout)
 
     def test_host_availability_retains_strict_refresh_and_simulation(self):
-        result, calls = self.invoke("lib/preflight/package-updates.sh", "host")
+        result, calls = self.invoke("lib/apt/availability.sh", "host")
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual([call["args"] for call in calls],
                          [["-o", "APT::Update::Error-Mode=any", "update"],

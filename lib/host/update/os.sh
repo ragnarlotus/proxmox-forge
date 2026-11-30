@@ -18,7 +18,7 @@ fail() {
 command -v apt-get >/dev/null 2>&1 || fail "apt-get is not available"
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || fail "could not resolve package update directory"
-source "$script_dir/../../runtime/apt-commands.sh" || fail "could not load APT update helper"
+source "$script_dir/../../apt/commands.sh" || fail "could not load APT update helper"
 forge_apt_update_packages host false || exit $?
 
 printf 'host_os_update=success\n'
