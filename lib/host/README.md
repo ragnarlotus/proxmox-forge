@@ -1,16 +1,17 @@
 # Host update workflow
 
 
-The current host workflow is:
+`update.sh` coordinates the local host transaction; `check-requirements.sh` supplies its host validation. APT execution, backup creation, reboot observation and result collection belong to their shared domains rather than a second host-specific package implementation. The current host workflow is:
 
 ```text
 validate configuration
 → host requirements
-→ host configuration backup
+→ host configuration backup when enabled (default)
 → apt-get update
 → apt-get full-upgrade
 → apt-get autoremove
-→ post-update host requirements/health
+→ held-package inspection
+→ post-update host requirements/health when enabled
 → detect reboot indication and newer installed PVE kernel
 → success (report status; no automatic reboot)
 ```

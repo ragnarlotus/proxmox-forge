@@ -55,20 +55,19 @@ bash lib/backup/host/restore.sh
 
 The restore script then guides the remaining PVE recovery process. The **Forge configuration and custom scripts** restore subject copies the saved `forge.conf` (if present in the archive), `hooks.d/`, legacy `scripts.d/` (if present) and `health.d/` back into `/opt/proxmox-forge/` after cloning Forge. For path-based restore subjects, the summary marks a subject as skipped when none of its paths exist in the archive, and warns about individual absent paths when at least one path was restored. This is a manual recovery procedure, not automatic host rollback. It is the only `lib/` script intended to be started directly and it participates in the same global Forge execution lock.
 
-The standalone entry point coordinates the internal modules in `host/restore/` (context, archive, wizard, file operations, standard subjects and advanced cluster recovery). See `host/restore/README.md` for the internal boundaries.
+The standalone entry point coordinates the internal modules in `host/restore/` (context, archive, wizard, file operations, standard subjects and advanced cluster recovery). See [host restore internals](host/restore/README.md) for the internal boundaries.
 
 ## LXC recovery policy
 
-Forge updates running LXCs in automatic scopes; an explicitly selected stopped
-LXC is temporarily started for its update and returned to the stopped state
-after the update or recovery attempt. Backups and rollback are governed by the
-same rules in either case.
+Forge includes eligible running LXCs in automatic scopes and stopped LXCs when `UPDATE_STOPPED_LXC=true`. Explicit selection also permits stopped LXCs. A selected stopped LXC is temporarily started for inspection and returned to stopped state before consent, then started for its protected update and returned to stopped after the update or recovery attempt. Scheduled scopes require positive authorization. Backups and rollback follow the same rules for all selected guests.
 
 
 
 Forge does not maintain a second, competing LXC backup policy. Proxmox remains authoritative.
 
 For each selected LXC, Forge reads enabled Proxmox backup jobs and requires exactly one applicable job. It builds a one-target `vzdump` command from the job options exposed by the installed `vzdump` CLI. Proxmox remains authoritative for backup storage, mode, compression and retention. The read-only Python helper `backup-jobs.py` shares enabled-job and node selection between host storage discovery, LXC backup parameter generation and recovery conflict checks. Per-VMID selection and exclusions apply only to LXC jobs; Bash retains all backup execution and recovery orchestration.
+
+`lxc/conflicts.sh` validates the selected recovery scope before protected mutation, `lxc/create.sh` creates the same-run archive, and `lxc/restore.sh` performs the guarded restore. The LXC transaction and `lib/lxc/recover.sh` coordinate recovery and revalidation; storage/job policy remains in this domain.
 
 The important guarantees are:
 
@@ -84,7 +83,7 @@ job with `mode=snapshot` creates a **temporary** source-volume snapshot and
 cleans it up when the backup finishes; the archive is stored on the job's
 configured backup storage.
 
-When an OS, application, custom-script or health stage fails and
+When a recoverable package, application, hook or health stage fails and
 `ROLLBACK_ON_FAILURE=true`, Forge uses **only** the exact newly created
 `vzdump` archive for automatic guest recovery. The guarded restore helper
 uses `pct restore --force`, preserves excluded storage-backed mount volumes,

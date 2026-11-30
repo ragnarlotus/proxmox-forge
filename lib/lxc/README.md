@@ -10,17 +10,19 @@
 - `update.sh` and `recover.sh`: update and recovery coordinators.
 
 
-For one explicitly selected LXC, the current workflow is:
+After CLI scope planning, availability checks and resource authorization, the protected transaction for one selected LXC is:
 
 ```text
 validate configuration and resolve exact target/current state
 → if stopped, start temporarily
 → if Forge started it, wait for pct exec readiness (bounded to 30 seconds)
-→ read-only requirements
-→ same-run vzdump recovery backup according to the configured Proxmox job
+→ read-only requirements and mutation-stage planning
+→ same-run vzdump recovery backup when mutation is planned
+→ apply any authorized permanent resource increases
 → optional temporary update CPU/RAM limits
 → pre-update hooks
-→ Package update
+→ APT package update
+→ held-package inspection when applicable
 → application update
 → update hooks
 → post-update hooks (only on verified built-in changes)
@@ -61,7 +63,7 @@ Forge currently supports APT-based LXCs only.
 | --- | --- |
 | APT | `apt-get update` → `apt-get dist-upgrade` → `apt-get autoremove` |
 
-APT runs non-interactively and preserves existing local configuration files when package defaults differ. Host and LXC updates share the APT command policy in `lib/apt/commands.sh`; availability probes use the same target-specific upgrade operation, with independent strict refresh and simulation settings. If preflight completed a strict APT index refresh, Forge can reuse it for its own package update stage. A per-target fingerprint of the effective APT configuration, standard configuration/keyring file contents and index-file identity, size and nanosecond modification/change timestamps is retained in the locked run plan (including persistent handoff). Configuration must match across the initial refresh, and the complete fingerprint must match immediately before the built-in upgrade. No index copies or persistent cache are created. Missing evidence, unsupported layout, unreadable metadata, a changed index/configuration or a pre-update hook causes the regular refresh instead. This optimization applies to LXC APT stages, not host updates or calls made by official application updaters. It does not provide locking against independent external package managers.
+APT runs non-interactively and preserves existing local configuration files when package defaults differ. Host and LXC updates share the guarded `lib/apt/update.sh` entry point and APT command policy in `lib/apt/commands.sh`; availability probes use the same target-specific upgrade operation, with independent strict refresh and simulation settings. If preflight completed a strict APT index refresh, Forge can reuse it for its own package update stage. A per-target fingerprint of the effective APT configuration, standard configuration/keyring file contents and index-file identity, size and nanosecond modification/change timestamps is retained in the locked run plan (including persistent handoff). Configuration must match across the initial refresh, and the complete fingerprint must match immediately before the built-in upgrade. No index copies or persistent cache are created. Missing evidence, unsupported layout, unreadable metadata, a changed index/configuration or a pre-update hook causes the regular refresh instead. This optimization applies to LXC APT stages, not host updates or calls made by official application updaters. It does not provide locking against independent external package managers.
 
 A non-APT LXC is rejected by requirements before the update begins.
 
@@ -180,4 +182,4 @@ Verified installed application versions obtained during availability inspection 
 
 ### LXC transaction composition
 
-The guarded `lib/lxc/update.sh` coordinator loads five internal Bash libraries under `lib/lxc/update/`: `lifecycle.sh` (live identity, startup/readiness and original-state restoration), `protection.sh` (authorization, same-run backup, resources, recovery and cleanup), `stages.sh` (requirements, planned mutations, built-in updates and conditional hooks), `postflight.sh` (health, trim and reboot observations), and `outcome.sh` (target log and final result publication). The coordinator retains the explicit stage order and owns shared transaction state and traps. These libraries are sourced, not executable entry points; the existing guarded stage executables remain separate. No new transaction, backup or recovery policy is introduced.
+The guarded `lib/lxc/update.sh` coordinator loads five internal Bash libraries under `lib/lxc/update/`: `lifecycle.sh` (live identity, startup/readiness and original-state restoration), `protection.sh` (authorization, same-run backup, resources, recovery and cleanup), `stages.sh` (requirements, planned mutations, built-in updates and conditional hooks), `postflight.sh` (health, trim and reboot observations), and `outcome.sh` (target log and final result publication). The coordinator retains the explicit stage order and owns shared transaction state and traps. These libraries are sourced, not executable entry points. The built-in application updater and trim helpers remain guarded stage executables in `update/`; hooks are in `scripts/`, generic checks in `checks/`, and APT operations in `../apt/`. Recovery delegates to `../backup/lxc/` and reuses readiness and health checks. See [internal architecture](../README.md) and [resource management](resources/README.md).
