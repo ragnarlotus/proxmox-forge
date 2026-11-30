@@ -51,7 +51,7 @@ records, never individual per-target messages or Forge-managed SMTP.
 
 Read-only access to existing general run logs under `LOG_DIR/<PVE_FQDN>/runs/`. `forge status` displays the newest retained run; `forge history` lists retained runs newest first; `forge history RUN_ID` displays one run. Append `--json` for machine-readable output.
 
-Only authoritative `result_target`, `result_global`, `run_start`/`run_end`, `recovery_artifact`/`backup_artifact` and `reboot_status` records are used. Results, actual APT upgrade counts, application versions, failed stage/recovery, reboot indicator and exact backup reference are reported only when present. Missing or interrupted run data are unknown/incomplete; a backup reference is **not** proof of archive integrity. `LOG_KEEP` (8 by default) limits history. Queries do not inspect/update packages, contact guests or create logs. The global CLI lock still applies to these queries; F131's persistent sessions do not allow concurrent Forge runs.
+Only authoritative `result_target`, `result_global`, `run_start`/`run_end`, `target_update_start`/`target_update_end`, `stage_start`/`stage_end`, `recovery_artifact`/`backup_artifact` and `reboot_status` records are used. Results, actual APT upgrade counts, application versions, failed stage/recovery, reboot indicator and exact backup reference are reported only when present. Missing or interrupted run data are unknown/incomplete; a backup reference is **not** proof of archive integrity. `LOG_KEEP` (8 by default) limits history. Queries do not inspect/update packages, contact guests or create logs. The global CLI lock still applies to these queries; F131's persistent sessions do not allow concurrent Forge runs. See [history and JSON](../results/README.md#history-and-json) for response fields, incomplete runs and retained stage identifiers.
 
 ## Elapsed time reporting (F146)
 
@@ -92,8 +92,9 @@ one full target upon completion. After the dashboard finishes, the original six-
 final-results table is displayed, including application version changes, warnings,
 changelog links and the failure/blocked-target digest. A changelog link appears
 only for a successfully updated LXC with a verified application version change.
-Forge reads the official Community Scripts ct/<slug>.sh metadata at that point,
-preferring Github: over Source:; the metadata script is never executed. A changed
+Forge resolves the official Community Scripts definition through the shared
+per-run cache, preferring a valid Github: URL over Source: in its header;
+the metadata is not executed. See [changelog metadata](../applications/README.md#changelog-metadata). A changed
 application without a usable metadata URL displays "-", while unchanged, failed
 and unknown-version applications leave the changelog cell blank. APT-only
 upgrades do not generate changelog links. Totals are separated from

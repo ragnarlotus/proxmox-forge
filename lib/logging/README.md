@@ -28,8 +28,9 @@ General update-run logs:
 LOG_DIR/<PVE_FQDN>/runs/<FORGE_RUN_ID>.log
 ```
 
-Each `forge host update`, `forge lxc update TARGET|all` or `forge update all`
-creates one general log before update preflights or mutations. `LOG_KEEP`
+Each admitted host, explicit LXC, bulk or scheduled update invocation
+creates one general log before update preflights or mutations. Early CLI or
+configuration rejection need not produce a run log. `LOG_KEEP`
 retains the newest general logs independently of the per-LXC retention.
 
 The general log includes `run_start`/`run_end` (with CLI exit code),
@@ -43,7 +44,7 @@ result. The logfile has mode 0640 inside a 0750 directory.
 
 `LOG_KEEP` also controls retention of timestamped per-LXC logs and each host log stream independently. Before every host update, Forge archives the previous `common.log` and `error.log` (if present), then creates new active files at the unchanged paths. It keeps up to `LOG_KEEP` files for each stream, counting its active file; previous unrotated logs are preserved as the first archives. Host archive rotation does not affect general run logs or LXC logs.
 
-F228 reads only retained general logs through `forge status [--json]` and `forge history [RUN_ID] [--json]`; it does not create a second results database. `run_end` records the actual CLI exit code; `result_global` and `result_target` remain authoritative for outcomes. The decoder maps recorded `recovery_artifact` (LXC), `backup_artifact` (host) and `reboot_status` events to attempted targets. Missing fields are unknown and inconsistent global counts are rejected. No guest commands or mutations occur during queries.
+F228 reads only retained general logs through `forge status [--json]` and `forge history [RUN_ID] [--json]`; it does not create a second results database. `run_end` records the actual CLI exit code; `result_global` and `result_target` remain authoritative for outcomes. The decoder maps recorded `recovery_artifact` (LXC), `backup_artifact` (host) and `reboot_status` events to attempted targets. Missing fields are unknown and inconsistent global counts are rejected. Stage durations are associated with matched start/end events for the active target; incomplete stage pairs are not invented. New package stages use `packages_update`; retained `os_update` identifiers are read as recorded. No guest commands or mutations occur during queries. See [result data and history](../results/README.md#history-and-json).
 
 Forge records structured events with ISO timestamps, event names, fields, exit codes and durations where available. After the APT package stage (or before an application-only update), it captures read-only F022 `held_upgrade_pending` records (package, installed and candidate versions), a pending count, and a warning **only when a newer candidate is blocked by an explicit hold**. Holds with no newer candidates are silent. Query failures are visible warnings, not a clean zero-hold result. Host `ERROR` events are mirrored to `error.log`.
 
