@@ -44,12 +44,8 @@ name="$slug"
 # The current official ct scripts declare their defaults from APP= through
 # the first top-level header_info call, including their OS-dependent branches.
 # Unknown layouts fail instead of evaluating the entire application script.
-declarations="$(printf '%s\n' "$definition" | awk '
-  /^APP=/ && !started { started=1 }
-  started && /^header_info([[:space:]]|$)/ { ended=1; exit }
-  started { print }
-  END { if (!started || !ended) exit 1 }
-')" || fail "unsupported resource declaration layout for LXC $vmid ($name)"
+declarations="$(forge_app_parse_metadata resources "$definition")" ||
+  fail "unsupported resource declaration layout for LXC $vmid ($name)"
 [[ -n "$declarations" && "${#declarations}" -le 16384 ]] ||
   fail "invalid resource declaration block for LXC $vmid ($name)"
 
