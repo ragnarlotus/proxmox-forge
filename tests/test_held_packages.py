@@ -81,7 +81,7 @@ class HeldPackagesTests(unittest.TestCase):
     def invoke(self, target, **changes):
         self.calls_path.unlink(missing_ok=True)
         return subprocess.run(
-            ["bash", str(ROOT / "lib/preflight/held-packages.sh"), target],
+            ["bash", str(ROOT / "lib/apt/held-packages.sh"), target],
             cwd=self.base, env={**self.env, **changes},
             input="", capture_output=True, text=True, check=False,
         )

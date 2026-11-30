@@ -39,7 +39,7 @@ emit() {
   printf '\n'
 }
 if [[ "$packages" == true ]]; then
-  apt_metadata="$(bash "$script_dir/package-updates.sh" "$vmid")"
+  apt_metadata="$(bash "$script_dir/../apt/availability.sh" "$vmid")"
   case $? in
     0) emit pending; exit 0 ;;
     1) package_status=1 ;;

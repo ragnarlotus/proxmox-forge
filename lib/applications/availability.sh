@@ -34,7 +34,7 @@ apt_metadata=""
 if [[ "$package_status" == unchecked ]]; then
   case "$slug" in
     debian|audiobookshelf|plex|wireguard)
-      apt_metadata="$(bash "$script_dir/../preflight/package-updates.sh" "$vmid")"
+      apt_metadata="$(bash "$script_dir/../apt/availability.sh" "$vmid")"
       case $? in
         0) package_status=0 ;;
         1) package_status=1 ;;

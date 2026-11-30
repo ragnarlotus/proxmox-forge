@@ -68,7 +68,7 @@ class HostResultDetailsTests(unittest.TestCase):
         paths = [
             "host/update.sh", "host/check-requirements.sh",
             "backup/host/create.sh", "host/update/os.sh",
-            "preflight/held-packages.sh", "postflight/reboot-required.sh",
+            "apt/held-packages.sh", "postflight/reboot-required.sh",
             "logging/init.sh", "logging/capture.sh", "logging/write.sh",
             "results/record.sh", "results/log-analysis.py", "results/table.py", "results/apt.sh", "results/host-software.sh", "config/get.sh",
             "notifications/send.py",

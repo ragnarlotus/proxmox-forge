@@ -69,7 +69,7 @@ class HostRebootFlowTests(unittest.TestCase):
             "host/check-requirements.sh": "requirements",
             "backup/host/create.sh": "backup",
             "host/update/os.sh": "os",
-            "preflight/held-packages.sh": "held",
+            "apt/held-packages.sh": "held",
             "postflight/reboot-required.sh": "reboot",
             "logging/init.sh": "init",
             "logging/capture.sh": "capture",
@@ -78,6 +78,7 @@ class HostRebootFlowTests(unittest.TestCase):
             "results/log-analysis.py": None,
             "results/table.py": None,
             "results/apt.sh": None,
+            "apt/state.sh": None,
             "results/host-software.sh": None,
         }
         for path, kind in paths.items():

@@ -29,6 +29,8 @@ class AvailabilityTests(unittest.TestCase):
         self.hooks = self.root / "hooks"
         self.preflight = self.root / "preflight"
         self.preflight.mkdir()
+        apt = self.root / "apt"
+        apt.mkdir()
         applications = self.root / "applications"
         applications.mkdir()
         (self.root / "lxc").mkdir()
@@ -36,7 +38,7 @@ class AvailabilityTests(unittest.TestCase):
         (self.preflight / "update-availability.sh").symlink_to(
             PREFLIGHT / "update-availability.sh")
         for kind in ("package", "application"):
-            helper = (self.preflight / "package-updates.sh" if kind == "package"
+            helper = (apt / "availability.sh" if kind == "package"
                       else applications / "availability.sh")
             helper.write_text(
                 f'#!/bin/bash\nprintf "{kind}\\n" >> "$TEST_CALLS"\n'
@@ -245,7 +247,7 @@ class PackageProbeTests(unittest.TestCase):
               refresh="0", audit=""):
         calls = self.root / "calls"
         calls.unlink(missing_ok=True)
-        result = subprocess.run(["bash", str(PREFLIGHT / "package-updates.sh"), "111"],
+        result = subprocess.run(["bash", str(ROOT / "lib/apt/availability.sh"), "111"],
                                 env={**self.env, "TEST_REFRESH": refresh, "TEST_AUDIT": audit,
                                      "TEST_UPGRADE": upgrade, "TEST_REMOVE": remove},
                                 capture_output=True, text=True)
