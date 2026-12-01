@@ -44,7 +44,7 @@ if [[ "$package_status" == unchecked ]]; then
   esac
 fi
 # Never execute an upstream script during availability inspection.
-observation=""
+observation="" definition=""
 rc=2
 if definition="$(forge_app_definition "$slug" 2>/dev/null)"; then
   observation="$(python3 "$script_dir/releases.py" "$vmid" "$slug" "$package_status" 200>&- <<< "$definition")"
@@ -56,7 +56,7 @@ if [[ "$observation" =~ ^(probe|marker)\ (-|v?[0-9][A-Za-z0-9._+~:-]{0,127})$ ]]
   observed="${BASH_REMATCH[2]}"
 fi
 metadata=""
-if version="$(forge_app_read_version "$vmid" "$slug" "$kind" "$observed")"; then
+if version="$(forge_app_read_version "$vmid" "$slug" "$kind" "$observed" "$definition")"; then
   metadata="app_slug=$slug app_version=$version"
 fi
 if [[ "$apt_metadata" =~ ^apt_index=[0-9a-f]{64}:[0-9a-f]{64}$ ]]; then

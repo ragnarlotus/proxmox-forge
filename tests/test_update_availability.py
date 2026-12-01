@@ -154,10 +154,10 @@ class ApplicationProbeIntegrationTests(unittest.TestCase):
                 '    kind = "launcher"\n'
                 '    print("present true false")\n'
                 '    print("https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/trek.sh")\n'
-                'elif a[3:5] == ["sh", "-c"] and a[-1] == "/root/.trek":\n'
+                'elif a[3:5] == ["sh", "-c"] and a[-1] == "/root/.trek-binary":\n'
                 '    kind = "marker"\n'
                 '    print(os.environ["TEST_VERSION"])\n'
-                'elif a[3:] == ["cat", "/root/.trek"]:\n'
+                'elif a[3:] == ["cat", "/root/.trek-binary"]:\n'
                 '    kind = "duplicate_marker"\n'
                 '    print(os.environ["TEST_VERSION"])\n'
                 'else: sys.exit(98)\n'
@@ -168,7 +168,7 @@ class ApplicationProbeIntegrationTests(unittest.TestCase):
                 'import os, sys\n'
                 'url = sys.argv[-1]\n'
                 'if url.endswith("/ct/trek.sh"):\n'
-                '    print(\'if check_for_gh_release "trek" "org/trek"; then\')\n'
+                '    print(\'if check_for_gh_release "trek-binary" "org/trek"; then\')\n'
                 '    print("200")\n'
                 'elif url.endswith("/repos/org/trek/releases/latest"):\n'
                 '    if os.environ.get("TEST_OFFLINE") == "true": sys.exit(22)\n'
@@ -325,6 +325,36 @@ class ReleaseProbeTests(unittest.TestCase):
             self.assertEqual(releases.inspect("111", "app", observation=observed, script=script), releases.UNKNOWN)
             self.assertEqual(observed, {"kind": "marker", "version": "1.2.2"})
 
+    def test_generic_marker_identity_is_shared_and_unambiguous(self):
+        for slug, script, expected in (
+                ("sample", 'if check_for_gh_release "sample-binary" "org/sample"; then', "sample-binary"),
+                ("sample", 'if check_for_gh_release "Sample Binary" "org/sample"; then', "samplebinary"),
+                ("sample", 'if check_for_gh_release "dep" "org/dep"; then\n'
+                           'if check_for_gh_release "sample" "org/sample"; then', "sample"),
+                ("sample", 'if check_for_gh_release "dep" "org/dep"; then\n'
+                           'if check_for_gh_release "binary" "org/sample"; then', None),
+                ("sample", 'if check_for_gh_release "binary" "org/sample"; then\n'
+                           'if check_for_gh_release "$OTHER" "org/other"; then', None),
+                ("sample", 'if check_for_gh_release "sample" "org/sample"; then\n'
+                           'if check_for_gh_release "sample" "org/other"; then', None)):
+            with self.subTest(script=script):
+                observed = {}
+                with patch.object(releases, "marker", return_value="1.2.3") as marker, \
+                        patch.object(releases, "latest", return_value="v1.2.3") as latest:
+                    releases.inspect("111", slug, observation=observed, script=script)
+                    self.assertEqual(observed, {"kind": "marker",
+                                               "version": "1.2.3" if expected else "-"})
+                    marker.reset_mock()
+                    latest.reset_mock()
+                    if expected:
+                        self.assertEqual(releases.installed_version("111", slug, script), "1.2.3")
+                        marker.assert_called_once_with("111", expected)
+                    else:
+                        with self.assertRaises(ValueError):
+                            releases.installed_version("111", slug, script)
+                        marker.assert_not_called()
+                    latest.assert_not_called()
+
     def test_pin_queries_exact_tag_not_latest(self):
         with patch.object(releases, "download",
                           return_value='{"tag_name":"v1.2.3","draft":false,"prerelease":false}') as fetch:
@@ -420,8 +450,19 @@ class ReviewedUpdaterTests(unittest.TestCase):
             with patch.object(releases, "guest", side_effect=[
                     "dashboard", wgd, head, commit + "\trefs/tags/v4.3.0"]) as guest, \
                     patch.object(releases, "latest", return_value="v4.3.0"):
-                self.assertEqual(releases.wireguard_state("111", script, releases.CURRENT), expected)
+                observed = {}
+                self.assertEqual(releases.wireguard_state("111", script, releases.CURRENT, observed), expected)
+                self.assertEqual(observed, {"kind": "probe",
+                                           "version": "v4.3.0" if head == commit else "-"})
                 self.assertIn("ls-remote", guest.call_args.args)
+            with patch.object(releases, "guest", side_effect=[
+                    "dashboard", wgd, head, commit + "\trefs/tags/v4.3.0"]), \
+                    patch.object(releases, "latest", return_value="v4.3.0"):
+                if head == commit:
+                    self.assertEqual(releases.installed_version("111", "wireguard", script), "v4.3.0")
+                else:
+                    with self.assertRaises(ValueError):
+                        releases.installed_version("111", "wireguard", script)
         with patch.object(releases, "guest", side_effect=["dashboard", "unknown updater"]), \
                 patch.object(releases, "latest") as latest:
             self.assertEqual(releases.wireguard_state("111", script, releases.CURRENT), releases.UNKNOWN)

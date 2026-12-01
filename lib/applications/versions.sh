@@ -14,7 +14,7 @@ forge_app_probe() {
                         output="$(pct exec "$vmid" -- /usr/bin/vaultwarden --version </dev/null 200>&- 2>/dev/null)" || return 1 ;;
     docmost)          output="$(pct exec "$vmid" -- node -p "require('/opt/docmost/apps/server/package.json').version" </dev/null 200>&- 2>/dev/null)" || return 1 ;;
     immich)           output="$(pct exec "$vmid" -- node -p "require('/opt/immich/app/package.json').version" </dev/null 200>&- 2>/dev/null)" || return 1 ;;
-    *) return 1 ;;
+    *) return 2 ;;
   esac
   case "$slug" in
     plex|audiobookshelf)
@@ -59,20 +59,34 @@ forge_app_marker_version() {
   printf '%s\n' "$output"
 }
 
-# Prefer the same installed-version adapters used by final results. A native
-# probe already performed by preflight is authoritative; a release marker is
-# only a fallback. A reported missing marker must not be read a second time.
+# Prefer native installed-version evidence. Reuse an observed marker or probe
+# even when it is unknown; do not repeat guest or release checks in preflight.
+# Resolve other marker names from the shared, read-only official definition.
 forge_app_read_version() {
-  local vmid="$1" slug="$2" kind="${3:-}" version="${4:-}"
-  if [[ "$kind" == probe && "$version" =~ ^v?[0-9][A-Za-z0-9._+~:-]{0,127}$ ]]; then
+  local vmid="$1" slug="$2" kind="${3:-}" version="${4:-}" definition="${5:-}" rc parser
+  if [[ "$kind" == probe ]]; then
+    [[ "$version" =~ ^v?[0-9][A-Za-z0-9._+~:-]{0,127}$ ]] || return 1
     printf '%s\n' "$version"
     return 0
   fi
-  forge_app_probe "$vmid" "$slug" && return 0
+  forge_app_probe "$vmid" "$slug"
+  rc=$?
+  (( rc != 0 )) || return 0
   if [[ "$kind" == marker ]]; then
     [[ "$version" =~ ^v?[0-9][A-Za-z0-9._+~:-]{0,127}$ ]] || return 1
     printf '%s\n' "$version"
-  else
-    forge_app_marker_version "$vmid" "$slug"
+    return 0
   fi
+  # Native adapter failures retain their existing canonical-marker fallback.
+  # Generic applications use the canonical definition cache; a fifth argument
+  # means preflight has already attempted that lookup, even if it failed.
+  if (( rc == 2 && $# < 5 )); then
+    definition="$(forge_app_definition "$slug" 2>/dev/null)" || definition=""
+  fi
+  if [[ -n "$definition" ]]; then
+    parser="$(dirname -- "${BASH_SOURCE[0]}")/releases.py"
+    python3 "$parser" --installed-version "$vmid" "$slug" 200>&- <<< "$definition"
+    return $?
+  fi
+  forge_app_marker_version "$vmid" "$slug"
 }

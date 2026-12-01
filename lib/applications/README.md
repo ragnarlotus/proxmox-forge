@@ -22,7 +22,7 @@ The three official-definition consumers (availability, resource defaults and cha
 
 ## Installed version sources
 
-Native version adapters include Plex and Audiobookshelf (installed dpkg package), Caddy and Vaultwarden (binary), Pi-hole (Core version), and Docmost and Immich (installed application package metadata). A validated Community Scripts release marker can supply an installed version for other slugs; a remote release tag alone is not proof of installation. See [application observations](../results/README.md#application-observations-f222) for observation timing and reuse.
+Native version adapters include Plex and Audiobookshelf (installed dpkg package), Caddy and Vaultwarden (binary), Pi-hole (Core version), and Docmost and Immich (installed application package metadata). For other slugs, the literal release guards in the shared official definition identify the installed-version marker. An exact slug match takes priority; a single unambiguous alternative marker is also supported. Multiple ambiguous or unsupported guards do not justify guessing a version. The same selection is used by availability and fresh before/after observations; a pending or invalid marker is not a verified version. Older definitions without release guards and unavailable definitions retain the canonical marker fallback. The existing WGDashboard availability adapter contributes the release tag only when its verified commit matches the installed Git HEAD; fresh observations use the same check. A remote release tag alone is not proof of installation. See [application observations](../results/README.md#application-observations-f222) for observation timing and reuse.
 
 ## Changelog metadata
 
