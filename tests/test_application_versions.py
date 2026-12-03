@@ -60,10 +60,10 @@ class ApplicationVersionTests(unittest.TestCase):
             '    print(os.environ.get("APP_TEST_HEADER","present true false"))\n'
             '    if os.environ.get("APP_TEST_HEADER","present true false").startswith("present "):\n'
             '        print(os.environ.get("APP_TEST_LAUNCHER",""))\n'
-            'elif kind=="cat":\n'
+            'elif kind=="cat" or (kind=="sh" and ".pending" in a[5]):\n'
             '    expected="/root/."+os.environ.get("APP_TEST_MARKER_SLUG", "trek")\n'
             '    value=os.environ.get("APP_TEST_MARKER_VERSION", "")\n'
-            '    if len(a)!=5 or a[4]!=expected or not value: sys.exit(91)\n'
+            '    if a[-1]!=expected or not value: sys.exit(91)\n'
             '    print(value)\n'
             'elif kind=="dpkg-query":\n'
             '    print(os.environ.get("APP_TEST_OUTPUT","ii \t1.0"))\n'
@@ -477,6 +477,23 @@ class ApplicationVersionTests(unittest.TestCase):
                 )
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(r.stdout.strip(), "4.3.4|5.1.0")
+
+    def test_definition_marker_alias_is_used_before_and_after_update(self):
+        for slug, marker_name in (("sample", "sample-binary"), ("other", "other-package")):
+            with self.subTest(slug=slug):
+                result = self.run_bash(
+                    'forge_app_begin 101 /usr/bin/update; '
+                    'APP_TEST_MARKER_VERSION=5.1.0; export APP_TEST_MARKER_VERSION; '
+                    'forge_app_finalize 101; '
+                    'printf "%s|%s\n" "$FORGE_APP_BEFORE" "$FORGE_APP_AFTER"',
+                    APP_TEST_LAUNCHER=generated_launcher(slug),
+                    APP_TEST_CURL_SLUG=slug,
+                    APP_TEST_METADATA=f'if check_for_gh_release "{marker_name}" "org/{slug}"; then',
+                    APP_TEST_MARKER_SLUG=marker_name,
+                    APP_TEST_MARKER_VERSION="4.3.4",
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), "4.3.4|5.1.0")
 
     def test_invalid_or_missing_release_markers_do_not_invent_versions(self):
         for marker in ("", "garbage", "1.2 2.3", "1.2\n2.3", "v"):

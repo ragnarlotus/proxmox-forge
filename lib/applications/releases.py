@@ -250,6 +250,16 @@ def release_checks(script):
     return list(dict.fromkeys(checks)), unknown
 
 
+def primary_marker(slug, checks, unknown):
+    """Select a uniquely identified application marker, not a dependency."""
+    exact = [check for check in checks if check[0] == slug]
+    if len(exact) == 1:
+        return exact[0][0]
+    if not exact and len(checks) == 1 and not unknown:
+        return checks[0][0]
+    return None
+
+
 def marker(vmid, app):
     # Distinguish an incomplete deployment from a successful version marker.
     output = command(["pct", "exec", vmid, "--", "sh", "-c",
@@ -401,7 +411,9 @@ def plex_state(vmid, status, observation=None):
     return package_state(vmid, status, "plexmediaserver")
 
 
-def wireguard_state(vmid, script, status):
+def wireguard_state(vmid, script, status, observation=None):
+    if observation is not None:
+        observation.update(kind="probe", version="-")
     if function_body(script, "update_deb_based") != REVIEWED_BODIES["wireguard_deb"]:
         return UNKNOWN
     layout = guest(vmid, "sh", "-c",
@@ -437,6 +449,8 @@ def wireguard_state(vmid, script, status):
     # the existing protected update; exact tag commit confirms current.
     if head != target:
         return PENDING
+    if observation is not None:
+        observation.update(kind="probe", version=tag)
     return package_state(vmid, status, "wireguard")
 
 
@@ -457,7 +471,7 @@ def inspect_reviewed(vmid, slug, script, package_status, observation=None):
     if slug == "pihole":
         return pihole_state(vmid, observation)
     if slug == "wireguard":
-        return wireguard_state(vmid, script, package_status)
+        return wireguard_state(vmid, script, package_status, observation)
     return UNKNOWN
 
 
@@ -468,12 +482,16 @@ def inspect(vmid, slug, package_status=None, observation=None, *, script):
     checks, unknown = release_checks(script)
     if not checks:
         return UNKNOWN
+    primary = primary_marker(slug, checks, unknown)
+    if observation is not None and primary is None:
+        # Never substitute a guessed canonical marker for ambiguous checks.
+        observation.update(kind="marker", version="-")
     for app, repo, pin, prefix in checks:
         try:
-            if observation is not None and app == slug:
+            if observation is not None and app == primary:
                 observation.update(kind="marker", version="-")
             installed = marker(vmid, app)
-            if observation is not None and app == slug and installed != "pending":
+            if observation is not None and app == primary and installed != "pending":
                 observation.update(kind="marker", version=installed)
             if installed == "pending" or clean(installed) != clean(latest(repo, pin, prefix)):
                 return PENDING
@@ -482,7 +500,44 @@ def inspect(vmid, slug, package_status=None, observation=None, *, script):
     return UNKNOWN if unknown else CURRENT
 
 
+def installed_version(vmid, slug, script):
+    """Observe the same installed-version source without checking releases."""
+    if slug == "wireguard":
+        # Reuse the reviewed Git-commit verification when the release tag
+        # is not present locally. A remote tag by itself proves nothing.
+        observed = {}
+        inspect_reviewed(vmid, slug, script, CURRENT, observed)
+        version = observed.get("version", "")
+    else:
+        checks, unknown = release_checks(script)
+        if checks:
+            name = primary_marker(slug, checks, unknown)
+        elif not any("check_for_gh_release" in line for line in script.splitlines()
+                     if not line.lstrip().startswith("#")):
+            # Preserve the canonical marker convention for older definitions
+            # that do not contain a literal release guard.
+            name = slug
+        else:
+            name = None
+        version = marker(vmid, name) if name else ""
+    if not VERSION.fullmatch(version):
+        raise ValueError("unverified installed version")
+    return version
+
+
 def main():
+    if len(sys.argv) == 4 and sys.argv[1] == "--installed-version":
+        vmid, slug = sys.argv[2:]
+        if not re.fullmatch(r"[1-9][0-9]*", vmid) or not re.fullmatch(r"[a-z0-9_-]+", slug):
+            return UNKNOWN
+        try:
+            script = sys.stdin.read(1048578)
+            if not script.strip() or len(script) > 1048577:
+                return UNKNOWN
+            print(installed_version(vmid, slug, script))
+            return PENDING
+        except (ValueError, OSError, subprocess.SubprocessError):
+            return UNKNOWN
     if len(sys.argv) not in (3, 4) or not re.fullmatch(r"[1-9][0-9]*", sys.argv[1]) or not re.fullmatch(r"[a-z0-9_-]+", sys.argv[2]):
         return UNKNOWN
     status = sys.argv[3] if len(sys.argv) == 4 else "unchecked"
