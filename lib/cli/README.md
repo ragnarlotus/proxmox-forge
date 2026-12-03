@@ -12,12 +12,13 @@ forge lxc update TARGET [TARGET...]
 forge lxc update all
 forge update all
 forge update scheduled
-forge self-update [BRANCH]
+forge self-update [BRANCH|VERSION|COMMIT]
+forge --version
 forge back
 forge help
 ```
 
-`forge -h` and `forge --help` are aliases for `forge help`. Every command first verifies the tracked defaults against the installed Git commit and loads the validated merged configuration; see [Configuration](../config/README.md).
+`forge -h` and `forge --help` are aliases for `forge help`. Every command first verifies the tracked defaults against the installed Git commit. System-update and configuration/history commands load validated merged configuration; help, version reporting and explicit self-update remain available independently of invalid local overrides. See [Configuration](../config/README.md).
 
 `TARGET` may be either:
 
@@ -136,12 +137,22 @@ In either bulk command, any failed LXC is recorded as failed regardless of its e
 
 Target inspection, host requirements and LXC requirements are internal workflows, not public CLI commands.
 
-## `forge self-update [BRANCH]`
+## `forge self-update REVISION`
 
-Updates Forge from the configured Git remote using a guarded fast-forward.
-The default branch is `main`; an explicitly supplied branch must contain
-the currently installed commit. Refuses dirty worktrees, divergent history
-or an unexpected remote. Does not run host or LXC updates.
+With no argument, updates to the latest remote `main` commit. A named branch keeps the fast-forward-only rule: its remote tip must contain the installed commit and any existing local tip. Explicit version or commit selectors install an exact revision, allowing both upgrades and downgrades:
+
+| Command | Destination |
+| --- | --- |
+| `forge self-update` | Latest remote main |
+| `forge self-update main` | Latest remote main |
+| `forge self-update v1.2.0` | Exact commit of the remote annotated version tag |
+| `forge self-update abc1234` | Exact unambiguous commit ID (7–40 hexadecimal characters) |
+
+Stable version tags and commit-shaped arguments are reserved selectors, not branch names. Both the installed and requested exact commits must belong to the verified remote main history. The helper fetches the branch and version tags atomically, rejects missing, moved or non-annotated version tags and refuses unapproved remotes, dirty tracked files and divergent local commits. An exact selection uses the reserved local `forge-revision` branch, tracking remote main, without detaching HEAD or rewinding ordinary branches. An unrelated local branch with that name blocks the operation. No forced worktree reset is used. Ignored and untracked files are preserved; any conflicting path blocks checkout, including on downgrade. The global lock still applies. No host or LXC update is run.
+
+Branch/commit transitions report short commit IDs; version transitions report the previous Git-described version (or commit if untagged) and requested version tag. The structured result also retains exact commit IDs and direction. An explicit downgrade changes only Forge code, not host/guest packages, backups or local configuration. Older code may reject newer local configuration keys or lack newer CLI features; adjust local overrides only after review. Do not expect old releases to contain features introduced later.
+
+To return to current main, run `forge self-update` with no argument.
 
 Before an **interactive manual** `forge host update`, `forge lxc update`
 or `forge update all`, `CHECK_FORGE_UPDATES_BEFORE_UPDATE=true` (default)
@@ -149,6 +160,10 @@ checks for a newer Forge `main` revision. If found, Forge asks whether to
 update itself first, skip this version or cancel the system update.
 A local `CHECK_FORGE_UPDATES_BEFORE_UPDATE=false` disables this prompt.
 Scheduled and noninteractive runs never prompt or update Forge automatically.
+
+## `forge --version`
+
+Reports the installed annotated semantic version, or a Git description such as `v1.0.0-3-gabc1234` for commits after a tagged version. Without a reachable version tag, shows the abbreviated commit ID. Uses locally available tags; no network request or guest action is performed. Self-update synchronizes remote version tags. Version numbers are not duplicated in a separate file.
 
 ## `forge back`
 

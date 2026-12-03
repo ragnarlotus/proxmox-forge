@@ -22,7 +22,7 @@ Forge runs from a Git checkout on the local Proxmox VE host. Bash owns the prote
 | [ui/](ui/README.md) | Help, progress, resource/final tables, text/JSON history and formatting. |
 | [i18n/](i18n/README.md) | English/Spanish translation catalogues and lookup. |
 | `notifications/` | Optional final-results email via existing Proxmox root-mail routing. |
-| `self-update.sh` | Guarded checkout integrity checks and fast-forward-only self-update. |
+| `self-update.sh`, `version.sh` | Guarded branch updates and exact remote-main revision selection; shared Git tag/version description. |
 
 ## Execution and state ownership
 
@@ -30,7 +30,7 @@ The public `forge` entry point resolves the checkout (including launcher symlink
 
 ```text
 forge
-  ├─ utility dispatch → config, target discovery, help, history or self-update
+  ├─ utility dispatch → config, target discovery, help, history, version or self-update
   ├─ back → attach to existing persistent session (no new update)
   └─ update session
        ├─ prepare-lxc: inventory, selection, availability and authorization

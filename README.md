@@ -4,7 +4,7 @@
 
 Forge is a Bash-based update orchestrator for a local **Proxmox VE 9 / Debian 13** host and its LXC containers. It updates and verifies systems, creates recovery backups, and reports real failures without hiding them behind a successful rollback.
 
-The [feature checklist](FEATURE_CHECKLIST.md) tracks implemented capabilities, acceptance status and future work.
+The [feature checklist](FEATURE_CHECKLIST.md) tracks implemented capabilities, acceptance status and future work. The [changelog](CHANGELOG.md) records changes grouped by Git version.
 
 ## Current capabilities
 
@@ -31,6 +31,8 @@ proxmox-forge/
 ├── forge.conf.default          # Tracked default configuration
 ├── forge.conf                  # Optional local overrides (Git-ignored)
 ├── FEATURE_CHECKLIST.md        # Feature and acceptance history
+├── CHANGELOG.md                # Versioned changes
+├── AGENTS.md                   # Contributor and coding-agent instructions
 ├── README.md
 ├── lib/
 │   ├── README.md               # Internal architecture and domain boundaries
@@ -55,7 +57,8 @@ proxmox-forge/
 │   ├── runtime/                # Lock, runtime state and persistent sessions
 │   ├── ui/                     # Help, progress, tables and history presentation
 │   ├── workflows/              # Scope authorization and bulk orchestration
-│   └── self-update.sh          # Guarded Git checkout update
+│   ├── self-update.sh          # Guarded Git checkout revision selection
+│   └── version.sh              # Shared annotated-tag version reporting
 ├── health.d/                   # Local per-LXC functional checks
 ├── hooks.d/                    # Local per-LXC phased update hooks
 ├── scripts.d/                  # Legacy migration directory; no new scripts
@@ -97,11 +100,26 @@ The launcher resolves this symlink to the real checkout before loading internal 
 forge self-update
 ```
 
-By default this fast-forwards the installed checkout to `main`. An optional branch argument is accepted only if the requested branch safely contains the installed revision. Tracked local changes, unexpected remotes and divergent history block the operation; Git-ignored local configuration and scripts remain untouched unless an incoming tracked path conflicts.
+By default this fast-forwards to the latest commit of `main`. Explicit Git branches retain the fast-forward policy; an annotated version tag (`v1.2.0`) or unambiguous commit ID can select an exact older or newer revision in the verified remote `main` history. `forge --version` reports the installed tag or commit. Exact revisions use the local managed `forge-revision` branch, preserving existing branch tips. Tracked local changes, unexpected remotes, divergent local history and local file collisions block the operation. Git-ignored local configuration and scripts remain untouched. See the [CLI reference](lib/cli/README.md#forge-self-update-revision) for details.
 
 With `CHECK_FORGE_UPDATES_BEFORE_UPDATE=true` (the default), interactive manual updates check for a newer Forge `main` revision and ask whether to self-update first, skip that version or cancel. Scheduled and noninteractive updates do not prompt or self-update. The existing global lock prevents self-updating during another Forge execution.
 
-For commands and output modes, see the [CLI reference](lib/cli/README.md).
+For commands and output modes, see the [CLI reference](lib/cli/README.md). For version numbers and tag publication, see [Release workflow](#release-workflow).
+
+## Release workflow
+
+Forge uses annotated Git tags named `vMAJOR.MINOR.PATCH` as its sole version authority. There is no package manifest, version file, build or ZIP to publish. Choose MAJOR for incompatible changes, MINOR for backward-compatible features and PATCH for backward-compatible fixes. Keep `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md) current, move its entries into the selected version heading with the release date, and merge that documentation through the usual PR and CI process. A prepared changelog heading is not a published release until its tag exists.
+
+From a maintainer checkout with write access, on the exact verified `main` commit to be released:
+
+```bash
+git switch main
+git pull --ff-only
+git tag -a v1.0.0 -m "Forge v1.0.0"
+git push origin refs/tags/v1.0.0
+```
+
+The first version uses `v1.0.0`; later releases choose their number explicitly. Tag only a clean, CI-approved `main` commit matching the changelog entry. Never move or reuse a published tag. GitHub Releases and attached assets are optional and not required for deployment. Proxmox checkouts need only read access.
 
 ## Documentation
 

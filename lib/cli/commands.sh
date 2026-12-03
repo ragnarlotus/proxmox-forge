@@ -95,9 +95,16 @@ main() {
       esac
       ;;
     self-update)
-      [[ $# -eq 1 || $# -eq 2 ]] || fail "usage: forge self-update [BRANCH]"
+      [[ $# -eq 1 || $# -eq 2 ]] || fail "usage: forge self-update [BRANCH|VERSION|COMMIT]"
       [[ -r "$SELF_UPDATE_SCRIPT" ]] || fail "self-update helper is not readable"
-      bash "$SELF_UPDATE_SCRIPT" update "$FORGE_DIR" "${2:-main}"
+      [[ $# -eq 1 || -n "$2" ]] || fail "empty Forge revision"
+      bash "$SELF_UPDATE_SCRIPT" update "$FORGE_DIR" "${2-main}"
+      ;;
+    --version)
+      [[ $# -eq 1 ]] || fail "usage: forge --version"
+      source "$FORGE_DIR/lib/version.sh" || fail "version helper is unavailable"
+      target_record="$(forge_git_version "$FORGE_DIR" HEAD)" || fail "cannot describe installed Forge revision"
+      printf 'Forge %s\n' "$target_record"
       ;;
     update)
       [[ $# -eq 2 && ( "$2" == all || "$2" == scheduled ) ]] ||

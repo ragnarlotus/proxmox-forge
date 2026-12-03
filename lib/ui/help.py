@@ -18,7 +18,8 @@ COMMANDS = (
     ("lxc update all", "lxc_all"),
     ("update all", "all"),
     ("update scheduled", "scheduled"),
-    ("self-update [BRANCH]", "self"),
+    ("self-update [BRANCH|VERSION|COMMIT]", "self"),
+    ("--version", "version"),
     ("back", "back"),
     ("help", "help"),
 )
@@ -26,5 +27,6 @@ COMMANDS = (
 print(tr("cli.help.title"))
 print()
 print(tr("cli.help.commands"))
+width = max(29, max(len(command) for command, _ in COMMANDS))
 for command, key in COMMANDS:
-    print(f"  {command:<29} {tr('cli.help.' + key)}")
+    print(f"  {command:<{width}} {tr('cli.help.' + key)}")

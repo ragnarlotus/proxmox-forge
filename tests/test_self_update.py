@@ -45,7 +45,7 @@ class ForgeSelfUpdateTests(unittest.TestCase):
         )
         (self.checkout / ".gitignore").write_text("forge.conf\n")
         for path in (
-            "lib/self-update.sh", "lib/runtime/require-context.sh",
+            "lib/self-update.sh", "lib/version.sh", "lib/runtime/require-context.sh",
             "lib/cli/bootstrap.sh", "lib/cli/commands.sh", "lib/cli/session.sh",
             "lib/runtime/run-context.sh", "lib/logging/run.sh",
             "lib/workflows/prepare-lxc.sh",
@@ -253,6 +253,120 @@ class ForgeSelfUpdateTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("invalid Git branch", result.stderr)
 
+    def tag(self, name, revision="HEAD"):
+        self.git("tag", "-a", name, revision, "-m", name, cwd=self.writer)
+        self.git("push", "origin", "refs/tags/" + name, cwd=self.writer)
+
+    def test_version_labels_and_exact_upgrade_downgrade(self):
+        initial = self.git("rev-parse", "HEAD")
+        self.assertEqual(self.run_cli("--version").stdout.strip(), "Forge " + initial[:7])
+        self.tag("v1.0.0")
+        self.push_update()
+        middle = self.git("rev-parse", "HEAD", cwd=self.writer)
+        self.push_update()
+        latest = self.git("rev-parse", "HEAD", cwd=self.writer)
+        self.tag("v1.1.0")
+        (self.checkout / "forge.conf").write_text("UPDATE_HOST=false\n")
+        res = self.run_cli("self-update", "v1.1.0")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("Forge updated: v1.0.0 → v1.1.0", res.stdout)
+        self.assertEqual(self.run_cli("--version").stdout.strip(), "Forge v1.1.0")
+        self.assertEqual(self.git("branch", "--show-current"), "forge-revision")
+        self.assertEqual(self.git("rev-parse", "main"), initial)
+
+        res = self.run_cli("self-update", "v1.0.0")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("Forge downgraded: v1.1.0 → v1.0.0", res.stdout)
+        self.assertIn("direction=downgrade", res.stdout)
+        self.assertEqual(self.git("rev-parse", "HEAD"), initial)
+        self.assertEqual(self.run_cli("--version").stdout.strip(), "Forge v1.0.0")
+
+        res = self.run_cli("self-update", middle[:7])
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("Forge updated: " + initial[:7] + " → " + middle[:7], res.stdout)
+        self.assertEqual(self.git("rev-parse", "HEAD"), middle)
+        self.assertEqual(self.run_cli("--version").stdout.strip(),
+                         "Forge v1.0.0-1-g" + middle[:7])
+        res = self.run_cli("self-update", initial)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("direction=downgrade", res.stdout)
+        self.assertEqual(self.git("rev-parse", "HEAD"), initial)
+
+        res = self.run_cli("self-update")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.git("branch", "--show-current"), "main")
+        self.assertEqual(self.git("rev-parse", "HEAD"), latest)
+        self.assertEqual((self.checkout / "forge.conf").read_text(), "UPDATE_HOST=false\n")
+
+    def test_tag_selection_requires_remote_annotated_main_history(self):
+        original = self.git("rev-parse", "HEAD")
+        self.git("tag", "-a", "v1.0.0", "-m", "local only")
+        res = self.run_cli("self-update", "v1.0.0")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertEqual(self.git("rev-parse", "HEAD"), original)
+        self.git("tag", "v1.0.1", cwd=self.writer)
+        self.git("push", "origin", "refs/tags/v1.0.1", cwd=self.writer)
+        res = self.run_cli("self-update", "v1.0.1")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("not an annotated tag", res.stderr)
+        self.push_update("experimental")
+        self.tag("v1.0.2")
+        res = self.run_cli("self-update", "v1.0.2")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("outside the verified remote main history", res.stderr)
+        foreign = self.git("rev-parse", "HEAD", cwd=self.writer)
+        res = self.run_cli("self-update", foreign)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("outside the verified remote main history", res.stderr)
+        self.assertEqual(self.git("rev-parse", "HEAD"), original)
+
+    def test_explicit_revision_preserves_local_history_and_reserved_branch(self):
+        initial = self.git("rev-parse", "HEAD")
+        self.tag("v1.0.0")
+        self.git("branch", "forge-revision")
+        res = self.run_cli("self-update", "v1.0.0")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("not managed by Forge", res.stderr)
+        self.git("branch", "-d", "forge-revision")
+        self.push_update()
+        (self.checkout / "local-file").write_text("unpublished")
+        self.git("add", "local-file")
+        self.git("commit", "-m", "local work")
+        local = self.git("rev-parse", "HEAD")
+        res = self.run_cli("self-update", initial)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("divergent", res.stderr)
+        self.assertEqual(self.git("rev-parse", "HEAD"), local)
+        self.assertEqual((self.checkout / "local-file").read_text(), "unpublished")
+
+    def test_downgrade_does_not_overwrite_newly_ignored_local_file(self):
+        legacy = self.writer / "forge.conf"
+        legacy.write_text("tracked in old revision\n")
+        self.git("add", "-f", "forge.conf", cwd=self.writer)
+        self.git("commit", "-m", "legacy tracked configuration", cwd=self.writer)
+        self.tag("v1.0.0")
+        self.git("rm", "forge.conf", cwd=self.writer)
+        self.git("commit", "-m", "stop tracking configuration", cwd=self.writer)
+        self.git("push", "origin", "main", cwd=self.writer)
+        self.tag("v1.1.0")
+        res = self.run_cli("self-update")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        current = self.git("rev-parse", "HEAD")
+        local = self.checkout / "forge.conf"
+        local.write_text("UPDATE_HOST=false\n")
+        res = self.run_cli("self-update", "v1.0.0")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("would overwrite local untracked or ignored file", res.stderr)
+        self.assertEqual(self.git("rev-parse", "HEAD"), current)
+        self.assertEqual(local.read_text(), "UPDATE_HOST=false\n")
+
+    def test_version_command_does_not_require_valid_local_config(self):
+        (self.checkout / "forge.conf").write_text("INVALID_CONFIG=yes\n")
+        result = self.run_cli("--version")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.stdout.startswith("Forge "))
+        self.assertNotEqual(self.run_cli("--version", "extra").returncode, 0)
+
     def test_explicit_command_is_independent_of_invalid_forge_config(self):
         (self.checkout / "forge.conf").write_text("INVALID_CONFIG=yes\n")
         self.push_update()
@@ -263,7 +377,7 @@ class ForgeSelfUpdateTests(unittest.TestCase):
     def test_no_version_check_when_flag_disabled(self):
         result = self.run_cli("help")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("self-update [BRANCH]", result.stdout)
+        self.assertIn("self-update [BRANCH|VERSION|COMMIT]", result.stdout)
 
     def test_obsolete_nested_command_and_extra_args_are_rejected(self):
         old = self.run_cli("update", "self-update")
@@ -272,7 +386,7 @@ class ForgeSelfUpdateTests(unittest.TestCase):
 
         extra = self.run_cli("self-update", "main", "unexpected")
         self.assertNotEqual(extra.returncode, 0)
-        self.assertIn("usage: forge self-update [BRANCH]", extra.stderr)
+        self.assertIn("usage: forge self-update [BRANCH|VERSION|COMMIT]", extra.stderr)
 
     def test_accept_default_prompt_reexecutes_under_same_lock(self):
         self.push_update()
