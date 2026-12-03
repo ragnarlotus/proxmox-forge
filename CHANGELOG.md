@@ -1,0 +1,25 @@
+# Changelog
+
+Changes to Forge are recorded here. Versions use semantic versioning and immutable annotated Git tags. A prepared version heading becomes a published version only when its matching tag exists. See the [release workflow](README.md#release-workflow).
+
+## [Unreleased]
+
+No changes recorded after the initial versioned baseline.
+
+## [1.0.0] - 2026-12-03
+
+Initial versioned baseline of the existing Forge project. Earlier development is recorded in Git history and the [feature checklist](FEATURE_CHECKLIST.md); no retrospective release numbers are assigned.
+
+### Added
+
+- Protected local Proxmox host and LXC package/application updates, individual and bulk selection, optional scheduled allowlists and temporary lifecycle handling for stopped guests.
+- Same-run guest backup and recovery using Proxmox backup jobs, host configuration backups, preflight capacity and availability checks, permanent resource consent, temporary resource floors, phased hooks and health verification.
+- Authoritative final results, actual package upgrade counts, application version evidence and changelog metadata; retained execution history, optional JSON, compact live progress, bilingual presentation and configurable final notifications.
+- Shared application release-marker detection from official Community Scripts definitions, including dynamic marker names and reuse of verified preflight version evidence.
+- Guarded Git self-update with exact annotated-version and commit selection, upgrades and downgrades, and offline `forge --version`. No package or build artifact is required.
+- Contributor instructions, consolidated domain documentation and automated regression tests.
+
+### Security and compatibility
+
+- Preserve the global execution lock, approved remote, local configuration, hooks and health scripts during self-update. Ordinary branch updates remain fast-forward-only; exact revisions use the managed local branch.
+- Recovery failure or success never hides a failed update. Unknown evidence remains unknown; updates do not automatically reboot the host.

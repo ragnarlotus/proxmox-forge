@@ -67,8 +67,8 @@ load_cli_config() {
       write_runtime_state
       export FORGE_RUNTIME_CONFIG_READY=true
       ;;
-    help|-h|--help|'')
-      # Keep help available in English even if local config is invalid.
+    help|-h|--help|self-update|--version|'')
+      # Read presentation language if possible, without requiring valid overrides.
       if config_get_files "$CONFIG_FILE" "$LOCAL_CONFIG_FILE" >/dev/null 2>&1; then
         export FORGE_LANGUAGE="${CONFIG[LANGUAGE]}"
       fi
