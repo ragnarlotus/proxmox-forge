@@ -28,6 +28,7 @@
   "progress.stage.resource_apply": "Preparing resources",
   "progress.stage.packages_update": "Updating packages",
   "progress.stage.os_release_upgrade": "Upgrading OS distribution",
+  "progress.stage.os_release_verify": "Verifying installed OS release",
   "progress.stage.held_packages": "Checking held packages",
   "progress.stage.application_update": "Updating application",
   "progress.stage.custom_scripts": "Running custom scripts",

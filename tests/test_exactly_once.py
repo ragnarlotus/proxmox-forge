@@ -89,6 +89,19 @@ else:
         changes = json.loads(os.environ.get("FORGE_TEST_PACKAGE_CHANGES", "{}"))
         if component in changes:
             Path(os.environ["FORGE_TEST_PACKAGE_STATE"]).write_text(changes[component])
+    identity_path = os.environ.get("FORGE_TEST_OS_IDENTITY")
+    if identity_path:
+        version = None
+        if component == "migration":
+            version = "13"
+        elif component == "application":
+            version = os.environ.get("FORGE_TEST_POST_APP_OS")
+        elif component == "recover" and os.environ.get("FORGE_TEST_FAIL_RECOVERY") != "true":
+            version = "12"
+        if version:
+            codename = {"12": "bookworm", "13": "trixie"}.get(version, "unknown")
+            Path(identity_path).write_text(
+                f'ID=debian\nVERSION_ID="{version}"\nVERSION_CODENAME={codename}\n')
     if component == os.environ.get("FORGE_TEST_FAIL_STAGE") or (
         component == "recover" and os.environ.get("FORGE_TEST_FAIL_RECOVERY") == "true"
     ):
@@ -126,7 +139,9 @@ class ExactlyOnceTests(unittest.TestCase):
             'if action=="start": state.write_text("running")\n'
             'elif action=="shutdown": state.write_text("stopped")\n'
             'elif action=="exec":\n'
-            '    if args[3:4] == ["dpkg-query"] and os.environ.get("FORGE_TEST_PACKAGE_STATE"):\n'
+            '    if args[3:] == ["cat", "/etc/os-release"]:\n'
+            '        print(Path(os.environ["FORGE_TEST_OS_IDENTITY"]).read_text(), end="")\n'
+            '    elif args[3:4] == ["dpkg-query"] and os.environ.get("FORGE_TEST_PACKAGE_STATE"):\n'
             '        print(Path(os.environ["FORGE_TEST_PACKAGE_STATE"]).read_text(), end="")\n'
             'else: sys.exit(92)\n',
             encoding="utf-8",
@@ -138,6 +153,7 @@ class ExactlyOnceTests(unittest.TestCase):
             "lxc/update.sh", "config/get.sh", "lxc/targets/get-target.sh", "runtime/record-fields.sh", "lxc/checks/readiness.sh",
             "lxc/update/lifecycle.sh", "lxc/update/protection.sh", "lxc/update/stages.sh",
             "lxc/update/postflight.sh", "lxc/update/outcome.sh", "lxc/os/migrate.sh",
+            "lxc/os/identity.py", "results/os.sh",
             "lxc/checks/get-state.sh", "lxc/checks/check-requirements.sh",
             "backup/lxc/create.sh", "backup/lxc/migration-coverage.sh",
             "lxc/recover.sh", "lxc/resources/temporary.sh", "lxc/resources/permanent.sh", "lxc/resources/decisions.sh", "postflight/reboot-required.sh", "apt/held-packages.sh", "apt/update.sh",
@@ -150,7 +166,8 @@ class ExactlyOnceTests(unittest.TestCase):
         for path in paths:
             target = lib / path
             target.parent.mkdir(parents=True, exist_ok=True)
-            if path in ("lxc/update/lifecycle.sh", "lxc/update/protection.sh", "lxc/update/stages.sh",
+            if path in ("lxc/os/identity.py", "results/os.sh",
+                        "lxc/update/lifecycle.sh", "lxc/update/protection.sh", "lxc/update/stages.sh",
                         "lxc/update/postflight.sh", "lxc/update/outcome.sh", "lxc/update.sh", "lxc/checks/readiness.sh", "runtime/record-fields.sh", "lxc/resources/decisions.sh", "lxc/scripts/script-files.sh", "results/record.sh", "results/log-analysis.py", "ui/table.py", "notifications/send.py"):
                 target.symlink_to(ROOT / "lib" / path)
             elif path == "results/application.sh":
@@ -286,6 +303,9 @@ class ExactlyOnceTests(unittest.TestCase):
 
     def migration_plan(self):
         plan = self.root / "migration-plan"
+        identity = self.root / "os-release"
+        identity.write_text('ID=debian\nVERSION_ID="12"\nVERSION_CODENAME=bookworm\n')
+        self.env["FORGE_TEST_OS_IDENTITY"] = str(identity)
         plan.write_text(
             "plan\tresource_plan vmid=111 name=share initial_state=running "
             "os_decision=approved os_from=12 os_target=13 os_codename=trixie "
@@ -304,11 +324,17 @@ class ExactlyOnceTests(unittest.TestCase):
         self.assertLess(steps.index("application"), steps.index("health"))
         call = next(c for c in calls if c["component"] == "migration")
         self.assertEqual(call["args"][:2], ["111", "backups:backup/vzdump-lxc-111-test.tar.zst"])
+        self.assertIn("os_before=debian:12:bookworm os_after=debian:13:trixie os_target=debian:13:trixie", result.stdout)
+        probes = [i for i, c in enumerate(calls)
+                  if c["component"] == "pct" and c["args"][3:] == ["cat", "/etc/os-release"]]
+        self.assertEqual(len(probes), 2)
+        self.assertLess(probes[0], next(i for i, c in enumerate(calls) if c["component"] == "backup"))
+        self.assertGreater(probes[1], next(i for i, c in enumerate(calls) if c["component"] == "health"))
 
     def test_migration_coverage_failure_prevents_all_protected_mutations(self):
         result, steps, _ = self.invoke(**self.migration_plan(), FORGE_TEST_FAIL_STAGE="migration_coverage")
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertEqual(steps, ["backup", "migration_coverage"])
+        self.assertEqual([s for s in steps if s != "pct"], ["backup", "migration_coverage"])
         self.assertIn("failed_stage=backup", result.stdout)
 
     def test_migration_failure_recovers_once_and_preserves_exit(self):
@@ -318,6 +344,24 @@ class ExactlyOnceTests(unittest.TestCase):
         self.assertEqual(steps.count("recover"), 1)
         self.assertNotIn("application", steps)
         self.assertIn("failed_stage=os_release_upgrade", result.stdout)
+        self.assertIn("os_before=debian:12:bookworm os_after=debian:12:bookworm os_target=debian:13:trixie", result.stdout)
+
+    def test_final_os_mismatch_after_application_recovers_once(self):
+        result, steps, _ = self.invoke(**self.migration_plan(), FORGE_TEST_POST_APP_OS="12")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(steps.count("migration"), 1)
+        self.assertEqual(steps.count("recover"), 1)
+        self.assertIn("failed_stage=os_release_verify recovery=success", result.stdout)
+        self.assertIn("os_after=debian:12:bookworm os_target=debian:13:trixie", result.stdout)
+
+    def test_failed_recovery_reports_persisted_release_not_backup_release(self):
+        result, steps, _ = self.invoke(**self.migration_plan(),
+                                       FORGE_TEST_FAIL_STAGE="application",
+                                       FORGE_TEST_FAIL_RECOVERY="true")
+        self.assertEqual(result.returncode, 42, result.stderr)
+        self.assertEqual(steps.count("recover"), 1)
+        self.assertIn("recovery=failed:42", result.stdout)
+        self.assertIn("os_before=debian:12:bookworm os_after=debian:13:trixie os_target=debian:13:trixie", result.stdout)
 
     def test_scheduled_migration_is_refused_before_backup(self):
         result, steps, _ = self.invoke(**self.migration_plan(), FORGE_SCHEDULED_MODE="scheduled")

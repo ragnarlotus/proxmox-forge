@@ -8,6 +8,8 @@ load_update_authorization() {
   permanent_applied=false
   preflight_app_slug="" preflight_app_version="-" preflight_apt_index=""
   os_migration_planned=false
+  os_result_before="-" os_result_after="-" os_result_target="-"
+  os_result_started=false os_result_finalized=false
   if [[ "${FORGE_RUNTIME_CONFIG_READY:-}" == true || "${FORGE_RESOURCE_PLAN_READY:-}" == true ]]; then
     [[ "${FORGE_RESOURCE_PLAN_READY:-}" == true ]] || fail "resource authorization missing"
     source "$script_dir/resources/decisions.sh" || fail "resource decision helper is unavailable"
@@ -22,6 +24,8 @@ load_update_authorization() {
          "${CONFIG[ROLLBACK_ON_FAILURE]}" == true && "${CONFIG[HEALTH_CHECK]}" == true ]] ||
         fail "OS migration requires manual authorization, backup, rollback and health checks"
       os_migration_planned=true
+      os_result_target="debian:${FORGE_PLAN_OS_TARGET[$vmid]}:${FORGE_PLAN_OS_CODENAME[$vmid]}"
+      source "$lib_dir/results/os.sh" || fail "OS result observer unavailable"
     fi
     if [[ "${FORGE_PLAN_DECISION[$vmid]}" == skip ]]; then
       skipped_version="-"

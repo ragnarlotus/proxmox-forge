@@ -28,6 +28,7 @@
   "progress.stage.resource_apply": "Preparando recursos",
   "progress.stage.packages_update": "Actualizando paquetes",
   "progress.stage.os_release_upgrade": "Actualizando la distribución del SO",
+  "progress.stage.os_release_verify": "Verificando la versión instalada del SO",
   "progress.stage.held_packages": "Revisando paquetes retenidos",
   "progress.stage.application_update": "Actualizando aplicación",
   "progress.stage.custom_scripts": "Ejecutando scripts personalizados",

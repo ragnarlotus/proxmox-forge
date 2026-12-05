@@ -35,6 +35,29 @@ record_skipped_stage() {
   printf 'stage=skipped name=%s reason=%s\n' "$stage_name" "$reason"
 }
 
+# Re-observe the installed release after the application, hooks and health
+# checks. A successful migration stage is not proof of the final state.
+verify_final_os() {
+  [[ "$os_migration_planned" == true ]] || return 0
+  printf 'stage=start name=os_release_verify\n'
+  bash "$log_write_script" "$log_file" INFO stage_start stage=os_release_verify ||
+    finish_failed os_release_verify 1 "cannot log final OS verification"
+  local verification_started="$SECONDS"
+  if ! forge_os_result_collect || [[ "$os_result_after" != "$os_result_target" ]]; then
+    bash "$log_write_script" "$log_file" ERROR stage_end stage=os_release_verify status=failed \
+      exit_code=1 "duration_seconds=$((SECONDS - verification_started))" ||
+      printf 'WARNING: cannot log failed final OS verification\n' >&2
+    printf 'stage=failed name=os_release_verify exit_code=1\n'
+    run_recovery os_release_verify 1
+    finish_failed os_release_verify 1 "final installed OS does not match the authorized destination"
+  fi
+  os_result_finalized=true
+  bash "$log_write_script" "$log_file" INFO stage_end stage=os_release_verify status=success \
+    exit_code=0 "duration_seconds=$((SECONDS - verification_started))" ||
+    finish_failed os_release_verify 1 "cannot log verified final OS"
+  printf 'stage=completed name=os_release_verify\n'
+}
+
 finish_failed() {
   local failed_stage="$1"
   local primary_result="$2"
@@ -50,6 +73,13 @@ finish_failed() {
   fi
 
   # Measure after possible rollback but before restoring a stopped guest.
+  # Never infer the restored OS from the backup or start a guest for reporting.
+  if [[ "$os_result_started" == true && "$os_result_finalized" != true ]]; then
+    if ! forge_os_result_collect; then
+      printf 'WARNING: final installed OS could not be observed for LXC %s\n' "$vmid" >&2
+    fi
+    os_result_finalized=true
+  fi
   forge_apt_finalize "$vmid"
   forge_app_finalize "$vmid"
   if [[ "$failed_stage" != lifecycle_restore ]]; then
@@ -83,7 +113,8 @@ finish_failed() {
     "$vmid" "$failed_stage" "$primary_result"
   forge_result_publish lxc "$vmid" "$name" true true ERROR update_failed "$primary_result" \
     "$FORGE_APT_COUNT" "$FORGE_APP_BEFORE" "$FORGE_APP_AFTER" "$FORGE_APP_REPOSITORY" \
-    "$failed_stage" "$failure_error" "$result_recovery" "$result_warning"
+    "$failed_stage" "$failure_error" "$result_recovery" "$result_warning" "-" \
+    "$os_result_before" "$os_result_after" "$os_result_target"
   exit "$primary_result"
 }
 
@@ -124,5 +155,6 @@ finish_success() {
   fi
   forge_result_publish lxc "$vmid" "$name" true true OK completed "" \
     "$FORGE_APT_COUNT" "$FORGE_APP_BEFORE" "$FORGE_APP_AFTER" "$FORGE_APP_REPOSITORY" \
-    "-" "" "-" "$result_warning"
+    "-" "" "-" "$result_warning" "-" \
+    "$os_result_before" "$os_result_after" "$os_result_target"
 }

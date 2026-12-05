@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 from releases import VMID, major_version
+from identity import installed_identity
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apt"))
 from release_sources import inspect_sources  # noqa: E402
@@ -123,25 +124,6 @@ def guest_evidence(vmid):
             "absent", "present"}:
         raise ValueError("invalid inspection state")
     return evidence, sources
-
-
-def installed_identity(text):
-    """Use only the three scalar identity fields, without shell evaluation."""
-    result = {}
-    for line in text.splitlines():
-        key, sep, value = line.partition("=")
-        if key not in {"ID", "VERSION_ID", "VERSION_CODENAME"}:
-            continue
-        if not sep or key in result:
-            raise ValueError("ambiguous installed identity")
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", value):
-            raise ValueError("invalid installed identity")
-        result[key] = value
-    if set(result) != {"ID", "VERSION_ID", "VERSION_CODENAME"}:
-        raise ValueError("incomplete installed identity")
-    return result
 
 
 def assess(candidate, info, min_disk_mib, min_ram_mib, observed=None):

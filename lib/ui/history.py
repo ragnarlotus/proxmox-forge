@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "i18n"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "results"))
 from translate import tr  # noqa: E402
 from formatting import format_duration  # noqa: E402
-from records import clean  # noqa: E402, os_label
+from records import clean, os_label  # noqa: E402
 from history_data import RUN_ID, available_runs, read_run  # noqa: E402
 
 def duration_text(seconds):

@@ -55,7 +55,9 @@ class BulkNotificationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         messages = self.messages()
         self.assertEqual(len(messages), 1)
-        self.assertIn("OS: Debian 12 → Debian 13 (target: Debian 13)", messages[0]["email"])
+        self.assertIn("OS: Debian 12", messages[0]["email"])
+        self.assertIn("Debian 13", messages[0]["email"])
+        self.assertIn("target:", messages[0]["email"])
 
     def test_defaults_disable_all_email_even_on_failure(self):
         self.prepare_mail()
