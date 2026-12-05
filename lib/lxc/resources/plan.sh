@@ -109,6 +109,7 @@ for vmid in "${ids[@]}"; do
     fail "LXC $vmid changed state before inspection; no update plan created"
 
   prefix="resource_plan vmid=$vmid name=$name initial_state=$initial_state"
+  os_only=false
   if [[ "$initial_state" == stopped ]]; then
     restore_vmid="$vmid"
     tr resource.plan.inspect_stopped "vmid=$vmid" "name=$name" >&2 || exit 1
@@ -154,12 +155,15 @@ for vmid in "${ids[@]}"; do
     fi
     case "$availability" in
       current)
-        restore_guest || fail "cannot restore stopped LXC $vmid after update inspection"
-        forge_os_plan_authorize || fail "OS authorization presentation failed"
-        [[ -z "$FORGE_OS_PLAN_FIELDS" ]] || prefix+=" $FORGE_OS_PLAN_FIELDS"
-        tr update.plan.current >&2 || exit 1
-        printf '%s decision=skip reason=no_updates_available\n' "$prefix"
-        continue
+        if [[ "$forge_os_eligible" == true && "$mode" == manual && -t 0 ]]; then
+          os_only=true
+        else
+          restore_guest || fail "cannot restore stopped LXC $vmid after update inspection"
+          [[ -z "$FORGE_OS_PLAN_FIELDS" ]] || prefix+=" $FORGE_OS_PLAN_FIELDS"
+          tr update.plan.current >&2 || exit 1
+          printf '%s decision=skip reason=no_updates_available\n' "$prefix"
+          continue
+        fi
         ;;
       pending|hooks) tr "update.plan.$availability" >&2 || exit 1 ;;
       *) tr update.plan.unknown >&2 || exit 1 ;;
@@ -174,15 +178,20 @@ for vmid in "${ids[@]}"; do
   # Stop before asking for consent; refusal or a slow answer must not leave
   # an originally stopped guest running.
   restore_guest || fail "cannot restore stopped LXC $vmid after inspection"
-  # A resource discovery failure cannot make an OS candidate eligible.
-  if (( rc == 0 || rc == 2 )); then
-    forge_os_plan_authorize || fail "OS authorization presentation failed"
-  fi
-  [[ -z "$FORGE_OS_PLAN_FIELDS" ]] || prefix+=" $FORGE_OS_PLAN_FIELDS"
+  # A resource discovery failure cannot grant OS consent. A declined
+  # release-only run retains the ordinary no-update skip.
   if (( rc == 2 )); then
-    printf '%s decision=ready reason=not_community_scripts\n' "$prefix"
+    forge_os_plan_authorize || fail "OS authorization presentation failed"
+    [[ -z "$FORGE_OS_PLAN_FIELDS" ]] || prefix+=" $FORGE_OS_PLAN_FIELDS"
+    if [[ "$os_only" == true && "$FORGE_OS_PLAN_FIELDS" != os_decision=approved\ * ]]; then
+      tr update.plan.current >&2 || exit 1
+      printf '%s decision=skip reason=no_updates_available\n' "$prefix"
+    else
+      printf '%s decision=ready reason=not_community_scripts\n' "$prefix"
+    fi
     continue
   elif (( rc != 0 )); then
+    [[ -z "$FORGE_OS_PLAN_FIELDS" ]] || prefix+=" $FORGE_OS_PLAN_FIELDS"
     printf '%s decision=skip reason=resource_inspection_failed\n' "$prefix"
     continue
   fi
@@ -192,6 +201,7 @@ for vmid in "${ids[@]}"; do
   pattern="^resources=(sufficient|insufficient) vmid=$vmid current_cores=([1-9][0-9]{0,6}) required_cores=([1-9][0-9]{0,6}) current_memory_mb=([1-9][0-9]{0,6}) required_memory_mb=([1-9][0-9]{0,6}) current_disk=([0-9]{1,12}([.][0-9]{1,6})?[KMGT]?) current_disk_bytes=([1-9][0-9]{0,17}) required_disk_gib=([1-9][0-9]{0,6})$"
   if [[ ! "$record" =~ $pattern ]]; then
     printf 'ERROR: invalid resource requirement record for LXC %s\n' "$vmid" >&2
+    [[ -z "$FORGE_OS_PLAN_FIELDS" ]] || prefix+=" $FORGE_OS_PLAN_FIELDS"
     printf '%s decision=skip reason=resource_inspection_failed\n' "$prefix"
     continue
   fi
@@ -213,10 +223,18 @@ for vmid in "${ids[@]}"; do
   (( increase_cores == 0 && increase_memory == 0 && increase_disk == 0 )) || computed=insufficient
   if [[ "$computed" != "$status" ]]; then
     printf 'ERROR: inconsistent resource requirement record for LXC %s\n' "$vmid" >&2
+    [[ -z "$FORGE_OS_PLAN_FIELDS" ]] || prefix+=" $FORGE_OS_PLAN_FIELDS"
     printf '%s decision=skip reason=resource_inspection_failed\n' "$prefix"
     continue
   fi
 
+  forge_os_plan_authorize || fail "OS authorization presentation failed"
+  if [[ "$os_only" == true && "$FORGE_OS_PLAN_FIELDS" != os_decision=approved\ * ]]; then
+    [[ -z "$FORGE_OS_PLAN_FIELDS" ]] || prefix+=" $FORGE_OS_PLAN_FIELDS"
+    tr update.plan.current >&2 || exit 1
+    printf '%s decision=skip reason=no_updates_available\n' "$prefix"
+    continue
+  fi
   decision=ready reason=resources_sufficient
   if [[ "$status" == insufficient ]]; then
     decision=skip reason=insufficient_resources
@@ -247,6 +265,11 @@ for vmid in "${ids[@]}"; do
   if [[ "$decision" != approved ]]; then
     increase_cores=0 increase_memory=0 increase_disk=0
   fi
+  # Never retain executable migration approval when resource policy skips it.
+  if [[ "$decision" == skip && "$FORGE_OS_PLAN_FIELDS" == os_decision=approved\ * ]]; then
+    FORGE_OS_PLAN_FIELDS="${FORGE_OS_PLAN_FIELDS/os_decision=approved/os_decision=deferred}"
+  fi
+  [[ -z "$FORGE_OS_PLAN_FIELDS" ]] || prefix+=" $FORGE_OS_PLAN_FIELDS"
   printf '%s decision=%s reason=%s current_cores=%s required_cores=%s current_memory_mb=%s required_memory_mb=%s current_disk=%s current_disk_bytes=%s required_disk_gib=%s increase_cores=%s increase_memory_mb=%s increase_disk_gib=%s\n' \
     "$prefix" "$decision" "$reason" "$cores" "$required_cores" "$memory" "$required_memory" "$disk" "$disk_bytes" "$required_disk" \
     "$increase_cores" "$increase_memory" "$increase_disk"

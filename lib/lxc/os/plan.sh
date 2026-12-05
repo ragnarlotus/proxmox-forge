@@ -107,13 +107,19 @@ forge_os_plan_review() {
   forge_os_candidate="os_from=$from os_target=$target os_codename=$codename"
   case "$status" in
     review_required)
-      forge_os_installer_evidence "$target"
-      reasons="$forge_os_evidence"
-      if [[ "$reasons" == installer_target_excluded ]]; then
+      if [[ "${CONFIG[CREATE_BACKUP_BEFORE_LXC_UPDATE]}" != true ||
+            "${CONFIG[ROLLBACK_ON_FAILURE]}" != true || "${CONFIG[HEALTH_CHECK]}" != true ]]; then
         status=blocked
+        reasons=migration_protection_disabled
       else
-        forge_os_eligible=true
-        status=deferred
+        forge_os_installer_evidence "$target"
+        reasons="$forge_os_evidence"
+        if [[ "$reasons" == installer_target_excluded ]]; then
+          status=blocked
+        else
+          forge_os_eligible=true
+          status=deferred
+        fi
       fi
       ;;
     blocked|unknown)
@@ -135,8 +141,8 @@ forge_os_plan_review() {
 }
 
 # Called only after the owning planner restores the original stopped state.
-# OS03 records conditional consent in this run; OS04 is required to consume
-# it and execute the migration. Never bypass the routine availability gate yet.
+# Consent is per-target and per-run, consumed only by the protected
+# transaction after its live eligibility and recovery checks.
 forge_os_plan_authorize() {
   local answer decision=deferred
   [[ "$forge_os_eligible" == true && "$mode" == manual && -t 0 ]] || return 0
