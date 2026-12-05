@@ -112,13 +112,18 @@ forge_os_plan_review() {
         status=blocked
         reasons=migration_protection_disabled
       else
-        forge_os_installer_evidence "$target"
-        reasons="$forge_os_evidence"
-        if [[ "$reasons" == installer_target_excluded ]]; then
+        if ! bash "$script_dir/../../backup/lxc/migration-coverage.sh" "$vmid" >/dev/null; then
           status=blocked
+          reasons=migration_recovery_coverage_unverified
         else
-          forge_os_eligible=true
-          status=deferred
+          forge_os_installer_evidence "$target"
+          reasons="$forge_os_evidence"
+          if [[ "$reasons" == installer_target_excluded ]]; then
+            status=blocked
+          else
+            forge_os_eligible=true
+            status=deferred
+          fi
         fi
       fi
       ;;

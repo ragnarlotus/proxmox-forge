@@ -104,26 +104,38 @@ def check_removals(vmid, installed, removed):
         return
     if len(pending) != len(removed):
         raise MigrationError("ambiguous multiarch removal")
-    for package, version in installed.items():
+    # Query exact simulated versions in bounded batches. Ambiguous duplicate
+    # metadata must agree on the replacement relationship.
+    entries = list(installed.items())
+    for i in range(0, len(entries), 100):
+        batch = entries[i:i+100]
         output = guest(vmid, "env", "LC_ALL=C", "apt-cache", "show",
-                       f"{package}={version}", capture=True, timeout=30)
-        matches = []
+                       *(f"{name}={version}" for name, version in batch),
+                       capture=True, timeout=60)
+        records = {}
         for paragraph in re.split(r"\n\s*\n", output.strip()):
             values = {}
+            last = None
             for line in paragraph.splitlines():
                 if line.startswith((" ", "\t")):
+                    if last is not None:
+                        values[last] += " " + line.strip()
                     continue
                 key, sep, value = line.partition(":")
                 if sep:
                     values[key] = value.strip()
-            if values.get("Package") == package.split(":")[0] and values.get("Version") == version:
-                matches.append(relationship_names(values.get("Provides", "")) &
-                               relationship_names(values.get("Replaces", "")))
-        if matches:
-            covered = set.intersection(*matches) & pending
-            for name in sorted(covered):
-                print(f"migration_package_replacement={name} replacement={package}", flush=True)
-            pending -= covered
+                    last = key
+            key = (values.get("Package"), values.get("Version"))
+            records.setdefault(key, []).append(
+                relationship_names(values.get("Provides", "")) &
+                relationship_names(values.get("Replaces", "")))
+        for package, version in batch:
+            matches = records.get((package.split(":")[0], version), [])
+            if matches:
+                covered = set.intersection(*matches) & pending
+                for name in sorted(covered):
+                    print(f"migration_package_replacement={name} replacement={package}", flush=True)
+                pending -= covered
         if not pending:
             return
     raise MigrationError("unreviewed APT removals: " + ",".join(sorted(pending)))

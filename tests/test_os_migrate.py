@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Test release source preservation, APT review and upgrade ordering."""
 
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -89,6 +92,68 @@ class MigrationTests(unittest.TestCase):
             with self.assertRaises(migrate.MigrationError):
                 migrate.upgrade("103", "upgrade", 1024)
             apt.assert_called_once()
+
+
+class CoverageTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="forge-migration-coverage-")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        module = self.root / "PVE/LXC/Config.pm"
+        module.parent.mkdir(parents=True)
+        module.write_text(r'''
+package PVE::LXC::Config;
+use JSON::PP;
+sub load_config { decode_json($ENV{TEST_CURRENT}) }
+sub parse_pct_config { decode_json($_[1]) }
+sub parse_volume {
+  my ($class, $key, $raw) = @_;
+  my ($type, $volume, $backup) = split /,/, $raw;
+  return {type=>$type, volume=>$volume, backup=>$backup};
+}
+sub mountpoint_backup_enabled { $_[2]->{backup} eq "1" }
+1;
+''', encoding="utf-8")
+        guard = self.root / "guard"
+        guard.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        pvesm = self.root / "pvesm"
+        pvesm.write_text('#!/bin/sh\n[ "$1" = extractconfig ] || exit 2\nprintf "%s" "$TEST_ARCHIVE"\n',
+                         encoding="utf-8")
+        pvesm.chmod(0o755)
+        self.lock = self.root / "lock"
+        self.volume = "backup:backup/vzdump-lxc-103.tar.zst"
+        self.lock.write_text(f"migration_backup\t103\t{self.volume}\n", encoding="utf-8")
+        self.env = {**os.environ, "FORGE_RUNTIME_GUARD": str(guard),
+                    "FORGE_LOCK_FILE": str(self.lock), "PERL5LIB": str(self.root),
+                    "PATH": f"{self.root}:{os.environ['PATH']}"}
+
+    def invoke(self, current, archive=None):
+        import json
+        args = ["bash", str(ROOT / "lib/backup/lxc/migration-coverage.sh"), "103"]
+        if archive is not None:
+            args.append(self.volume)
+        return subprocess.run(args, env={**self.env, "TEST_CURRENT": json.dumps(current),
+                                        "TEST_ARCHIVE": json.dumps(archive)},
+                              capture_output=True, text=True, check=False)
+
+    def test_covered_mounts_pass_and_archive_must_match(self):
+        current = {"rootfs": "volume,local:103,1", "mp0": "volume,local:104,1"}
+        self.assertEqual(self.invoke(current).returncode, 0)
+        self.assertEqual(self.invoke(current, current).returncode, 0)
+        self.assertNotEqual(self.invoke(current, {"rootfs": current["rootfs"]}).returncode, 0)
+        self.lock.write_text("", encoding="utf-8")
+        self.assertNotEqual(self.invoke(current, current).returncode, 0)
+
+    def test_uncovered_mounts_snapshots_and_devices_refused(self):
+        root = {"rootfs": "volume,local:103,1"}
+        for extra in (
+            {"mp0": "volume,local:104,0"}, {"mp0": "bind,/data,0"},
+            {"unused0": "local:105"}, {"dev0": "/dev/sda"},
+            {"snapshots": {"old": {}}}, {"pending": {"rootfs": "other"}},
+            {"lxc": [["lxc.mount.entry", "/data"]]},
+        ):
+            with self.subTest(extra=extra):
+                self.assertNotEqual(self.invoke({**root, **extra}).returncode, 0)
 
 
 if __name__ == "__main__":

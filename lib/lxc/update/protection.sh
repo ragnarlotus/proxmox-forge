@@ -148,6 +148,12 @@ create_update_backup() {
       bash "$log_write_script" "$log_file" INFO recovery_artifact \
         "vmid=$vmid" \
         "backup=$backup_volume" || finish_failed backup 1
+      if [[ "$os_migration_planned" == true ]]; then
+        printf 'migration_backup\t%s\t%s\n' "$vmid" "$backup_volume" >> "$FORGE_LOCK_FILE" ||
+          finish_failed backup 1 "cannot bind migration to the same-run archive"
+        bash "$lib_dir/backup/lxc/migration-coverage.sh" "$vmid" "$backup_volume" ||
+          finish_failed backup 1 "migration recovery coverage could not be verified"
+      fi
     else
       finish_failed backup 1 "backup-only updates require CREATE_BACKUP_BEFORE_LXC_UPDATE=true"
     fi

@@ -75,6 +75,7 @@ else:
         "recover.sh": "recover",
         "permanent.sh": "permanent",
         "migrate.sh": "migration",
+        "migration-coverage.sh": "migration_coverage",
     }
     if name not in components:
         print(f"unexpected helper: {name}", file=sys.stderr)
@@ -138,7 +139,7 @@ class ExactlyOnceTests(unittest.TestCase):
             "lxc/update/lifecycle.sh", "lxc/update/protection.sh", "lxc/update/stages.sh",
             "lxc/update/postflight.sh", "lxc/update/outcome.sh", "lxc/os/migrate.sh",
             "lxc/checks/get-state.sh", "lxc/checks/check-requirements.sh",
-            "backup/lxc/create.sh",
+            "backup/lxc/create.sh", "backup/lxc/migration-coverage.sh",
             "lxc/recover.sh", "lxc/resources/temporary.sh", "lxc/resources/permanent.sh", "lxc/resources/decisions.sh", "postflight/reboot-required.sh", "apt/held-packages.sh", "apt/update.sh",
             "lxc/update/application.sh", "lxc/scripts/hooks.sh", "lxc/scripts/script-files.sh",
             "lxc/update/fstrim.sh", "lxc/checks/health.sh",
@@ -303,6 +304,12 @@ class ExactlyOnceTests(unittest.TestCase):
         self.assertLess(steps.index("application"), steps.index("health"))
         call = next(c for c in calls if c["component"] == "migration")
         self.assertEqual(call["args"][:2], ["111", "backups:backup/vzdump-lxc-111-test.tar.zst"])
+
+    def test_migration_coverage_failure_prevents_all_protected_mutations(self):
+        result, steps, _ = self.invoke(**self.migration_plan(), FORGE_TEST_FAIL_STAGE="migration_coverage")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(steps, ["backup", "migration_coverage"])
+        self.assertIn("failed_stage=backup", result.stdout)
 
     def test_migration_failure_recovers_once_and_preserves_exit(self):
         result, steps, _ = self.invoke(**self.migration_plan(), FORGE_TEST_FAIL_STAGE="migration")
