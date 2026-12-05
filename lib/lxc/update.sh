@@ -131,6 +131,9 @@ temp_memory="${CONFIG[LXC_UPDATE_TEMP_MEMORY_MB]:-0}"
 # Keep the transaction sequence explicit. Failed mandatory stages terminate
 # via finish_failed, preserving the primary exit code and recovery policy.
 start_update_guest
+if [[ "$os_migration_planned" == true ]]; then
+  forge_os_result_begin || finish_failed requirements 1 "installed OS does not match the authorized source release"
+fi
 check_update_requirements
 plan_update_stages
 create_update_backup
@@ -139,4 +142,5 @@ execute_update_stages
 restore_update_resources
 verify_update_health
 check_update_reboot
+verify_final_os
 finish_success

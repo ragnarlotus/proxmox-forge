@@ -33,7 +33,7 @@ HOST_PROGRESS_STAGES = frozenset((
     "requirements", "backup", "packages_update", "held_packages", "health",
 ))
 STAGES = LXC_PROGRESS_STAGES | HOST_PROGRESS_STAGES | frozenset((
-    "recovery", "permanent_resource_recovery", "lifecycle_readiness", "startup", "shutdown", "os_release_upgrade",
+    "recovery", "permanent_resource_recovery", "lifecycle_readiness", "startup", "shutdown", "os_release_upgrade", "os_release_verify",
 ))
 
 CONTROL = re.compile(r"\x1b(?:\][^\x07]*(?:\x07|\x1b\\\\)|\[[0-?]*[ -/]*[@-~]|[@-_])")

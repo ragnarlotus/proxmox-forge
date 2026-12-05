@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "i18n"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "results"))
 from translate import tr  # noqa: E402
 from formatting import format_duration  # noqa: E402
-from records import clean  # noqa: E402
+from records import clean, os_label  # noqa: E402
 from history_data import RUN_ID, available_runs, read_run  # noqa: E402
 
 def duration_text(seconds):
@@ -53,6 +53,11 @@ def show_detail(run):
             before, after = target["app_before"], target["app_after"]
             if before or after:
                 print(f"    {tr('history.application')}: {before or tr('history.unknown')} -> {after or tr('history.unknown')}")
+            if target["os_target"]:
+                print("    " + tr("table.os_migration",
+                                  before=os_label(target["os_before"]),
+                                  after=os_label(target["os_after"]),
+                                  target=os_label(target["os_target"])))
             print(f"    {tr('history.reboot')}: {target['reboot_required'] or tr('history.unknown')}")
             if target["failed_stage"]:
                 print(f"    {tr('history.failed_stage')}: {target['failed_stage']}")

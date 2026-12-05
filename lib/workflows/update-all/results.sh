@@ -67,7 +67,8 @@ emit_final_inventory() {
     if forge_result_print lxc "$id" "${result_name[$id]}" "$selected" \
       "${result_attempted[$id]}" "${result_status[$id]}" "$reason" "${result_exit[$id]}" "${result_apt[$id]}" \
       "${result_app_before[$id]}" "${result_app_after[$id]}" "${result_app_repository[$id]}" \
-      "$detail" "${result_failed_stage[$id]}" "${result_recovery[$id]}"; then
+      "$detail" "${result_failed_stage[$id]}" "${result_recovery[$id]}" "-" \
+      "${result_os_before[$id]}" "${result_os_after[$id]}" "${result_os_target[$id]}"; then
       final_records+=("$FORGE_RESULT_LAST_RECORD")
     else
       printf 'ERROR: could not print result for LXC %s\n' "$id" >&2
@@ -103,7 +104,7 @@ collect_host_result() {
 }
 
 collect_lxc_result() {
-  local vmid="$1"
+  local vmid="$1" os_before os_after os_target
   if [[ -n "$apt_result_dir" && -f "$apt_result_dir/lxc-$vmid" ]]; then
     apt_value="$(< "$apt_result_dir/lxc-$vmid")"
     [[ "$apt_value" =~ ^[0-9]+$ ]] && result_apt[$vmid]="$apt_value"
@@ -123,9 +124,9 @@ collect_lxc_result() {
   fi
 
   if [[ -n "$apt_result_dir" && -f "$apt_result_dir/result-lxc-$vmid" ]]; then
-    # The result publisher always writes four tab-delimited fields.
+    # Four legacy fields, optionally followed by the attempted OS migration triple.
     # LXC records have no host platform, so the fourth field must be "-".
-    IFS=$'\t' read -r detail stage recovery platform < "$apt_result_dir/result-lxc-$vmid"
+    IFS=$'\t' read -r detail stage recovery platform os_before os_after os_target < "$apt_result_dir/result-lxc-$vmid"
     if [[ "$detail" =~ ^([A-Za-z0-9_.~-]|%[0-9A-F]{2})+$ && \
           ( "$stage" == "-" || "$stage" =~ ^[a-z][a-z0-9_-]*$ ) && \
           ( "$recovery" == "-" || "$recovery" == success || "$recovery" == disabled || "$recovery" == unavailable || "$recovery" =~ ^failed:[0-9]+$ ) && \
@@ -133,6 +134,13 @@ collect_lxc_result() {
       result_detail[$vmid]="$detail"
       result_failed_stage[$vmid]="$stage"
       result_recovery[$vmid]="$recovery"
+      if [[ -n "$os_before" && -n "$os_after" && "$os_target" == debian:* ]] &&
+         forge_result_os_valid "$os_before" && forge_result_os_valid "$os_after" &&
+         forge_result_os_valid "$os_target"; then
+        result_os_before[$vmid]="$os_before"
+        result_os_after[$vmid]="$os_after"
+        result_os_target[$vmid]="$os_target"
+      fi
     fi
   fi
 }

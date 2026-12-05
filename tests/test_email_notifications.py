@@ -46,6 +46,19 @@ class BulkNotificationTests(unittest.TestCase):
             return []
         return [json.loads(line) for line in self.mail_log.read_text().splitlines()]
 
+    def test_os_migration_is_in_existing_email_result_table(self):
+        self.prepare_mail()
+        result, _ = self.invoke("lxc", FORGE_TEST_VMIDS="100",
+                                FORGE_TEST_EMAIL_NOTIFICATIONS="true",
+                                FORGE_TEST_NOTIFY_MANUAL="all",
+                                FORGE_TEST_LXC_OS_RESULT='{"100":["debian:12:bookworm","debian:13:trixie","debian:13:trixie"]}')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        messages = self.messages()
+        self.assertEqual(len(messages), 1)
+        self.assertIn("OS: Debian 12", messages[0]["email"])
+        self.assertIn("Debian 13", messages[0]["email"])
+        self.assertIn("target:", messages[0]["email"])
+
     def test_defaults_disable_all_email_even_on_failure(self):
         self.prepare_mail()
         result, _ = self.invoke("all", FORGE_TEST_LXC_CODES='{"111":42}')

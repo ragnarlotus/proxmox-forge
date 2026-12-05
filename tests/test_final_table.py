@@ -95,6 +95,19 @@ class ConsoleTableTests(unittest.TestCase):
         self.assertIn("Totals: targets=4 selected=3 attempted=2 "
                       "OK=1 ERROR=1 SKIPPED=1 NOT_RUN=1", r.stdout)
 
+    def test_os_migration_uses_result_column_without_false_application_change(self):
+        suffix = " os_before=debian:12:bookworm os_after=debian:13:trixie os_target=debian:13:trixie"
+        r = self.render([record() + suffix], width=205)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("OS: Debian 12 → Debian 13 (target: Debian 13)", r.stdout)
+        self.assertNotIn("https://github.com/pi-hole/pi-hole", r.stdout)
+        rollback = record(status="ERROR", detail="ERROR: migration", recovery="success") + suffix.replace("os_after=debian:13:trixie", "os_after=debian:12:bookworm")
+        r = self.render([rollback], width=205)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("OS: Debian 12 → Debian 12", r.stdout)
+        self.assertNotEqual(self.render([record() + " os_target=debian:13:trixie"]).returncode, 0)
+        self.assertNotEqual(self.render([record() + suffix.replace("os_after=debian:13:trixie", "os_after=invalid")]).returncode, 0)
+
     def test_application_unchanged_changed_and_undetectable(self):
         r = self.render([
             record(vmid="100", name="unchanged", before="2.0", after="2.0"),

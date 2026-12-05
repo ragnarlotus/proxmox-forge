@@ -34,6 +34,7 @@ validate configuration and resolve exact target/current state
 → generic health check, then optional functional checks (if enabled and mutation planned)
 → pct fstrim (if mutation planned; failure is a warning)
 → inspect /run/reboot-required inside the running LXC
+→ verify final installed OS after an authorized migration
 → observe final installed package/application state while still running
 → if originally stopped, stop again
 → publish the target outcome

@@ -36,6 +36,23 @@ PLAN = (
 
 
 class MigrationTests(unittest.TestCase):
+    def test_identity_parser_handles_quoted_and_rejects_malformed_values(self):
+        parser = ROOT / "lib/lxc/os/identity.py"
+        valid = 'ID=debian\nVERSION_ID="13"\nVERSION_CODENAME=trixie\n'
+        for data, expected in ((valid, "debian:13:trixie"),
+                               (valid + 'VERSION_ID="12"\n', None),
+                               (valid.replace('"13"', '"$(whoami)"'), None),
+                               (valid.replace("VERSION_CODENAME=trixie", ""), None)):
+            with self.subTest(data=data):
+                result = subprocess.run(["python3", str(parser)], input=data,
+                                        text=True, capture_output=True, check=False)
+                if expected:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.strip(), expected)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "")
+
     def test_legacy_and_deb822_change_only_active_suite_tokens(self):
         for path, original in (("/etc/apt/sources.list", SOURCE),
                                ("/etc/apt/sources.list.d/debian.sources", DEB822)):

@@ -117,8 +117,10 @@ elif kind == "lxc":
     if os.environ.get("FORGE_RESULT_DETAIL_FILE"):
         details = json.loads(os.environ.get("FORGE_TEST_LXC_DETAIL", "{}"))
         detail, stage, recovery = details.get(args[0], ["OK", "-", "-"])
+        os_results = json.loads(os.environ.get("FORGE_TEST_LXC_OS_RESULT", "{}"))
+        suffix = "".join("\t" + field for field in os_results.get(args[0], []))
         Path(os.environ["FORGE_RESULT_DETAIL_FILE"]).write_text(
-            f"{detail}\t{stage}\t{recovery}\t-\n"
+            f"{detail}\t{stage}\t{recovery}\t-{suffix}\n"
         )
     if os.environ.get("FORGE_APP_RESULT_FILE"):
         versions = json.loads(os.environ.get("FORGE_TEST_LXC_APP", "{}"))
@@ -333,6 +335,23 @@ class ResultAggregationTests(unittest.TestCase):
         self.assertIn("activate the newer installed kernel", result.stdout)
         self.assertIn("Overall result: SUCCESS", result.stdout)
         self.assertEqual(result.stdout.count("Forge final results"), 1)
+
+    def test_os_observations_survive_bulk_handoff_without_changing_other_records(self):
+        result, _ = self.invoke("all", FORGE_TEST_LXC_OS_RESULT=json.dumps({
+            "100": ["debian:12:bookworm", "debian:13:trixie", "debian:13:trixie"],
+            "111": ["debian:12:bookworm", "debian:12:bookworm", "debian:13:trixie"],
+            "115": ["debian:12:bookworm", "invalid", "debian:13:trixie"],
+        }), FORGE_TEST_LXC_CODES='{"111":42}',
+            FORGE_TEST_LXC_DETAIL='{"111":["ERROR","application_update","success"]}')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        rows = {r["vmid"]: r for r in self.inventory(result)}
+        self.assertEqual(rows["100"]["os_after"], "debian:13:trixie")
+        self.assertEqual(rows["111"]["os_after"], "debian:12:bookworm")
+        self.assertEqual(rows["111"]["status"], "ERROR")
+        self.assertEqual(rows["111"]["recovery"], "success")
+        self.assertNotIn("os_target", rows["HOST"])
+        self.assertNotIn("os_target", rows["115"])
+        self.assertIn("Debian 12", result.stdout)
 
     def test_host_platform_metadata_survives_bulk_handoff(self):
         from urllib.parse import quote, unquote
