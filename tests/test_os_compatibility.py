@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """OS02: run the guarded observer with deterministic read-only guest evidence."""
 
+import ast
 import base64
 import os
 from pathlib import Path
@@ -170,10 +171,87 @@ class CompatibilityTests(unittest.TestCase):
         )
         self.assertIn("source_syntax_unreviewed", self.row()["reasons"])
 
+    def test_empty_deb822_fields_are_not_ignored(self):
+        self.evidence["/etc/apt/sources.list.d/empty.sources"] = (
+            "Types: deb\nURIs:\nSuites: bookworm\nComponents: main\n"
+        )
+        self.assertIn("source_syntax_unreviewed", self.row()["reasons"])
+
     def test_guard_and_invalid_record_fail_before_guest_probe(self):
         self.assertEqual(self.invoke(env={"FORGE_RUNTIME_GUARD": "/nonexistent"}).returncode, 2)
         self.assertEqual(self.invoke(candidate=CANDIDATE + " vmid=103").returncode, 2)
         self.assertFalse(self.calls.exists())
+
+
+class GuestProbeTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="forge-os-probe-")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        apt = self.root / "etc/apt"
+        (apt / "sources.list.d").mkdir(parents=True)
+        (apt / "preferences.d").mkdir()
+        (apt / "sources.list").write_text(BASE, encoding="utf-8")
+        (self.root / "etc/os-release").write_text(
+            'ID=debian\nVERSION_ID="12"\nVERSION_CODENAME=bookworm\n',
+            encoding="utf-8")
+        module = ast.parse((SCRIPT.parent / "compatibility.py").read_text())
+        self.probe = next(ast.literal_eval(node.value) for node in module.body
+                          if isinstance(node, ast.Assign)
+                          and any(isinstance(t, ast.Name) and t.id == "PROBE"
+                                  for t in node.targets))
+        # Execute the real payload with only absolute filesystem paths
+        # relocated to an isolated fixture; native tools are test doubles.
+        self.probe = self.probe.replace("/etc/apt", str(apt)).replace(
+            "/etc/os-release", str(self.root / "etc/os-release"))
+        self.env = {**os.environ, "PATH": f"{self.root}:{os.environ['PATH']}",
+                    "FORGE_TEST_FOREIGN_RC": "0"}
+        self.env.pop("APT_CONFIG", None)
+        paths = "\n".join(
+            f"{key}='{apt}/{value}'" for key, value in (
+                ("ETC", ""), ("SOURCES", "sources.list"),
+                ("PARTS", "sources.list.d/"), ("PREF", "preferences"),
+                ("PREFPARTS", "preferences.d/"))
+        )
+        self.command("apt-config", (
+            "#!/bin/bash\ncase \"$1\" in\n"
+            "shell) cat <<'PATHS'\n" + paths + "\nPATHS\n;;\n"
+            'dump) printf \'Acquire::AllowInsecureRepositories "0";\\n\' ;;\n'
+            "*) exit 90 ;;\nesac\n"
+        ))
+        self.command("dpkg", (
+            '#!/bin/sh\ncase "$1" in\n'
+            '--print-architecture) printf "amd64\\n" ;;\n'
+            '--print-foreign-architectures) exit "$FORGE_TEST_FOREIGN_RC" ;;\n'
+            '*) exit 90 ;;\nesac\n'
+        ))
+        self.command("apt-mark", '#!/bin/sh\n[ "$1" = showhold ] || exit 90\nprintf "docker-ce\\n"\n')
+
+    def command(self, name, content):
+        path = self.root / name
+        path.write_text(content, encoding="utf-8")
+        path.chmod(0o755)
+
+    def invoke(self, **env):
+        return subprocess.run(
+            ["bash", "-c", self.probe], env={**self.env, **env},
+            capture_output=True, text=True, check=False)
+
+    def test_real_probe_collects_files_and_holds(self):
+        result = self.invoke()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        evidence = {key: base64.b64decode(value).decode()
+                    for key, value in (line.split("\t", 1)
+                                       for line in result.stdout.splitlines())}
+        self.assertEqual(evidence["layout"], "standard")
+        self.assertEqual(evidence["architecture"], "amd64")
+        self.assertEqual(evidence["foreign_architectures"], "")
+        self.assertEqual(evidence["holds"], "docker-ce")
+        self.assertEqual(evidence[str(self.root / "etc/apt/sources.list")], BASE)
+
+    def test_failed_foreign_architecture_query_is_not_empty_success(self):
+        result = self.invoke(FORGE_TEST_FOREIGN_RC="1")
+        self.assertNotEqual(result.returncode, 0)
 
 
 if __name__ == "__main__":

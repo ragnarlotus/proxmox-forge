@@ -50,6 +50,8 @@ def deb822_sources(text):
         allowed = required | {"enabled", "architectures", "signed-by"}
         if not required <= fields.keys() or not fields.keys() <= allowed:
             raise UnsupportedSource("source_options_unreviewed")
+        if any(not fields[key].split() for key in required):
+            raise UnsupportedSource("source_syntax_unreviewed")
         options = tuple(
             f"{option}={','.join(fields[key].split())}"
             for key, option in (("architectures", "arch"), ("signed-by", "signed-by"))
@@ -102,10 +104,13 @@ def archive_kind(uri):
 
 
 def inspect_sources(sources, codename, architecture):
-    """Return blockers and the set of archive roles observed in active sources."""
+    """Return blockers observed in active sources."""
     reasons = set()
     roles = set()
     for path, text in sources.items():
+        if any(ord(ch) < 32 and ch not in "\t\r\n" for ch in text):
+            reasons.add("source_syntax_unreviewed")
+            continue
         parser = deb822_sources if path.endswith(".sources") else list_sources
         try:
             for entry in parser(text):

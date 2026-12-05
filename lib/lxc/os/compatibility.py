@@ -6,7 +6,6 @@ prove compatibility of installed applications or authorize migration.
 """
 
 import base64
-import binascii
 import re
 import subprocess
 import sys
@@ -43,10 +42,10 @@ expected="$(printf "%s\n" "ETC='/etc/apt/'" "SOURCES='/etc/apt/sources.list'" \
   "PREFPARTS='/etc/apt/preferences.d/'")"
 [[ "$paths" == "$expected" && -z "${APT_CONFIG:-}" ]] || layout=unreviewed
 effective="$(apt-config dump)"
-if grep -Eiq '^(RootDir|APT::Default-Release|Binary::apt-get::(Dir|RootDir|APT))([ :]|$)' <<< "$effective"; then
+if grep -Eiq '^(RootDir|APT::Default-Release|Binary::apt-get::(Dir|RootDir|APT|Acquire))([ :]|$)' <<< "$effective"; then
   layout=unreviewed
 fi
-if grep -Eiq '^(Acquire::Allow(InsecureRepositories|WeakRepositories|DowngradeToInsecureRepositories)|APT::Get::AllowUnauthenticated) "(1|true|yes)";' <<< "$effective"; then
+if grep -Eiq '^(Acquire::Allow(InsecureRepositories|WeakRepositories|DowngradeToInsecureRepositories)|APT::Get::(AllowUnauthenticated|AllowChangeHeldPackages|AllowRemoveEssential|force-yes)) "(1|true|yes)";' <<< "$effective"; then
   layout=unreviewed
 fi
 for dir in /etc/apt /etc/apt/sources.list.d /etc/apt/preferences.d; do
@@ -60,9 +59,11 @@ for file in /etc/apt/preferences /etc/apt/preferences.d/*; do
 done
 emit layout "$layout"
 emit pins "$pins"
-emit architecture "$(dpkg --print-architecture)"
-emit foreign_architectures "$(dpkg --print-foreign-architectures)"
+architecture="$(dpkg --print-architecture)"
+foreign_architectures="$(dpkg --print-foreign-architectures)"
 holds="$(apt-mark showhold)"
+emit architecture "$architecture"
+emit foreign_architectures "$foreign_architectures"
 emit holds "$holds"
 [[ -f /etc/os-release && -r /etc/os-release ]] || exit 1
 [[ "$(stat -Lc %s /etc/os-release)" -le 16384 ]] || exit 1
@@ -190,7 +191,7 @@ def assess(candidate, info, min_disk_mib, min_ram_mib):
         holds = sorted(set(evidence["holds"].splitlines()))
         if any(not PACKAGE.fullmatch(package) for package in holds):
             raise ValueError("invalid package hold")
-    except (OSError, subprocess.SubprocessError, UnicodeError, ValueError, binascii.Error):
+    except (OSError, subprocess.SubprocessError, ValueError):
         return "unknown", reasons | {"inspection_unavailable"}, []
 
     if holds:
