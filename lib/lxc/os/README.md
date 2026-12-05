@@ -47,12 +47,18 @@ The adapter refreshes official source-release indexes strictly and updates the i
 
 The adapter verifies the installed Debian ID, version and codename, clean dpkg state, dependency consistency and no remaining full-upgrade changes before returning success. Existing application/hook/health stages then run with the new distribution. No automatic reboot is added. APT's size estimate and simulation are evidence rather than a guarantee against runtime failures; the same-run recovery archive remains mandatory.
 
+## OS05: final persisted release and acceptance
+
+An authorized migration observes the installed identity before the backup, checks that the installed source matches the authorized version, and observes the actual final release after all application/hook/health stages. The final installed identity must match the authorized destination or the transaction fails and attempts recovery. Failed transactions observe the actual post-recovery identity before restoring the original stopped state. Missing evidence is unknown; no extra guest is started for reporting. The existing final result, bulk handoff, history JSON/text and notification table share the optional migration identity triple described in [result data](../../results/README.md#result-contract).
+
+Automated tests isolate Proxmox, APT and network boundaries and cover release detection, source parsing, technical blockers, consent, protected stage ordering, failed backup coverage, APT simulation changes, replacement evidence, final release mismatch, rollback and result presentation. Real acceptance is separate: first confirm the deployed commit and exercise routine/blocked/declined paths on the existing host; then use an explicitly authorized disposable Debian 12 LXC with an applicable backup job, full recovery coverage and no external archives or holds. Verify the actual installed Debian 13, functional health, final record and original guest lifecycle. Do not remove holds or rewrite a third-party source merely to make a production LXC eligible. Exercise destructive recovery only on a disposable guest with explicit approval.
+
 ## Approved roadmap
 
 - OS01: release detection (connected to manual preflight by OS03).
 - OS02: preliminary migration compatibility observer implemented internally. System/package prerequisites remain mandatory; application evidence follows OS03 policy and migration-specific checks remain required before execution.
 - OS03: preflight discovery, compatibility gate, installer evidence and explicit consent integrated. Unavailable or declined migration does not suppress existing package/application updates.
 - OS04: protected adjacent-release migration implemented for reviewed Debian 12→13 paths, with final APT validation and same-run archive recovery. No scheduled or unattended distribution migration. Live acceptance pending.
-- OS05: final persisted OS observations, functional verification, integrated tests and documentation.
+- OS05: final persisted OS observations, post-application/health verification, integrated tests and documentation implemented. Live functional and visual acceptance remains pending.
 
-OS05 will extend final persisted distribution observations and perform combined acceptance. No live migration has been accepted yet.
+No live migration has been accepted yet.

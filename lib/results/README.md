@@ -11,6 +11,7 @@ Forge records the outcome of each applicable host or LXC once. The result domain
 | `apt.sh` | Before/final installed-package observations, measured upgrade count and held-package warnings. |
 | `application.sh` | Verified application version pair and successful-change metadata URL. |
 | `host-software.sh` | Local Proxmox VE, Debian and kernel observations. |
+| `os.sh` | Installed OS observations before an authorized migration and after all mutation, health checks or recovery. |
 | `log-analysis.py` | Confirmed updater version transitions and bounded failed-stage diagnostics. |
 | `records.py` | Parse target records and derive shared outcome classification. |
 | `history_data.py` | Read retained run logs and validate their recorded global totals. |
@@ -31,6 +32,8 @@ APT observations delegate to [APT](../apt/README.md); application observations d
 `apt_upgraded` counts only strictly newer installed packages present in both the initial and final dpkg snapshots. New installs, removals and downgrades do not count. A measured zero is different from an unavailable count (`-`). After recovery, the final persisted state is authoritative.
 
 `app_before` and `app_after` represent verified installed versions; unknown pairs use `-`. `app_repository` is the recorded [changelog metadata](../applications/README.md#changelog-metadata) URL or `-`. The optional historical-compatible `host_platform` field contains encoded host version/kernel observations instead of an application version.
+
+Attempted authorized LXC migrations also carry the optional three-field group `os_before`, `os_after`, `os_target` (identity tokens such as `debian:12:bookworm`). The first and second are actual guest observations, not the source/target assumed from consent or a recovery archive. The third is the authorized destination, not evidence that it was reached. Unknown observations are `-`; older records and ordinary updates omit the group. The JSON history exposes these as optional values (null when absent or unknown). The existing bulk handoff appends the three fields only for migrations; host and routine LXC handoffs retain their four fields. Final verification after application, hooks and health checks must match the destination; a mismatch invokes existing recovery. After recovery, the same observer reads actual persisted OS identity before any stopped-state restoration. No guest is started just to report an OS result.
 
 `failed_stage`, `recovery` and percent-encoded UTF-8 `result_detail` preserve the primary failure, its independently recorded recovery outcome and readable details. Failure excerpts come from the actual failed stage only; they are bounded, not a substitute for full logs. See [logging](../logging/README.md).
 
