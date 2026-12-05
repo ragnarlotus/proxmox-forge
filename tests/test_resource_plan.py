@@ -38,6 +38,13 @@ elif kind == "info":
           f"os_id={os_id} os_version={version} package_manager=apt dpkg_audit=clean "
           "package_process=none root_free_kb=4194304 mem_available_kb=524288")
 elif kind == "curl":
+    if args[-1].startswith("https://raw.githubusercontent.com/"):
+        if os.environ.get("PLAN_DEFINITION_FAIL") == "yes":
+            print("404")
+            sys.exit(22)
+        print(os.environ.get("PLAN_DEFINITION", 'APP="Example"\nvar_os="${var_os:-debian}"\nvar_version="${var_version:-13}"\nheader_info "$APP"'))
+        print("200")
+        sys.exit(0)
     if os.environ.get("PLAN_METADATA_FAIL") == "yes":
         sys.exit(22)
     print("Origin: Debian\nLabel: Debian\nSuite: stable\nVersion: 13.2\nCodename: trixie")
@@ -157,6 +164,8 @@ class ResourcePlanTests(unittest.TestCase):
             path.chmod(0o755)
         self.guard = self.root / "guard.sh"
         self.guard.write_text("#!/bin/bash\nexit 0\n")
+        cache = self.root / "definitions"
+        cache.mkdir(mode=0o700)
         self.states_file = self.root / "states.json"
         self.calls_file = self.root / "calls.jsonl"
         self.initial = {"100": "running", "111": "stopped", "115": "running"}
@@ -167,11 +176,14 @@ class ResourcePlanTests(unittest.TestCase):
             "FORGE_LXC_BACKUP_PREFLIGHT_OK": "true",
             "FORGE_LANGUAGE": "en",
             "PLAN_ROOT": str(self.root),
+            "FORGE_DEFINITION_CACHE": str(cache),
         }
 
     def invoke(self, *ids, mode="manual", answers=None, **extra):
         self.states_file.write_text(json.dumps(self.initial))
         self.calls_file.unlink(missing_ok=True)
+        for file in Path(self.env["FORGE_DEFINITION_CACHE"]).iterdir():
+            file.unlink()
         cmd = ["bash", str(self.script), mode, *ids]
         env = {**self.env, **extra}
         if answers is None:
@@ -234,16 +246,18 @@ class ResourcePlanTests(unittest.TestCase):
 
     def test_os_candidate_never_bypasses_routine_skip_and_reuses_stable(self):
         self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=true\n")
-        result = self.invoke("111", "100", answers="y\n", PLAN_OS_ID="debian",
+        result = self.invoke("111", "100", answers="y\nn\n", PLAN_OS_ID="debian",
                              PLAN_OS_VERSION="12", PLAN_AVAILABILITY="current")
         rows = self.decisions(result)
         self.assertEqual([r["decision"] for r in rows], ["skip", "skip"])
-        self.assertEqual([r["os_decision"] for r in rows], ["deferred", "deferred"])
+        self.assertEqual([r["os_decision"] for r in rows], ["approved", "declined"])
         self.assertEqual([r["os_target"] for r in rows], ["13", "13"])
         self.assertEqual([r["os_reasons"] for r in rows],
-                         ["application_compatibility_unverified"] * 2)
-        self.assertEqual(sum(c[0] == "curl" for c in self.calls()), 1)
-        self.assertIn("Migration not authorized", result.stderr)
+                         ["installer_target_declared"] * 2)
+        self.assertEqual(sum(c[0] == "curl" and "deb.debian.org" in c[-1] for c in self.calls()), 1)
+        self.assertEqual(sum(c[0] == "curl" and "raw.githubusercontent.com" in c[-1] for c in self.calls()), 1)
+        self.assertIn("Conditional OS migration consent recorded", result.stderr)
+        self.assertIn("OS migration declined", result.stderr)
         self.assertNotIn("Authorize the necessary", result.stderr)
         self.assert_restored()
         self.assertLess(self.calls().index(["pct", "start", "111"]),
@@ -277,27 +291,51 @@ class ResourcePlanTests(unittest.TestCase):
         self.assertNotIn("os_decision", self.decisions(result)[0])
         self.assertFalse(any(c[0] in ("info", "curl") for c in self.calls()))
 
-    def test_os_frozen_plan_rejects_positive_or_malformed_authorization(self):
+    def test_os_frozen_plan_validates_authorization_evidence(self):
         result = self.invoke("100", PLAN_OS_ID="debian", PLAN_OS_VERSION="12")
         row = result.stdout.strip()
         self.assertEqual(self.decisions(result)[0]["os_decision"], "deferred")
         lock = self.root / "plan-lock"
         for record, expected in (
-            (row, 0), (row.replace("os_decision=deferred", "os_decision=approved"), 1),
+            (row, 0), (row.replace("os_decision=deferred", "os_decision=approved"), 0),
             (row.replace("os_target=13", "os_target=14"), 1),
-            (row.replace("os_reasons=application_compatibility_unverified",
+            (row.replace("os_reasons=installer_target_declared",
                          "os_reasons=verified"), 1),
         ):
             with self.subTest(record=record):
                 lock.write_text(f"plan\t{record}\nmeta\tresource_plan_complete\ttrue\n")
                 check = subprocess.run(
                     ["bash", "-c", 'source "$1"; forge_resource_load_plan && '
-                     '[[ "${FORGE_PLAN_OS_DECISION[100]}" == deferred && '
+                     '[[ "${FORGE_PLAN_OS_DECISION[100]}" =~ ^(deferred|approved)$ && '
                      '"${FORGE_PLAN_OS_TARGET[100]}" == 13 ]]',
                      "_", str(ROOT / "lib/lxc/resources/decisions.sh")],
                     env={**self.env, "FORGE_LOCK_FILE": str(lock)},
                     capture_output=True, text=True)
                 self.assertEqual(check.returncode, expected, check.stderr)
+
+    def test_os_installer_defaults_mismatch_unknown_and_fixed_exclusion(self):
+        for definition, evidence, decision in (
+            ('APP="Example"\nvar_os="${var_os:-debian}"\nvar_version="${var_version:-12}"\nheader_info "$APP"',
+             "application_compatibility_unverified", "approved"),
+            ('APP="Example"\nvar_os="${var_os:-debian}"\nvar_version="12"\nheader_info "$APP"',
+             "installer_target_excluded", "blocked"),
+            ('APP="Example"\nif true; then\nvar_os="debian"\nvar_version="13"\nfi\nheader_info "$APP"',
+             "application_compatibility_unverified", "approved"),
+        ):
+            with self.subTest(definition=definition):
+                result = self.invoke("100", answers="y\n", PLAN_OS_ID="debian",
+                                     PLAN_OS_VERSION="12", PLAN_DEFINITION=definition)
+                row = self.decisions(result)[0]
+                self.assertEqual(row["os_reasons"], evidence)
+                self.assertEqual(row["os_decision"], decision)
+                self.assertEqual("Authorize the planned OS migration" in result.stderr,
+                                 decision == "approved")
+                self.assertEqual(row["decision"], "ready")
+        result = self.invoke("100", answers="sí\n", PLAN_OS_ID="debian",
+                             PLAN_OS_VERSION="12", PLAN_NONCOMMUNITY="100",
+                             FORGE_LANGUAGE="es")
+        self.assertEqual(self.decisions(result)[0]["os_decision"], "approved")
+        self.assertIn("compatibilidad de aplicaciones desconocida", result.stderr)
 
     def test_unknown_availability_and_unconditional_hooks_keep_resource_planning(self):
         self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=true\n")

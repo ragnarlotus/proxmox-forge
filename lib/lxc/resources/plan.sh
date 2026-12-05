@@ -119,9 +119,9 @@ for vmid in "${ids[@]}"; do
     fi
   fi
 
-  forge_os_plan_review "$vmid" "$name" || fail "OS preflight presentation failed"
   launcher="$(forge_app_inspect_launcher "$vmid")" || launcher="error false false -"
   forge_app_load_launcher "$launcher" || fail "invalid launcher record for LXC $vmid"
+  forge_os_plan_review "$vmid" "$name" || fail "OS preflight presentation failed"
   app_slug="" app_version="-"
   if [[ "$FORGE_LAUNCHER_EXECUTABLE" == true ]]; then
     case "$FORGE_LAUNCHER_KIND" in
@@ -152,10 +152,11 @@ for vmid in "${ids[@]}"; do
     if [[ -n "$apt_index" && "$availability" =~ ^(pending|current|unknown)$ ]]; then
       prefix+=" apt_index=$apt_index"
     fi
-    [[ -z "$FORGE_OS_PLAN_FIELDS" ]] || prefix+=" $FORGE_OS_PLAN_FIELDS"
     case "$availability" in
       current)
         restore_guest || fail "cannot restore stopped LXC $vmid after update inspection"
+        forge_os_plan_authorize || fail "OS authorization presentation failed"
+        [[ -z "$FORGE_OS_PLAN_FIELDS" ]] || prefix+=" $FORGE_OS_PLAN_FIELDS"
         tr update.plan.current >&2 || exit 1
         printf '%s decision=skip reason=no_updates_available\n' "$prefix"
         continue
@@ -166,7 +167,6 @@ for vmid in "${ids[@]}"; do
     tr resource.plan.checking "index=$index" "total=${#ids[@]}" "vmid=$vmid" "name=$name" >&2 || exit 1
   else
     [[ -z "$app_slug" ]] || prefix+=" app_slug=$app_slug app_version=$app_version"
-    [[ -z "$FORGE_OS_PLAN_FIELDS" ]] || prefix+=" $FORGE_OS_PLAN_FIELDS"
   fi
 
   record="$(bash "$script_dir/requirements.sh" "$vmid" "$launcher")"
@@ -174,6 +174,11 @@ for vmid in "${ids[@]}"; do
   # Stop before asking for consent; refusal or a slow answer must not leave
   # an originally stopped guest running.
   restore_guest || fail "cannot restore stopped LXC $vmid after inspection"
+  # A resource discovery failure cannot make an OS candidate eligible.
+  if (( rc == 0 || rc == 2 )); then
+    forge_os_plan_authorize || fail "OS authorization presentation failed"
+  fi
+  [[ -z "$FORGE_OS_PLAN_FIELDS" ]] || prefix+=" $FORGE_OS_PLAN_FIELDS"
   if (( rc == 2 )); then
     printf '%s decision=ready reason=not_community_scripts\n' "$prefix"
     continue

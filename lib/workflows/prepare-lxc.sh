@@ -188,6 +188,7 @@ prepare_lxc_resource_plan() {
   if [[ "$mode" == unattended ]]; then
     for vmid in "${prepared_ids[@]}"; do
       [[ "${FORGE_PLAN_DECISION[$vmid]}" != approved ]] || fail "unattended resource increase refused"
+      [[ "${FORGE_PLAN_OS_DECISION[$vmid]:-}" != approved ]] || fail "unattended OS migration authorization refused"
     done
   fi
   # Revalidate identity/state against the fresh worker inventory and recovery
