@@ -292,8 +292,8 @@ class ResourcePlanTests(unittest.TestCase):
                 lock.write_text(f"plan\t{record}\nmeta\tresource_plan_complete\ttrue\n")
                 check = subprocess.run(
                     ["bash", "-c", 'source "$1"; forge_resource_load_plan && '
-                     '[[ "${{FORGE_PLAN_OS_DECISION[100]}" == deferred && '
-                     '"${{FORGE_PLAN_OS_TARGET[100]}" == 13 ]]',
+                     '[[ "${FORGE_PLAN_OS_DECISION[100]}" == deferred && '
+                     '"${FORGE_PLAN_OS_TARGET[100]}" == 13 ]]',
                      "_", str(ROOT / "lib/lxc/resources/decisions.sh")],
                     env={**self.env, "FORGE_LOCK_FILE": str(lock)},
                     capture_output=True, text=True)

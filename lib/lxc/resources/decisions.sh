@@ -25,10 +25,10 @@ forge_resource_load_plan() {
     app_slug="" app_version="-" apt_index=""
     os_decision="" os_from="" os_target="" os_codename="" os_reasons=""
     if [[ "$row" =~ $os_pattern ]]; then
-      os_decision="${{BASH_REMATCH[2]}" os_from="${{BASH_REMATCH[3]}" os_target="${{BASH_REMATCH[5]}"
-      os_codename="${{BASH_REMATCH[6]}" os_reasons="${{BASH_REMATCH[7]}"
-      row="${{BASH_REMATCH[1]} ${{BASH_REMATCH[9]}"
-      (( ${{#os_from} <= 64 && 10#${{os_from%%.*} + 1 == 10#$os_target )) || return 1
+      os_decision="${BASH_REMATCH[2]}" os_from="${BASH_REMATCH[3]}" os_target="${BASH_REMATCH[5]}"
+      os_codename="${BASH_REMATCH[6]}" os_reasons="${BASH_REMATCH[7]}"
+      row="${BASH_REMATCH[1]} ${BASH_REMATCH[9]}"
+      (( ${#os_from} <= 64 && 10#${os_from%%.*} + 1 == 10#$os_target )) || return 1
       [[ "$os_decision" != deferred || "$os_reasons" == application_compatibility_unverified ]] || return 1
     fi
     if [[ "$row" =~ $apt_pattern ]]; then
