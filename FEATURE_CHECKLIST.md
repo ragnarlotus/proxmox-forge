@@ -60,6 +60,16 @@ Forge is an updater, not a standalone pending-update discovery or package-previe
 
 > The current LXC update scope is APT-only. F054 means detecting APT as supported and rejecting unsupported package managers.
 
+### Distribution release upgrade roadmap (approved December 2026)
+
+- [x] **OS01 — Read-only major-release discovery:** reuse installed LXC OS evidence and fetch current Debian stable metadata once per batch. Distinguish adjacent candidate, current, intermediate required, ahead, unsupported and unknown. Internal helper only; no update workflow integration or live acceptance yet.
+- [ ] **OS02 — Migration compatibility:** validate supported paths, repositories, requirements and application compatibility.
+- [ ] **OS03 — Authorization:** integrate explicit foreground preflight decisions; decline or unavailable migration preserves the existing package/application workflow.
+- [ ] **OS04 — Protected migration:** reuse same-run backup and recovery; never skip major releases or migrate in scheduled/unattended runs.
+- [ ] **OS05 — Results and acceptance:** verified persisted OS state, functional checks, integrated tests and documentation.
+
+See [distribution release upgrades](lib/lxc/os/README.md).
+
 ## F. Application updates and custom scripts
 
 - [x] **F056** Update applications installed through Proxmox Community Scripts.

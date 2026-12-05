@@ -6,6 +6,7 @@
 - `checks/`: environment, guest state, inspection, requirements, readiness and health checks.
 - `scripts/`: shared script discovery/execution, update hooks and functional health scripts.
 - `resources/`: resource planning, decisions and adjustments.
+- [`os/`](os/README.md): internal major-release discovery (OS01); migration is not enabled.
 - `update/`: internal stages of a protected LXC update.
 - `update.sh` and `recover.sh`: update and recovery coordinators.
 

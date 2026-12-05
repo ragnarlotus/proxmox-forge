@@ -46,6 +46,7 @@ proxmox-forge/
 │   ├── logging/                # Stream capture, structured events and retention
 │   ├── lxc/                    # Guest update/recovery and functional domains
 │   │   ├── checks/
+│   │   ├── os/                 # Internal distribution-release discovery
 │   │   ├── resources/
 │   │   ├── scripts/
 │   │   ├── targets/
