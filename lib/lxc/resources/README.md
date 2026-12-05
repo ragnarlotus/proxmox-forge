@@ -17,7 +17,7 @@ Application defaults remain in `../../applications/resources.sh`; free-space and
 ## Planning and authorization
 
 1. The CLI resolves the complete selected scope and checks recovery conflicts before resource planning.
-2. The planner inspects eligible guests, including temporary startup of selected stopped guests where needed. A confirmed no-update decision bypasses resource authorization; insufficient availability evidence retains the protected workflow.
+2. The planner inspects eligible guests, including temporary startup of selected stopped guests where needed. Manual preflight reviews [distribution migration candidates](../os/README.md#os03-preflight-eligibility-and-authorization-boundary) before routine availability. OS03 freezes only non-authorized migration decisions; these never override ordinary no-op or resource policy. A confirmed no-update decision bypasses resource authorization; insufficient availability evidence retains the protected workflow.
 3. Official application defaults are compared with the current configuration. Stopped guests are returned to their initial state before consent. Manual interactive runs can authorize the required permanent increases; refusal, unavailable requirements or lack of interactive consent skips the affected guest.
 4. The CLI validates and freezes the complete plan under the global lock. A persistent worker revalidates the handed-off plan and scope without asking again.
 

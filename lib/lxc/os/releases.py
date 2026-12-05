@@ -69,11 +69,10 @@ def fetch_debian_stable():
         return None, "metadata_invalid"
 
 
-def discover(targets):
-    """Report one observation per VMID; fetch stable at most once per batch."""
-    stable = None
-    metadata_reason = "metadata_unavailable"
-    fetched = False
+def discover(targets, reference=None):
+    """Report one observation per VMID; reuse an explicit run-local reference."""
+    stable, metadata_reason = reference or (None, "metadata_unavailable")
+    fetched = reference is not None
     for vmid, os_id, version in targets:
         installed = major_version(version)
         reference = None
@@ -132,13 +131,32 @@ def parse_targets(args):
     return targets
 
 
+def parse_reference(version, codename, reason):
+    """Accept only a bounded previous discovery result (including failures)."""
+    if version == codename == "-" and reason in {"metadata_unavailable", "metadata_invalid"}:
+        return None, reason
+    if (re.fullmatch(r"[1-9][0-9]{0,2}", version)
+            and CODENAME.fullmatch(codename)
+            and codename not in {"stable", "oldstable", "oldoldstable", "testing",
+                                 "unstable", "sid", "experimental"}
+            and reason == "metadata_available"):
+        return Release(int(version), codename), reason
+    raise ValueError("invalid run-local stable reference")
+
+
 def main(args):
     try:
+        reference = None
+        if args[:1] == ["--reference"]:
+            if len(args) < 4:
+                raise ValueError("missing run-local stable reference")
+            reference = parse_reference(*args[1:4])
+            args = args[4:]
         targets = parse_targets(args)
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
-    for observation in discover(targets):
+    for observation in discover(targets, reference):
         print(" ".join(f"{key}={value}" for key, value in observation.items()))
     return 0
 

@@ -22,6 +22,8 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 source "$script_dir/../checks/readiness.sh" || fail "cannot load LXC readiness helper"
 source "$script_dir/../../config/get.sh" || fail "cannot load update availability configuration"
 source "$script_dir/../../applications/launcher.sh" || fail "cannot load application inspection helper"
+source "$script_dir/../../runtime/record-fields.sh" || fail "cannot load record parser"
+source "$script_dir/../os/plan.sh" || fail "cannot load OS preflight gate"
 config_get "$script_dir/../../../forge.conf.default" || fail "cannot read update availability configuration"
 check_packages="${CONFIG[UPDATE_LXC_IF_PACKAGES_UPDATE]}"
 check_application="${CONFIG[UPDATE_LXC_IF_APPLICATION_UPDATE]}"
@@ -117,6 +119,7 @@ for vmid in "${ids[@]}"; do
     fi
   fi
 
+  forge_os_plan_review "$vmid" "$name" || fail "OS preflight presentation failed"
   launcher="$(forge_app_inspect_launcher "$vmid")" || launcher="error false false -"
   forge_app_load_launcher "$launcher" || fail "invalid launcher record for LXC $vmid"
   app_slug="" app_version="-"
@@ -149,6 +152,7 @@ for vmid in "${ids[@]}"; do
     if [[ -n "$apt_index" && "$availability" =~ ^(pending|current|unknown)$ ]]; then
       prefix+=" apt_index=$apt_index"
     fi
+    [[ -z "$FORGE_OS_PLAN_FIELDS" ]] || prefix+=" $FORGE_OS_PLAN_FIELDS"
     case "$availability" in
       current)
         restore_guest || fail "cannot restore stopped LXC $vmid after update inspection"
@@ -160,8 +164,9 @@ for vmid in "${ids[@]}"; do
       *) tr update.plan.unknown >&2 || exit 1 ;;
     esac
     tr resource.plan.checking "index=$index" "total=${#ids[@]}" "vmid=$vmid" "name=$name" >&2 || exit 1
-  elif [[ -n "$app_slug" ]]; then
-    prefix+=" app_slug=$app_slug app_version=$app_version"
+  else
+    [[ -z "$app_slug" ]] || prefix+=" app_slug=$app_slug app_version=$app_version"
+    [[ -z "$FORGE_OS_PLAN_FIELDS" ]] || prefix+=" $FORGE_OS_PLAN_FIELDS"
   fi
 
   record="$(bash "$script_dir/requirements.sh" "$vmid" "$launcher")"

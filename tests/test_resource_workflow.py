@@ -31,6 +31,7 @@ class ResourceWorkflowTests(unittest.TestCase):
             "lib/runtime/require-context.sh", "lib/runtime/persistent.sh",
             "lib/runtime/persistent-worker.sh", "lib/lxc/resources/plan.sh", "lib/lxc/checks/readiness.sh",
             "lib/lxc/resources/decisions.sh", "lib/lxc/targets/target-records.sh",
+            "lib/lxc/os/plan.sh", "lib/runtime/record-fields.sh",
             "lib/lxc/targets/exclusions.sh", "lib/logging/init.sh",
             "lib/logging/write.sh", "lib/i18n/translate.py", "lib/ui/formatting.py",
             "lib/ui/resource-table.py",
@@ -70,6 +71,9 @@ class ResourceWorkflowTests(unittest.TestCase):
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text("#!/bin/bash\nset -u\n" + body + "\n")
             dest.chmod(0o755)
+        write("lib/lxc/checks/get-info.sh", r'''
+printf 'type=lxc vmid=%s name=guest%s state=running template=false os_id=ubuntu os_version=24.04\n' "$1" "$1"
+''')
         # Model the launcher separately from application availability.
         write("lib/applications/launcher.sh", r'''
 forge_app_inspect_launcher() {

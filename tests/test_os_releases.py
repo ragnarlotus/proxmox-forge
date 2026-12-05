@@ -129,6 +129,20 @@ class ReleaseDiscoveryTests(unittest.TestCase):
         self.assertEqual(rows["102"]["stable_version"], "13")
         self.assertEqual(rows["105"]["stable_version"], "-")
 
+    def test_run_local_reference_avoids_network_even_when_failed(self):
+        rows = self.rows(self.invoke("--reference", "13", "trixie", "metadata_available",
+                                     "100", "debian", "12"))
+        self.assertEqual(rows["100"]["target_version"], "13")
+        self.assertFalse(self.calls.exists())
+        rows = self.rows(self.invoke("--reference", "-", "-", "metadata_unavailable",
+                                     "100", "debian", "12"))
+        self.assertEqual(rows["100"]["reason"], "metadata_unavailable")
+        self.assertFalse(self.calls.exists())
+        result = self.invoke("--reference", "13", "stable", "metadata_available",
+                             "100", "debian", "12")
+        self.assertEqual(result.returncode, 2)
+        self.assertFalse(self.calls.exists())
+
     def test_future_stable_discovered_without_version_mapping(self):
         self.metadata.write_text(
             STABLE.replace("13.8", "14.0").replace("trixie", "forky"),

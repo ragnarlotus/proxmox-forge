@@ -62,9 +62,9 @@ Forge is an updater, not a standalone pending-update discovery or package-previe
 
 ### Distribution release upgrade roadmap (approved December 2026)
 
-- [x] **OS01 — Read-only major-release discovery:** reuse installed LXC OS evidence and fetch current Debian stable metadata once per batch. Distinguish adjacent candidate, current, intermediate required, ahead, unsupported and unknown. Internal helper only; no update workflow integration or live acceptance yet.
+- [x] **OS01 — Read-only major-release discovery:** reuse installed LXC OS evidence and fetch current Debian stable metadata once per batch. Distinguish adjacent candidate, current, intermediate required, ahead, unsupported and unknown. Integrated into manual preflight by OS03; live acceptance pending.
 - [x] **OS02 — Preliminary migration compatibility:** guarded internal review of the Debian 12→13 path, existing capacity/package state, legacy/deb822 sources, holds, pinning, architecture and active archive layout. Unknown or external application compatibility remains unverified; no automatic approval, rewriting or package changes. Application compatibility and final migration-specific package/capacity/recovery checks remain prerequisites of OS03/OS04; no live acceptance yet.
-- [ ] **OS03 — Authorization:** integrate explicit foreground preflight decisions; decline or unavailable migration preserves the existing package/application workflow.
+- [ ] **OS03 — Authorization:** preflight detection, compatibility gate, bilingual diagnostics and frozen blocked/deferred/unknown decisions implemented. Positive consent remains pending verified application compatibility and migration-specific eligibility; no migration authorization is possible yet. Unavailable migration preserves the existing package/application workflow; scheduled runs do not check or prompt.
 - [ ] **OS04 — Protected migration:** reuse same-run backup and recovery; never skip major releases or migrate in scheduled/unattended runs.
 - [ ] **OS05 — Results and acceptance:** verified persisted OS state, functional checks, integrated tests and documentation.
 

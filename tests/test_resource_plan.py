@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 FAKE = r"""#!/usr/bin/env python3
-import json, os, sys
+import base64, json, os, sys
 from pathlib import Path
 
 kind, *args = sys.argv[1:]
@@ -28,6 +28,19 @@ if kind == "target":
     print(f"type=lxc vmid={vmid} name=guest{vmid} state={states[vmid]} template={template}")
 elif kind == "state":
     print(states[args[0]])
+elif kind == "info":
+    vmid = args[0]
+    if states[vmid] != "running" or args[1] != "all":
+        sys.exit(98)
+    os_id = os.environ.get("PLAN_OS_ID", "ubuntu")
+    version = os.environ.get("PLAN_OS_VERSION", "24.04")
+    print(f"type=lxc vmid={vmid} name=guest{vmid} state=running template=false "
+          f"os_id={os_id} os_version={version} package_manager=apt dpkg_audit=clean "
+          "package_process=none root_free_kb=4194304 mem_available_kb=524288")
+elif kind == "curl":
+    if os.environ.get("PLAN_METADATA_FAIL") == "yes":
+        sys.exit(22)
+    print("Origin: Debian\nLabel: Debian\nSuite: stable\nVersion: 13.2\nCodename: trixie")
 elif kind == "requirements":
     vmid = args[0]
     if states[vmid] != "running":
@@ -74,6 +87,21 @@ elif kind == "pct":
         else:
             slug = os.environ.get("PLAN_LAUNCHER_SLUG", "trek")
             print(f"https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/{slug}.sh")
+    elif action == "exec" and rest[:3] == ["--", "bash", "-c"] and "apt-config shell" in rest[3]:
+        if states[vmid] != "running":
+            sys.exit(99)
+        evidence = {
+            "layout": "standard", "pins": "absent", "architecture": "amd64",
+            "foreign_architectures": "", "holds": os.environ.get("PLAN_HOLDS", ""),
+            "os_release": 'ID=debian\nVERSION_ID="12"\nVERSION_CODENAME=bookworm\n',
+            "/etc/apt/sources.list": ("deb https://deb.debian.org/debian bookworm main\n"
+                                      "deb https://deb.debian.org/debian-security bookworm-security main\n"),
+        }
+        if os.environ.get("PLAN_EXTERNAL") == "yes":
+            evidence["/etc/apt/sources.list.d/vendor.list"] = (
+                "deb https://vendor.example/debian bookworm stable\n")
+        for key, value in evidence.items():
+            print(key + "\t" + base64.b64encode(value.encode()).decode())
     else:
         sys.exit(98)
 else:
@@ -99,6 +127,9 @@ class ResourcePlanTests(unittest.TestCase):
         (lxc.parent / "ui").symlink_to(ROOT / "lib/ui")
         (lxc.parent / "config").symlink_to(ROOT / "lib/config")
         (lxc.parent / "applications").symlink_to(ROOT / "lib/applications")
+        (lxc / "os").symlink_to(ROOT / "lib/lxc/os")
+        (lxc.parent / "runtime").symlink_to(ROOT / "lib/runtime")
+        (lxc.parent / "apt").symlink_to(ROOT / "lib/apt")
         (lxc / "targets/target-records.sh").symlink_to(ROOT / "lib/lxc/targets/target-records.sh")
         (self.root / "forge.conf.default").symlink_to(ROOT / "forge.conf.default")
         self.config = self.root / "forge.conf"
@@ -117,6 +148,8 @@ class ResourcePlanTests(unittest.TestCase):
         for path, kind in (
             (lxc / "targets/get-target.sh", "target"),
             (lxc / "checks/get-state.sh", "state"),
+            (lxc / "checks/get-info.sh", "info"),
+            (tools / "curl", "curl"),
             (resources / "requirements.sh", "requirements"),
             (tools / "pct", "pct"),
         ):
@@ -198,6 +231,73 @@ class ResourcePlanTests(unittest.TestCase):
         self.assertNotIn("Authorize", result.stderr)
         self.assertFalse(any(c[0] == "requirements" for c in self.calls()))
         self.assert_restored()
+
+    def test_os_candidate_never_bypasses_routine_skip_and_reuses_stable(self):
+        self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=true\n")
+        result = self.invoke("111", "100", answers="y\n", PLAN_OS_ID="debian",
+                             PLAN_OS_VERSION="12", PLAN_AVAILABILITY="current")
+        rows = self.decisions(result)
+        self.assertEqual([r["decision"] for r in rows], ["skip", "skip"])
+        self.assertEqual([r["os_decision"] for r in rows], ["deferred", "deferred"])
+        self.assertEqual([r["os_target"] for r in rows], ["13", "13"])
+        self.assertEqual([r["os_reasons"] for r in rows],
+                         ["application_compatibility_unverified"] * 2)
+        self.assertEqual(sum(c[0] == "curl" for c in self.calls()), 1)
+        self.assertIn("Migration not authorized", result.stderr)
+        self.assertNotIn("Authorize the necessary", result.stderr)
+        self.assert_restored()
+        self.assertLess(self.calls().index(["pct", "start", "111"]),
+                        next(i for i, c in enumerate(self.calls()) if c[:2] == ["info", "111"]))
+        self.assertLess(next(i for i, c in enumerate(self.calls()) if c[:3] == ["pct", "exec", "111"] and "apt-config shell" in c[-1]),
+                        self.calls().index(["pct", "shutdown", "111"]))
+
+    def test_os_blocked_external_holds_preserve_routine_update_and_metadata(self):
+        self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=true\n")
+        index = "a" * 64 + ":" + "b" * 64
+        result = self.invoke("100", PLAN_OS_ID="debian", PLAN_OS_VERSION="12",
+                             PLAN_EXTERNAL="yes", PLAN_HOLDS="docker-ce\ncontainerd.io",
+                             PLAN_AVAILABILITY="pending app_slug=trek app_version=5.2.2 apt_index=" + index)
+        row = self.decisions(result)[0]
+        self.assertEqual(row["decision"], "ready")
+        self.assertEqual(row["os_decision"], "blocked")
+        self.assertEqual(row["os_reasons"], "archive_unverified,held_packages")
+        self.assertEqual(row["app_version"], "5.2.2")
+        self.assertEqual(row["apt_index"], index)
+        self.assertIn("Held packages: containerd.io,docker-ce", result.stderr)
+        self.assert_restored()
+
+    def test_os_failed_metadata_reused_and_unattended_does_not_inspect(self):
+        result = self.invoke("100", "115", PLAN_OS_ID="debian", PLAN_OS_VERSION="12",
+                             PLAN_METADATA_FAIL="yes")
+        self.assertEqual([r["decision"] for r in self.decisions(result)], ["ready", "ready"])
+        self.assertEqual(sum(c[0] == "curl" for c in self.calls()), 1)
+        self.assertIn("metadata_unavailable", result.stderr)
+        result = self.invoke("100", mode="unattended", answers="y\n",
+                             PLAN_OS_ID="debian", PLAN_OS_VERSION="12")
+        self.assertNotIn("os_decision", self.decisions(result)[0])
+        self.assertFalse(any(c[0] in ("info", "curl") for c in self.calls()))
+
+    def test_os_frozen_plan_rejects_positive_or_malformed_authorization(self):
+        result = self.invoke("100", PLAN_OS_ID="debian", PLAN_OS_VERSION="12")
+        row = result.stdout.strip()
+        self.assertEqual(self.decisions(result)[0]["os_decision"], "deferred")
+        lock = self.root / "plan-lock"
+        for record, expected in (
+            (row, 0), (row.replace("os_decision=deferred", "os_decision=approved"), 1),
+            (row.replace("os_target=13", "os_target=14"), 1),
+            (row.replace("os_reasons=application_compatibility_unverified",
+                         "os_reasons=verified"), 1),
+        ):
+            with self.subTest(record=record):
+                lock.write_text(f"plan\t{record}\nmeta\tresource_plan_complete\ttrue\n")
+                check = subprocess.run(
+                    ["bash", "-c", 'source "$1"; forge_resource_load_plan && '
+                     '[[ "${FORGE_PLAN_OS_DECISION[100]}" == deferred && '
+                     '"${FORGE_PLAN_OS_TARGET[100]}" == 13 ]]',
+                     "_", str(ROOT / "lib/lxc/resources/decisions.sh")],
+                    env={**self.env, "FORGE_LOCK_FILE": str(lock)},
+                    capture_output=True, text=True)
+                self.assertEqual(check.returncode, expected, check.stderr)
 
     def test_unknown_availability_and_unconditional_hooks_keep_resource_planning(self):
         self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=true\n")
