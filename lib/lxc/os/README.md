@@ -21,10 +21,20 @@ For each VMID, it emits a space-delimited observation with `vmid`, `os_id`, `os_
 
 For example, with stable major 13, Debian 12 reports `available`, Debian 13 reports `current`, and Debian 11 reports `intermediate_required`. Only adjacent current-stable candidates are exposed at this stage. Future releases are discovered from metadata, but support for each migration path remains subject to compatibility validation.
 
+## OS02: preliminary compatibility review
+
+`compatibility.sh CANDIDATE INFO MIN_ROOT_DISK_FREE_MB MIN_RAM_AVAILABLE_MB` is a guarded, internal read-only observer. Supply the OS01 candidate record and full existing LXC inspection record for the same running guest, plus the effective existing capacity thresholds. The only reviewed migration path is Debian 12/bookworm to 13/trixie, based on the [Debian 13 release notes](https://www.debian.org/releases/trixie/release-notes/upgrading.html). Future stable detection remains dynamic; migration paths require separate review.
+
+The observer reuses the installed OS, package-manager, dpkg/process and capacity evidence. One bounded guest inspection verifies OS identity, APT paths, holds, pinning, architecture and active source files. Both traditional `.list` and deb822 `.sources` formats are recognized. It accepts a limited, reviewed subset of official Debian archive layouts with the installed codename and security/updates suites. Unsupported options, aliases, backports, mixed releases, nonstandard paths, unverified archives (including third-party repositories), held packages, pinning, multiarch and insufficient or unavailable prerequisites prevent automatic migration. Disabled deb822 paragraphs and commented legacy lines are ignored. No source rewriting, package unholding, index refresh, application updater execution or package changes take place. Repository URLs and raw configuration are not emitted in the result.
+
+The result reports `os_compatibility=blocked|unknown|review_required`, `vmid`, reason codes, held package names and `application_compatibility=unknown`. `review_required` means initial system/package prerequisites passed, not that the migration is safe. An official application installer or target archive alone cannot prove compatibility of an existing application, external data, or services. Application compatibility must be established separately before consent; unknown evidence never authorizes migration. Final package resolution, actual migration-specific capacity, removal review and recovery coverage must also be verified before protected execution.
+
+Existing routine package/application updates remain unaffected. The observer is not yet invoked by the update workflow.
+
 ## Approved roadmap
 
 - OS01: release detection (implemented internally; not yet connected to update execution).
-- OS02: validate repositories, requirements, supported migration paths and application compatibility. Unknown or unsupported evidence must not authorize migration; never rewrite third-party repositories indiscriminately.
+- OS02: preliminary migration compatibility observer implemented internally. Application compatibility and migration-specific package resolution must be established before authorization/execution; unsupported or unknown evidence cannot authorize migration.
 - OS03: integrate explicit per-target authorization into existing foreground preflight, before the no-update decision and persistent handoff. Decline or unavailable migration must not suppress existing package/application updates.
 - OS04: protect approved adjacent-release upgrades with existing same-run backup/recovery. No scheduled or unattended distribution migration.
 - OS05: final persisted OS observations, functional verification, integrated tests and documentation.
