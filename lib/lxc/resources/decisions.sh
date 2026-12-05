@@ -4,7 +4,7 @@
 forge_resource_load_plan() {
   local line row id name state decision reason cores rcpu memory rmem disk bytes rdisk acpu amem adisk
   local complete=0 short short_end full original_row app_slug app_version apt_index os_decision os_from os_target os_codename os_reasons
-  local os_pattern='^(resource_plan .*) os_decision=(blocked|deferred|unknown) os_from=([1-9][0-9]{0,2}(\.[0-9]{1,6})*) os_target=([1-9][0-9]{0,2}) os_codename=([a-z][a-z0-9-]{0,63}) os_reasons=([a-z_]+(,[a-z_]+)*) (decision=.*)$'
+  local os_pattern='^(resource_plan .*) os_decision=(blocked|deferred|unknown|approved|declined) os_from=([1-9][0-9]{0,2}(\.[0-9]{1,6})*) os_target=([1-9][0-9]{0,2}) os_codename=([a-z][a-z0-9-]{0,63}) os_reasons=([a-z_]+(,[a-z_]+)*) (decision=.*)$'
   local app_pattern='^(resource_plan vmid=[1-9][0-9]* name=[A-Za-z0-9][A-Za-z0-9_.-]* initial_state=(running|stopped)) app_slug=([a-z0-9_-]+) app_version=(-|v?[0-9][A-Za-z0-9._+~:-]{0,127}) (decision=.*)$'
   local apt_pattern='^(resource_plan .*) apt_index=([0-9a-f]{64}:[0-9a-f]{64}) (decision=.*)$'
   declare -ga FORGE_PLAN_IDS=()
@@ -29,7 +29,11 @@ forge_resource_load_plan() {
       os_codename="${BASH_REMATCH[6]}" os_reasons="${BASH_REMATCH[7]}"
       row="${BASH_REMATCH[1]} ${BASH_REMATCH[9]}"
       (( ${#os_from} <= 64 && 10#${os_from%%.*} + 1 == 10#$os_target )) || return 1
-      [[ "$os_decision" != deferred || "$os_reasons" == application_compatibility_unverified ]] || return 1
+      case "$os_decision" in
+        approved|declined|deferred)
+          [[ "$os_reasons" == installer_target_declared || "$os_reasons" == application_compatibility_unverified ]] || return 1
+          ;;
+      esac
     fi
     if [[ "$row" =~ $apt_pattern ]]; then
       apt_index="${BASH_REMATCH[2]}"

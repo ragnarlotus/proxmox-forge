@@ -76,6 +76,51 @@ def resource_declarations(script):
     return None
 
 
+def installer_os(script):
+    """Recognize literal installer defaults and fixed OS selectors as data.
+
+    Only the simple top-level APP declaration header is supported. Conditional,
+    ambiguous or dynamic declarations are unknown, not evaluated.
+    """
+    fields = {}
+    started = False
+    for line in script.splitlines():
+        line = line.strip()
+        if not started:
+            if re.fullmatch(rb'APP="[^"\r\n]+"', line):
+                started = True
+            continue
+        if re.fullmatch(rb"header_info(?:[ \t]+.*)?", line) or re.fullmatch(
+                rb"function[ \t]+update_script[ \t]*\(\)[ \t]*\{", line):
+            if set(fields) != {b"var_os", b"var_version"}:
+                return None
+            os_id, fixed_os = fields[b"var_os"]
+            version, fixed_version = fields[b"var_version"]
+            return b" ".join((os_id, version, fixed_os, fixed_version))
+        if not line or line.startswith(b"#"):
+            continue
+        assignment = re.fullmatch(rb'(var_[a-z0-9_]+)="([^"\r\n]*)"', line)
+        if not assignment:
+            return None
+        key, value = assignment.groups()
+        if key not in {b"var_os", b"var_version"}:
+            # Other simple variable defaults do not affect OS identity.
+            if not (re.fullmatch(rb"[A-Za-z0-9_.;,+ /:-]*", value) or re.fullmatch(
+                    rb"\$\{" + key + rb":-[A-Za-z0-9_.;,+ /:-]*\}", value)):
+                return None
+            continue
+        if key in fields:
+            return None
+        default = re.fullmatch(rb"\$\{" + key + rb":-([a-z0-9][a-z0-9._-]{0,63})\}", value)
+        if default:
+            fields[key] = (default.group(1), b"false")
+        elif re.fullmatch(rb"[a-z0-9][a-z0-9._-]{0,63}", value):
+            fields[key] = (value, b"true")
+        else:
+            return None
+    return None
+
+
 def main():
     if len(sys.argv) != 2:
         return 1
@@ -87,6 +132,10 @@ def main():
             return status
     elif mode == "repository":
         result = repository_url(script)
+    elif mode == "installer-os":
+        result = installer_os(script)
+        if result is None:
+            return 1
     elif mode == "resources":
         result = resource_declarations(script)
         if result is None:

@@ -33,3 +33,5 @@ The application observer requests metadata only for a verified application versi
 - The resulting `app_repository` is an application metadata link, not a guarantee of release notes, a live URL or a particular repository. A Source link may be a website. Missing metadata is not an update failure.
 
 The final table displays the link only for successful LXC updates with verified unequal application versions; if the link is missing it displays `-`. All other targets leave Changelog empty. See [final results table](../ui/README.md#final-results-table).
+
+The OS migration preflight also uses the same canonical definition cache. The `installer-os` metadata mode recognizes simple literal `var_os`/`var_version` header declarations and distinguishes overridable defaults from fixed selectors; complex layouts remain unknown and are never evaluated on the host. See [OS migration policy](../lxc/os/README.md).

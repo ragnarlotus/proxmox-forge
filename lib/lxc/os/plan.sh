@@ -4,12 +4,39 @@
 
 declare -a forge_os_reference=()
 FORGE_OS_PLAN_FIELDS=""
+forge_os_eligible=false
+forge_os_evidence=""
+forge_os_candidate=""
+
+# Inspect the same official definition/cache used by resources and versions.
+# A default for another release is not a prohibition. Only an unambiguous
+# fixed selector that excludes the target is treated as an explicit conflict.
+forge_os_installer_evidence() {
+  local target="$1" definition selectors os_id version fixed_os fixed_version
+  forge_os_evidence=application_compatibility_unverified
+  [[ "$FORGE_LAUNCHER_KIND" == official && "$FORGE_LAUNCHER_ADDONS" == false ]] || return 0
+  local app_dir="$script_dir/../../applications"
+  source "$app_dir/definitions.sh" || return 0
+  definition="$(forge_app_definition "$FORGE_LAUNCHER_SLUG" </dev/null 200>&-)" || return 0
+  selectors="$(forge_app_parse_metadata installer-os "$definition")" || return 0
+  [[ "$selectors" =~ ^[a-z0-9][a-z0-9._-]*\ [a-z0-9][a-z0-9._-]*\ (true|false)\ (true|false)$ ]] || return 0
+  read -r os_id version fixed_os fixed_version <<< "$selectors"
+  if [[ "$os_id" == debian && "$version" == "$target" ]]; then
+    forge_os_evidence=installer_target_declared
+  elif [[ ( "$fixed_os" == true && "$os_id" != debian ) ||
+          ( "$fixed_version" == true && "$version" != "$target" ) ]]; then
+    forge_os_evidence=installer_target_excluded
+  fi
+}
 
 forge_os_plan_review() {
   local vmid="$1" name="$2" info candidate compatibility from target codename reasons holds
   local -A fields=()
   local candidate_pattern status
   FORGE_OS_PLAN_FIELDS=""
+  forge_os_eligible=false
+  forge_os_evidence=""
+  forge_os_candidate=""
   [[ "$mode" == manual ]] || return 0
   local os_dir="$script_dir/../os"
   local target_record="type=lxc vmid=$vmid name=$name state=running template=false"
@@ -77,22 +104,59 @@ forge_os_plan_review() {
   else
     status=unknown reasons=inspection_unavailable holds=-
   fi
-  # OS02 cannot establish application compatibility. Do not equate passing
-  # package prerequisites with eligibility, and never ask for unusable consent.
+  forge_os_candidate="os_from=$from os_target=$target os_codename=$codename"
   case "$status" in
     review_required)
-      status=deferred
-      reasons=application_compatibility_unverified
+      forge_os_installer_evidence "$target"
+      reasons="$forge_os_evidence"
+      if [[ "$reasons" == installer_target_excluded ]]; then
+        status=blocked
+      else
+        forge_os_eligible=true
+        status=deferred
+      fi
       ;;
     blocked|unknown)
       [[ "$reasons" != - ]] || reasons=compatibility_unverified
       ;;
   esac
-  FORGE_OS_PLAN_FIELDS="os_decision=$status os_from=$from os_target=$target os_codename=$codename os_reasons=$reasons"
-  tr "os.plan.$status" "vmid=$vmid" "name=$name" "from=$from" \
-    "target=$target" "codename=$codename" "reason=$reasons" >&2 || return 1
+  FORGE_OS_PLAN_FIELDS="os_decision=$status $forge_os_candidate os_reasons=$reasons"
+  if [[ "$forge_os_eligible" == true ]]; then
+    tr "os.plan.$reasons" "vmid=$vmid" "name=$name" "from=$from" \
+      "target=$target" "codename=$codename" >&2 || return 1
+  else
+    tr "os.plan.$status" "vmid=$vmid" "name=$name" "from=$from" \
+      "target=$target" "codename=$codename" "reason=$reasons" >&2 || return 1
+  fi
   if [[ "$holds" != - ]]; then
     tr os.plan.holds "packages=$holds" >&2 || return 1
   fi
   return 0
+}
+
+# Called only after the owning planner restores the original stopped state.
+# OS03 records conditional consent in this run; OS04 is required to consume
+# it and execute the migration. Never bypass the routine availability gate yet.
+forge_os_plan_authorize() {
+  local answer decision=deferred
+  [[ "$forge_os_eligible" == true && "$mode" == manual && -t 0 ]] || return 0
+  while :; do
+    if [[ "${FORGE_UI_UNIFIED:-}" == true ]]; then
+      tr os.plan.question "vmid=$vmid" "name=$name" >&2 || return 1
+    else
+      printf '%s ' "$(tr os.plan.question "vmid=$vmid" "name=$name")" >&2
+    fi
+    if ! IFS= read -r answer; then
+      printf '\n' >&2
+      decision=declined
+      break
+    fi
+    case "${answer,,}" in
+      y|yes|s|si|sí) decision=approved; break ;;
+      n|no|'') decision=declined; break ;;
+      *) tr resource.plan.invalid >&2 || return 1 ;;
+    esac
+  done
+  FORGE_OS_PLAN_FIELDS="os_decision=$decision $forge_os_candidate os_reasons=$forge_os_evidence"
+  tr "os.plan.$decision" >&2 || return 1
 }
