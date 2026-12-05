@@ -29,14 +29,22 @@ The observer reuses the installed OS, package-manager, dpkg/process and capacity
 
 The result reports `os_compatibility=blocked|unknown|review_required`, `vmid`, reason codes, held package names and `application_compatibility=unknown`. `review_required` means initial system/package prerequisites passed, not that the migration is safe. An official application installer or target archive alone cannot prove compatibility of an existing application, external data, or services. Application compatibility must be established separately before consent; unknown evidence never authorizes migration. Final package resolution, actual migration-specific capacity, removal review and recovery coverage must also be verified before protected execution.
 
-Existing routine package/application updates remain unaffected. The observer is not yet invoked by the update workflow.
+Existing routine package/application updates remain unaffected. OS03 invokes the observer only for a discovered adjacent-release candidate in manual preflight.
+
+## OS03: preflight eligibility and authorization boundary
+
+The existing foreground resource planner calls `plan.sh` after the selected guest is running and before the routine availability gate. It reuses the full guest inspection for OS02 and holds one stable reference (including a failed lookup) in memory throughout the planning invocation. Initially stopped guests use the existing lifecycle; no second guest start or independent cache is introduced. Scheduled runs do not inspect distribution releases or solicit migration consent.
+
+Adjacent candidates are shown in English or Spanish with reasons that prevent authorization and any held package names. An OS02 `review_required` outcome is deferred, not approved, because installed application compatibility is still unknown. Blocked/deferred/unknown candidates leave the ordinary package/application and resource decisions unchanged, including a confirmed routine no-op. No prompt offers an operation that cannot yet be executed safely.
+
+The existing locked resource-plan row retains `os_decision=blocked|deferred|unknown`, `os_from`, `os_target`, `os_codename` and `os_reasons`. The loader checks the adjacent version and rejects positive authorization, malformed or duplicate fields. The persistent worker consumes the same plan, without another network query or prompt. There is deliberately no executable migration authorization in this revision: a later phase must establish application compatibility, migration-specific package/capacity/recovery evidence and an explicit terminal decision (default refusal) before permitting a positive authorization or overriding a routine no-op. No new public command or configuration key is added.
 
 ## Approved roadmap
 
-- OS01: release detection (implemented internally; not yet connected to update execution).
+- OS01: release detection (connected to manual preflight by OS03).
 - OS02: preliminary migration compatibility observer implemented internally. Application compatibility and migration-specific package resolution must be established before authorization/execution; unsupported or unknown evidence cannot authorize migration.
-- OS03: integrate explicit per-target authorization into existing foreground preflight, before the no-update decision and persistent handoff. Decline or unavailable migration must not suppress existing package/application updates.
+- OS03: preflight discovery, compatibility gate and frozen negative authorization decisions integrated. Explicit positive consent remains pending verified eligibility and protected migration execution; unavailable migration does not suppress existing package/application updates.
 - OS04: protect approved adjacent-release upgrades with existing same-run backup/recovery. No scheduled or unattended distribution migration.
 - OS05: final persisted OS observations, functional verification, integrated tests and documentation.
 
-Until the later phases are implemented and validated, the existing CLI and update workflow remain unchanged. No distribution migration is performed.
+Until verified eligibility, positive consent and protected execution are implemented, no distribution migration is performed. Routine update behavior is unchanged.
