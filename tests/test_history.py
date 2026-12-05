@@ -108,6 +108,21 @@ class HistoryTests(unittest.TestCase):
         self.assertIn("Recovery: success", human.stdout)
         self.assertIn("Backup: backups:vzdump-lxc-101-", human.stdout)
 
+    def test_os_observations_read_from_retained_records_after_recovery(self):
+        body = self.fixture().replace(
+            "recovery=success result_detail=", "recovery=success os_before=debian:12:bookworm "
+            "os_after=debian:12:bookworm os_target=debian:13:trixie result_detail=")
+        self.store(self.newer, body)
+        result = self.query("status", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        host, guest = json.loads(result.stdout)["targets"]
+        self.assertIsNone(host["os_target"])
+        self.assertEqual(guest["os_before"], "debian:12:bookworm")
+        self.assertEqual(guest["os_after"], "debian:12:bookworm")
+        self.assertEqual(guest["os_target"], "debian:13:trixie")
+        self.assertEqual(guest["status"], "ERROR")
+        self.assertIn("OS: Debian 12 → Debian 12 (target: Debian 13)", self.query("status").stdout)
+
     def test_history_is_newest_first_and_specific_run_is_queryable(self):
         self.store(self.older, self.fixture(self.older))
         self.store(self.newer, self.fixture())

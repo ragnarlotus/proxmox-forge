@@ -46,6 +46,7 @@ load_update_inventory() {
   declare -gA result_reason=() result_attempted=() result_exit=() result_apt=()
   declare -gA result_app_before=() result_app_after=() result_app_repository=()
   declare -gA result_detail=() result_failed_stage=() result_recovery=()
+  declare -gA result_os_before=() result_os_after=() result_os_target=()
   inventory_ready=false
   inventory_output="$(bash "$inventory_script" "${selection_args[@]}")" ||
     fail "could not read complete LXC inventory"
@@ -72,6 +73,9 @@ load_update_inventory() {
     result_detail[$id]=""
     result_failed_stage[$id]="-"
     result_recovery[$id]="-"
+    result_os_before[$id]="-"
+    result_os_after[$id]="-"
+    result_os_target[$id]="-"
     if [[ "$policy" == eligible ]]; then
       result_status[$id]=NOT_RUN
       result_reason[$id]=not_started

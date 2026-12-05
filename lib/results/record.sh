@@ -7,10 +7,25 @@ forge_result_app_url_valid() {
   [[ "$1" == "-" || "$1" =~ $pattern ]]
 }
 
+# Optional distribution observations belong to one attempted LXC migration.
+# A missing observation is distinct from the explicitly authorized destination.
+forge_result_os_valid() {
+  local pattern='^[a-z][a-z0-9._-]{0,63}:[0-9][A-Za-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}$'
+  [[ "$1" == "-" || "$1" =~ $pattern ]]
+}
+
 forge_result_print() {
-  [[ $# -ge 7 && $# -le 16 ]] || return 2
+  [[ $# -ge 7 && $# -le 19 ]] || return 2
   local type="$1" vmid="$2" name="$3" selected="$4" attempted="$5" status="$6" reason="$7" exit_code="${8:-}" apt_upgraded="${9:--}" app_before="${10:--}" app_after="${11:--}" app_repository="${12:--}" result_detail="${13:-}" failed_stage="${14:--}" recovery="${15:--}" host_platform="${16:--}"
 
+  local os_before="${17:--}" os_after="${18:--}" os_target="${19:--}"
+  forge_result_os_valid "$os_before" && forge_result_os_valid "$os_after" &&
+    forge_result_os_valid "$os_target" || return 2
+  if [[ "$os_target" != "-" ]]; then
+    [[ "$type" == lxc && "$attempted" == true && "$os_target" == debian:* ]] || return 2
+  else
+    [[ "$os_before" == "-" && "$os_after" == "-" ]] || return 2
+  fi
   [[ "$type" == host || "$type" == lxc ]] || return 2
   if [[ "$type" == host ]]; then
     [[ "$vmid" == HOST ]] || return 2
@@ -45,6 +60,9 @@ forge_result_print() {
   printf -v extra ' apt_upgraded=%s app_before=%s app_after=%s app_repository=%s failed_stage=%s recovery=%s result_detail=%s host_platform=%s' \
     "$apt_upgraded" "$app_before" "$app_after" "$app_repository" "$failed_stage" "$recovery" "$result_detail" "$host_platform"
   record+="$extra"
+  if [[ "$os_target" != "-" ]]; then
+    record+=" os_before=$os_before os_after=$os_after os_target=$os_target"
+  fi
   FORGE_RESULT_LAST_RECORD="$record"
   printf '%s\n' "$record"
   if [[ -n "${FORGE_RUN_LOG:-}" ]]; then
@@ -136,9 +154,10 @@ forge_result_text() {
 }
 
 # Nested bulk updates write a private handoff, never a second result_target.
-# Four tab-separated fields: encoded detail, stage, recovery, host platform.
+# Four legacy tab-separated fields; attempted migrations append the OS triple.
 forge_result_publish() {
-  [[ $# -ge 12 && $# -le 17 ]] || return 2
+  [[ $# -ge 12 && $# -le 20 ]] || return 2
+  local os_before="${18:--}" os_after="${19:--}" os_target="${20:--}"
   local stage="${13:--}" error="${14:-}" recovery="${15:--}" warning="${16:-}" detail host_platform="-"
   if [[ "$1" == host && -n "${17:-}" ]]; then
     host_platform="$(forge_result_encode "${17}")"
@@ -146,12 +165,19 @@ forge_result_publish() {
   detail="$(forge_result_encode "$(forge_result_text "$6" "$7" "$8" "$stage" "$error" "$recovery" "$warning")")"
   if [[ "${FORGE_RESULTS_AGGREGATE:-}" == bulk ]]; then
     if [[ -n "${FORGE_RESULT_DETAIL_FILE:-}" ]]; then
-      printf '%s\t%s\t%s\t%s\n' "$detail" "$stage" "$recovery" "$host_platform" > "$FORGE_RESULT_DETAIL_FILE" ||
+      {
+        printf '%s\t%s\t%s\t%s' "$detail" "$stage" "$recovery" "$host_platform"
+        if [[ "$os_target" != "-" ]]; then
+          printf '\t%s\t%s\t%s' "$os_before" "$os_after" "$os_target"
+        fi
+        printf '\n'
+      } > "$FORGE_RESULT_DETAIL_FILE" ||
         printf 'WARNING: could not transfer result details to bulk coordinator\n' >&2
     fi
     return 0
   fi
-  forge_result_print "${@:1:12}" "$detail" "$stage" "$recovery" "$host_platform" || return $?
+  forge_result_print "${@:1:12}" "$detail" "$stage" "$recovery" "$host_platform" \
+    "$os_before" "$os_after" "$os_target" || return $?
   if [[ "${FORGE_RESULT_TABLE:-}" == true ]]; then
     forge_result_render "$FORGE_RESULT_LAST_RECORD"
   fi

@@ -11,6 +11,8 @@ FIELDS = (
     "failed_stage", "recovery", "result_detail",
 )
 STATUSES = ("OK", "ERROR", "SKIPPED", "NOT_RUN")
+OS_FIELDS = ("os_before", "os_after", "os_target")
+OS_IDENTITY = re.compile(r"[a-z][a-z0-9._-]{0,63}:[0-9][A-Za-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}")
 
 
 def clean(value):
@@ -54,7 +56,22 @@ def parse(line):
         raise ValueError("invalid encoded host platform")
     if "exit_code" in record and not re.fullmatch(r"[0-9]+", record["exit_code"]):
         raise ValueError("invalid exit code")
+    if any(key in record for key in OS_FIELDS):
+        if (record["type"] != "lxc" or record["attempted"] != "true"
+                or not all(key in record for key in OS_FIELDS)
+                or not record["os_target"].startswith("debian:")
+                or any(record[key] != "-" and not OS_IDENTITY.fullmatch(record[key])
+                       for key in OS_FIELDS)):
+            raise ValueError("invalid distribution observation")
     return record
+
+
+def os_label(value):
+    """Format a validated identity without inventing unknown observations."""
+    if value in ("-", None):
+        return "—"
+    os_id, version, _ = value.split(":")
+    return f"{os_id.capitalize()} {version}"
 
 
 def result_detail(row):

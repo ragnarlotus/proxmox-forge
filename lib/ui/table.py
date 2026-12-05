@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "i18n"))
 from translate import tr  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "results"))
-from records import clean, parse, result_detail, summarize  # noqa: E402
+from records import clean, parse, result_detail, summarize, os_label  # noqa: E402
 
 def headers():
     return tuple(tr("table.header." + key) for key in (
@@ -32,6 +32,9 @@ def fields(row):
     else:
         app = f"{before} → {after}"
     detail = result_detail(row)
+    if row.get("os_target"):
+        detail += "; " + tr("table.os_migration", before=os_label(row["os_before"]),
+                            after=os_label(row["os_after"]), target=os_label(row["os_target"]))
     if row["type"] == "host" and row.get("host_platform", "-") != "-":
         app = clean(unquote(row["host_platform"], encoding="utf-8", errors="replace"))
     # A changelog is relevant only to a verified application version change

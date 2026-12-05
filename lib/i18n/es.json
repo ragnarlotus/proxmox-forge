@@ -57,6 +57,7 @@
   "table.header.version": "Versión de aplicación",
   "table.header.changelog": "Cambios",
   "table.header.result": "Resultado",
+  "table.os_migration": "SO: {before} → {after} (destino: {target})",
   "history.title": "Ejecución de Forge",
   "history.run": "Ejecución",
   "history.started": "Inicio",
