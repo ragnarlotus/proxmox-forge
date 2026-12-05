@@ -70,7 +70,7 @@ plan_update_stages() {
   fi
 
   builtin_planned=false
-  if [[ "${CONFIG[UPDATE_LXC_PACKAGES]}" == true || "$application_update_planned" == true ]]; then
+  if [[ "$os_migration_planned" == true || "${CONFIG[UPDATE_LXC_PACKAGES]}" == true || "$application_update_planned" == true ]]; then
     builtin_planned=true
   fi
   mutation_planned=false
@@ -114,7 +114,20 @@ execute_update_stages() {
     fi
   fi
 
-  if [[ "${CONFIG[UPDATE_LXC_PACKAGES]}" == true ]]; then
+  if [[ "$os_migration_planned" == true ]]; then
+    FORGE_APT_ACTIVE=true
+    [[ -n "$backup_volume" ]] || finish_failed os_release_upgrade 1 "migration recovery archive missing"
+    bash "$log_capture_script" "$log_file" os_release_upgrade -- \
+      bash "$script_dir/os/migrate.sh" "$vmid" "$backup_volume" "$target_record"
+    stage_result=$?
+    if (( stage_result != 0 )); then
+      run_recovery os_release_upgrade "$stage_result"
+      finish_failed os_release_upgrade "$stage_result"
+    fi
+    builtin_changed=true
+    record_skipped_stage packages_update replaced_by_release_upgrade
+    forge_apt_inspect_held "$vmid" "$log_file" "$log_capture_script" "$log_write_script" "$held_packages_script"
+  elif [[ "${CONFIG[UPDATE_LXC_PACKAGES]}" == true ]]; then
     FORGE_APT_ACTIVE=true
     packages_args=("$vmid" "$package_manager")
     # An unconditional pre-update hook may have changed repositories, indexes

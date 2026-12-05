@@ -74,6 +74,8 @@ else:
         "held-packages.sh": "held",
         "recover.sh": "recover",
         "permanent.sh": "permanent",
+        "migrate.sh": "migration",
+        "migration-coverage.sh": "migration_coverage",
     }
     if name not in components:
         print(f"unexpected helper: {name}", file=sys.stderr)
@@ -135,9 +137,9 @@ class ExactlyOnceTests(unittest.TestCase):
         paths = [
             "lxc/update.sh", "config/get.sh", "lxc/targets/get-target.sh", "runtime/record-fields.sh", "lxc/checks/readiness.sh",
             "lxc/update/lifecycle.sh", "lxc/update/protection.sh", "lxc/update/stages.sh",
-            "lxc/update/postflight.sh", "lxc/update/outcome.sh",
+            "lxc/update/postflight.sh", "lxc/update/outcome.sh", "lxc/os/migrate.sh",
             "lxc/checks/get-state.sh", "lxc/checks/check-requirements.sh",
-            "backup/lxc/create.sh",
+            "backup/lxc/create.sh", "backup/lxc/migration-coverage.sh",
             "lxc/recover.sh", "lxc/resources/temporary.sh", "lxc/resources/permanent.sh", "lxc/resources/decisions.sh", "postflight/reboot-required.sh", "apt/held-packages.sh", "apt/update.sh",
             "lxc/update/application.sh", "lxc/scripts/hooks.sh", "lxc/scripts/script-files.sh",
             "lxc/update/fstrim.sh", "lxc/checks/health.sh",
@@ -281,6 +283,47 @@ class ExactlyOnceTests(unittest.TestCase):
                f"increase_cores={inc[0]} increase_memory_mb={inc[1]} increase_disk_gib={inc[2]}")
         plan.write_text(f"plan\t{row}\nmeta\tresource_plan_complete\ttrue\n")
         return {"FORGE_RESOURCE_PLAN_READY": "true", "FORGE_LOCK_FILE": str(plan)}
+
+    def migration_plan(self):
+        plan = self.root / "migration-plan"
+        plan.write_text(
+            "plan\tresource_plan vmid=111 name=share initial_state=running "
+            "os_decision=approved os_from=12 os_target=13 os_codename=trixie "
+            "os_reasons=installer_target_declared decision=ready reason=not_community_scripts\n"
+            "meta\tresource_plan_complete\ttrue\n")
+        return {"FORGE_RESOURCE_PLAN_READY": "true", "FORGE_LOCK_FILE": str(plan)}
+
+    def test_migration_uses_one_backup_replaces_package_stage_and_precedes_app(self):
+        result, steps, calls = self.invoke(**self.migration_plan())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(steps.count("backup"), 1)
+        self.assertEqual(steps.count("migration"), 1)
+        self.assertNotIn("os", steps)
+        self.assertLess(steps.index("backup"), steps.index("migration"))
+        self.assertLess(steps.index("migration"), steps.index("application"))
+        self.assertLess(steps.index("application"), steps.index("health"))
+        call = next(c for c in calls if c["component"] == "migration")
+        self.assertEqual(call["args"][:2], ["111", "backups:backup/vzdump-lxc-111-test.tar.zst"])
+
+    def test_migration_coverage_failure_prevents_all_protected_mutations(self):
+        result, steps, _ = self.invoke(**self.migration_plan(), FORGE_TEST_FAIL_STAGE="migration_coverage")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(steps, ["backup", "migration_coverage"])
+        self.assertIn("failed_stage=backup", result.stdout)
+
+    def test_migration_failure_recovers_once_and_preserves_exit(self):
+        result, steps, _ = self.invoke(**self.migration_plan(), FORGE_TEST_FAIL_STAGE="migration")
+        self.assertEqual(result.returncode, 42, result.stderr)
+        self.assertEqual(steps.count("migration"), 1)
+        self.assertEqual(steps.count("recover"), 1)
+        self.assertNotIn("application", steps)
+        self.assertIn("failed_stage=os_release_upgrade", result.stdout)
+
+    def test_scheduled_migration_is_refused_before_backup(self):
+        result, steps, _ = self.invoke(**self.migration_plan(), FORGE_SCHEDULED_MODE="scheduled")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("backup", steps)
+        self.assertNotIn("migration", steps)
 
     def test_permanent_resources_after_backup_and_before_temporary_floor(self):
         result, steps, calls = self.invoke(

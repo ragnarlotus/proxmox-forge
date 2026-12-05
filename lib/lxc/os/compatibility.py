@@ -144,7 +144,7 @@ def installed_identity(text):
     return result
 
 
-def assess(candidate, info, min_disk_mib, min_ram_mib):
+def assess(candidate, info, min_disk_mib, min_ram_mib, observed=None):
     vmid = candidate["vmid"]
     installed = major_version(candidate.get("os_version", ""))
     target = major_version(candidate.get("target_version", ""))
@@ -182,7 +182,7 @@ def assess(candidate, info, min_disk_mib, min_ram_mib):
             reasons.add(code + "_insufficient")
 
     try:
-        evidence, sources = guest_evidence(vmid)
+        evidence, sources = observed if observed is not None else guest_evidence(vmid)
         identity = installed_identity(evidence["os_release"])
         if (identity["ID"] != "debian"
                 or identity["VERSION_ID"] != info["os_version"]

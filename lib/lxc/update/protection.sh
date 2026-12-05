@@ -7,6 +7,7 @@ load_update_authorization() {
   permanent_limits=()
   permanent_applied=false
   preflight_app_slug="" preflight_app_version="-" preflight_apt_index=""
+  os_migration_planned=false
   if [[ "${FORGE_RUNTIME_CONFIG_READY:-}" == true || "${FORGE_RESOURCE_PLAN_READY:-}" == true ]]; then
     [[ "${FORGE_RESOURCE_PLAN_READY:-}" == true ]] || fail "resource authorization missing"
     source "$script_dir/resources/decisions.sh" || fail "resource decision helper is unavailable"
@@ -15,6 +16,13 @@ load_update_authorization() {
     preflight_app_slug="${FORGE_PLAN_APP_SLUG[$vmid]}"
     preflight_app_version="${FORGE_PLAN_APP_VERSION[$vmid]}"
     preflight_apt_index="${FORGE_PLAN_APT_INDEX[$vmid]}"
+    if [[ "${FORGE_PLAN_OS_DECISION[$vmid]:-}" == approved ]]; then
+      [[ "${FORGE_SCHEDULED_MODE:-}" != scheduled &&
+         "${CONFIG[CREATE_BACKUP_BEFORE_LXC_UPDATE]}" == true &&
+         "${CONFIG[ROLLBACK_ON_FAILURE]}" == true && "${CONFIG[HEALTH_CHECK]}" == true ]] ||
+        fail "OS migration requires manual authorization, backup, rollback and health checks"
+      os_migration_planned=true
+    fi
     if [[ "${FORGE_PLAN_DECISION[$vmid]}" == skip ]]; then
       skipped_version="-"
       if [[ "${FORGE_PLAN_REASON[$vmid]}" == no_updates_available ]]; then
@@ -140,6 +148,12 @@ create_update_backup() {
       bash "$log_write_script" "$log_file" INFO recovery_artifact \
         "vmid=$vmid" \
         "backup=$backup_volume" || finish_failed backup 1
+      if [[ "$os_migration_planned" == true ]]; then
+        printf 'migration_backup\t%s\t%s\n' "$vmid" "$backup_volume" >> "$FORGE_LOCK_FILE" ||
+          finish_failed backup 1 "cannot bind migration to the same-run archive"
+        bash "$lib_dir/backup/lxc/migration-coverage.sh" "$vmid" "$backup_volume" ||
+          finish_failed backup 1 "migration recovery coverage could not be verified"
+      fi
     else
       finish_failed backup 1 "backup-only updates require CREATE_BACKUP_BEFORE_LXC_UPDATE=true"
     fi

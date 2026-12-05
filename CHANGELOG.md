@@ -8,7 +8,8 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 
 - Internal Debian major-release discovery (OS01) from official stable metadata, independent of host OS version.
 - Preliminary Debian 12→13 migration compatibility review (OS02): read-only APT source, package hold, pinning, architecture, existing capacity and installed identity checks. Unknown or unreviewed evidence never authorizes a migration.
-- Manual preflight integration (OS03): one stable reference per run, compatibility diagnostics, official installer OS evidence and explicit conditional consent. Unknown application compatibility requires a warning and administrator consent. Migration execution remains disabled pending OS04; routine package/application behavior is unchanged.
+- Manual preflight integration (OS03): one stable reference per run, compatibility diagnostics, official installer OS evidence and explicit conditional consent. Unknown application compatibility requires a warning and administrator consent. Declined or unavailable migration preserves ordinary update behavior.
+- Protected Debian major release migration (OS04): exact same-run archive coverage, final prerequisites, controlled APT suite changes, minimal/full upgrade, reviewed package replacements and installed-release verification. Existing recovery handles failures; no unattended migration.
 
 ## [1.0.0] - 2026-12-03
 

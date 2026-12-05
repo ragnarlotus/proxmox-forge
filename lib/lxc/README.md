@@ -6,7 +6,7 @@
 - `checks/`: environment, guest state, inspection, requirements, readiness and health checks.
 - `scripts/`: shared script discovery/execution, update hooks and functional health scripts.
 - `resources/`: resource planning, decisions and adjustments.
-- [`os/`](os/README.md): internal major-release discovery (OS01); migration is not enabled.
+- [`os/`](os/README.md): major-release discovery, compatibility, authorization and protected migration.
 - `update/`: internal stages of a protected LXC update.
 - `update.sh` and `recover.sh`: update and recovery coordinators.
 
@@ -24,7 +24,7 @@ validate configuration and resolve exact target/current state
 → apply any authorized permanent resource increases
 → optional temporary update CPU/RAM limits
 → pre-update hooks
-→ APT package update
+→ authorized OS release upgrade, or ordinary APT package update
 → held-package inspection when applicable
 → application update
 → update hooks

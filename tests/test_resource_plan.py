@@ -137,6 +137,10 @@ class ResourcePlanTests(unittest.TestCase):
         (lxc / "os").symlink_to(ROOT / "lib/lxc/os")
         (lxc.parent / "runtime").symlink_to(ROOT / "lib/runtime")
         (lxc.parent / "apt").symlink_to(ROOT / "lib/apt")
+        backup = lxc.parent / "backup/lxc"
+        backup.mkdir(parents=True)
+        (backup / "migration-coverage.sh").write_text(
+            '#!/bin/bash\n[[ "${PLAN_COVERAGE_FAIL:-}" != yes ]]\n')
         (lxc / "targets/target-records.sh").symlink_to(ROOT / "lib/lxc/targets/target-records.sh")
         (self.root / "forge.conf.default").symlink_to(ROOT / "forge.conf.default")
         self.config = self.root / "forge.conf"
@@ -244,19 +248,19 @@ class ResourcePlanTests(unittest.TestCase):
         self.assertFalse(any(c[0] == "requirements" for c in self.calls()))
         self.assert_restored()
 
-    def test_os_candidate_never_bypasses_routine_skip_and_reuses_stable(self):
+    def test_os_approval_bypasses_routine_skip_and_reuses_stable(self):
         self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=true\n")
         result = self.invoke("111", "100", answers="y\nn\n", PLAN_OS_ID="debian",
                              PLAN_OS_VERSION="12", PLAN_AVAILABILITY="current")
         rows = self.decisions(result)
-        self.assertEqual([r["decision"] for r in rows], ["skip", "skip"])
+        self.assertEqual([r["decision"] for r in rows], ["ready", "skip"])
         self.assertEqual([r["os_decision"] for r in rows], ["approved", "declined"])
         self.assertEqual([r["os_target"] for r in rows], ["13", "13"])
         self.assertEqual([r["os_reasons"] for r in rows],
                          ["installer_target_declared"] * 2)
         self.assertEqual(sum(c[0] == "curl" and "deb.debian.org" in c[-1] for c in self.calls()), 1)
         self.assertEqual(sum(c[0] == "curl" and "raw.githubusercontent.com" in c[-1] for c in self.calls()), 1)
-        self.assertIn("Conditional OS migration consent recorded", result.stderr)
+        self.assertIn("OS migration authorized for this run", result.stderr)
         self.assertIn("OS migration declined", result.stderr)
         self.assertNotIn("Authorize the necessary", result.stderr)
         self.assert_restored()
@@ -290,6 +294,15 @@ class ResourcePlanTests(unittest.TestCase):
                              PLAN_OS_ID="debian", PLAN_OS_VERSION="12")
         self.assertNotIn("os_decision", self.decisions(result)[0])
         self.assertFalse(any(c[0] in ("info", "curl") for c in self.calls()))
+
+    def test_os_uncovered_storage_does_not_prompt_or_stop_routine_updates(self):
+        result = self.invoke("100", answers="y\n", PLAN_OS_ID="debian",
+                             PLAN_OS_VERSION="12", PLAN_COVERAGE_FAIL="yes")
+        row = self.decisions(result)[0]
+        self.assertEqual(row["os_decision"], "blocked")
+        self.assertEqual(row["os_reasons"], "migration_recovery_coverage_unverified")
+        self.assertEqual(row["decision"], "ready")
+        self.assertNotIn("Authorize the OS migration", result.stderr)
 
     def test_os_frozen_plan_validates_authorization_evidence(self):
         result = self.invoke("100", PLAN_OS_ID="debian", PLAN_OS_VERSION="12")
@@ -328,7 +341,7 @@ class ResourcePlanTests(unittest.TestCase):
                 row = self.decisions(result)[0]
                 self.assertEqual(row["os_reasons"], evidence)
                 self.assertEqual(row["os_decision"], decision)
-                self.assertEqual("Authorize the planned OS migration" in result.stderr,
+                self.assertEqual("Authorize the OS migration" in result.stderr,
                                  decision == "approved")
                 self.assertEqual(row["decision"], "ready")
         result = self.invoke("100", answers="sí\n", PLAN_OS_ID="debian",

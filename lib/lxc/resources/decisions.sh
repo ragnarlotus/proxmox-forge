@@ -76,6 +76,7 @@ forge_resource_load_plan() {
     else
       return 1
     fi
+    [[ "$os_decision" != approved || "$decision" != skip ]] || return 1
     [[ -z "${FORGE_PLAN_DECISION[$id]+x}" ]] || return 1
     FORGE_PLAN_IDS+=("$id")
     FORGE_PLAN_NAME[$id]="$name"
