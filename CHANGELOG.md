@@ -4,6 +4,8 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-06
+
 ### Added
 
 - Internal Debian major-release discovery (OS01) from official stable metadata, independent of host OS version.
