@@ -149,13 +149,18 @@ forge_os_plan_review() {
 # Consent is per-target and per-run, consumed only by the protected
 # transaction after its live eligibility and recovery checks.
 forge_os_plan_authorize() {
-  local answer decision=deferred
+  local answer question decision=deferred
+  local -A candidate_fields=()
   [[ "$forge_os_eligible" == true && "$mode" == manual && -t 0 ]] || return 0
+  forge_parse_fields "$forge_os_candidate" candidate_fields || return 1
+  [[ -n "${candidate_fields[os_from]:-}" && -n "${candidate_fields[os_target]:-}" ]] || return 1
+  question="$(tr os.plan.question "vmid=$vmid" "name=$name" \
+    "from=${candidate_fields[os_from]}" "target=${candidate_fields[os_target]}")" || return 1
   while :; do
     if [[ "${FORGE_UI_UNIFIED:-}" == true ]]; then
-      tr os.plan.question "vmid=$vmid" "name=$name" >&2 || return 1
+      printf '%s\n' "$question" >&2
     else
-      printf '%s ' "$(tr os.plan.question "vmid=$vmid" "name=$name")" >&2
+      printf '%s ' "$question" >&2
     fi
     if ! IFS= read -r answer; then
       printf '\n' >&2

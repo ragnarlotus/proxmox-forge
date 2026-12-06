@@ -260,7 +260,12 @@ class ResourcePlanTests(unittest.TestCase):
                          ["installer_target_declared"] * 2)
         self.assertEqual(sum(c[0] == "curl" and "deb.debian.org" in c[-1] for c in self.calls()), 1)
         self.assertEqual(sum(c[0] == "curl" and "raw.githubusercontent.com" in c[-1] for c in self.calls()), 1)
-        self.assertIn("OS migration authorized for this run", result.stderr)
+        self.assertIn("  A backup and automatic rollback are required for OS migration.\n"
+                      "  Authorize Debian 12 → 13 migration for LXC 111 (guest111)? "
+                      "[y]es/[n]o (default: no):   OS migration authorized.", result.stderr)
+        self.assertIn("  A backup and automatic rollback are required for OS migration.\n"
+                      "  Authorize Debian 12 → 13 migration for LXC 100 (guest100)? "
+                      "[y]es/[n]o (default: no):   OS migration declined", result.stderr)
         self.assertIn("OS migration declined", result.stderr)
         self.assertNotIn("Authorize the necessary", result.stderr)
         self.assert_restored()
@@ -302,7 +307,7 @@ class ResourcePlanTests(unittest.TestCase):
         self.assertEqual(row["os_decision"], "blocked")
         self.assertEqual(row["os_reasons"], "migration_recovery_coverage_unverified")
         self.assertEqual(row["decision"], "ready")
-        self.assertNotIn("Authorize the OS migration", result.stderr)
+        self.assertNotIn("Authorize Debian 12 → 13 migration", result.stderr)
 
     def test_os_frozen_plan_validates_authorization_evidence(self):
         result = self.invoke("100", PLAN_OS_ID="debian", PLAN_OS_VERSION="12")
@@ -341,7 +346,7 @@ class ResourcePlanTests(unittest.TestCase):
                 row = self.decisions(result)[0]
                 self.assertEqual(row["os_reasons"], evidence)
                 self.assertEqual(row["os_decision"], decision)
-                self.assertEqual("Authorize the OS migration" in result.stderr,
+                self.assertEqual("Authorize Debian 12 → 13 migration" in result.stderr,
                                  decision == "approved")
                 self.assertEqual(row["decision"], "ready")
         result = self.invoke("100", answers="sí\n", PLAN_OS_ID="debian",
@@ -349,6 +354,18 @@ class ResourcePlanTests(unittest.TestCase):
                              FORGE_LANGUAGE="es")
         self.assertEqual(self.decisions(result)[0]["os_decision"], "approved")
         self.assertIn("compatibilidad de aplicaciones desconocida", result.stderr)
+        self.assertIn("  La migración del SO requiere un backup y restauración automática.\n"
+                      "  ¿Autorizar la migración de Debian 12 → 13 del LXC 100 (guest100)? "
+                      "[s]í/[n]o (por defecto: no):   Migración del SO autorizada.", result.stderr)
+
+    def test_os_consent_unified_preflight_separates_notice_and_question(self):
+        result = self.invoke("100", answers="y\n", PLAN_OS_ID="debian",
+                             PLAN_OS_VERSION="12", FORGE_UI_UNIFIED="true")
+        self.assertEqual(self.decisions(result)[0]["os_decision"], "approved")
+        self.assertIn("  A backup and automatic rollback are required for OS migration.\n"
+                      "  Authorize Debian 12 → 13 migration for LXC 100 (guest100)? "
+                      "[y]es/[n]o (default: no):\n"
+                      "  OS migration authorized.\n", result.stderr)
 
     def test_unknown_availability_and_unconditional_hooks_keep_resource_planning(self):
         self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=true\n")
