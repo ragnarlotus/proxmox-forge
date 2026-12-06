@@ -9,7 +9,7 @@ The [feature checklist](FEATURE_CHECKLIST.md) tracks implemented capabilities, a
 ## Current capabilities
 
 - **Host and LXC updates:** APT package updates, Community Scripts application updaters (`/usr/bin/update`), optional per-LXC hooks and `apt-get autoremove`.
-- **LXC distribution migration:** manual adjacent Debian release upgrades on reviewed paths, explicit per-target consent, installer compatibility evidence, final APT validation and full same-run backup/recovery coverage. See [distribution release upgrades](lib/lxc/os/README.md); disposable-guest migration verified; broader real-host acceptance is pending.
+- **LXC distribution migration:** manual adjacent Debian release upgrades on reviewed paths, explicit per-target consent, installer compatibility evidence, final APT validation and full same-run backup/recovery coverage. See [distribution release upgrades](lib/lxc/os/README.md); disposable-guest migration, refusal and automatic recovery verified; broader combined-output acceptance is pending.
 - **Selection and lifecycle:** running LXCs and optionally stopped LXCs in automatic runs; one or several explicit VMIDs/hostnames in a single command (including stopped LXCs with temporary startup and original-state restoration); exclusions and scheduled allowlists.
 - **Backup and recovery:** Proxmox-job-based `vzdump` recovery archives for guests, optional automatic restore after eligible LXC failures, and Forge-created host configuration backups. Host rollback is not supported.
 - **Preflight and verification:** disk/memory checks, backup/restore safety validation, optional temporary CPU/RAM increases for LXC updates, service and functional health checks, reboot-needed detection and LXC `fstrim`.

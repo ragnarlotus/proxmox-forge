@@ -11,7 +11,7 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 - Manual preflight integration (OS03): one stable reference per run, compatibility diagnostics, official installer OS evidence and explicit conditional consent. Unknown application compatibility requires a warning and administrator consent. Declined or unavailable migration preserves ordinary update behavior.
 - Protected Debian major release migration (OS04): exact same-run archive coverage, final prerequisites, controlled APT suite changes, minimal/full upgrade, reviewed package replacements and installed-release verification. Existing recovery handles failures; no unattended migration.
 
-- Persisted LXC distribution migration results (OS05): independently observed initial/final identity and authorized target in shared final records, history and notifications; final verification after application/hook/health stages and observation after recovery. Disposable-guest migration and final lifecycle verified; broader live acceptance remains pending.
+- Persisted LXC distribution migration results (OS05): independently observed initial/final identity and authorized target in shared final records, history and notifications; final verification after application/hook/health stages and observation after recovery. Live blocked/routine, approved, declined and successful rollback paths verified on 2026-12-05/06, including final OS observations and stopped-state restoration; broader combined-output acceptance remains pending.
 
 ### Changed
 
