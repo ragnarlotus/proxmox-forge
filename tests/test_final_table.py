@@ -99,14 +99,47 @@ class ConsoleTableTests(unittest.TestCase):
         suffix = " os_before=debian:12:bookworm os_after=debian:13:trixie os_target=debian:13:trixie"
         r = self.render([record() + suffix], width=205)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("OS: Debian 12 → Debian 13 (target: Debian 13)", r.stdout)
+        self.assertIn("OK; OS: Debian 12 → Debian 13", r.stdout)
+        self.assertNotIn("(target:", r.stdout)
         self.assertNotIn("https://github.com/pi-hole/pi-hole", r.stdout)
         rollback = record(status="ERROR", detail="ERROR: migration", recovery="success") + suffix.replace("os_after=debian:13:trixie", "os_after=debian:12:bookworm")
         r = self.render([rollback], width=205)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("OS: Debian 12 → Debian 12", r.stdout)
+        self.assertIn("OS: Debian 12 → Debian 12 (target: Debian 13)", r.stdout)
         self.assertNotEqual(self.render([record() + " os_target=debian:13:trixie"]).returncode, 0)
         self.assertNotEqual(self.render([record() + suffix.replace("os_after=debian:13:trixie", "os_after=invalid")]).returncode, 0)
+
+    def test_os_destination_only_omitted_on_verified_success(self):
+        for language, label, destination in (
+            ("en", "OS", "target"), ("es", "SO", "destino"),
+        ):
+            for width in (120, 205):
+                for status, after, displayed, show_target in (
+                    ("OK", "debian:13:trixie", "Debian 13", False),
+                    ("ERROR", "debian:12:bookworm", "Debian 12", True),
+                    ("ERROR", "debian:13:trixie", "Debian 13", True),
+                    ("ERROR", "-", "—", True),
+                    ("OK", "debian:13:other", "Debian 13", True),
+                ):
+                    with self.subTest(language=language, width=width,
+                                      status=status, after=after):
+                        row = record(status=status, detail=status) + (
+                            f" os_before=debian:12:bookworm os_after={after}"
+                            " os_target=debian:13:trixie"
+                        )
+                        result = self.render([row], width=width,
+                                             FORGE_LANGUAGE=language)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        # Reassemble wrapped Result cells in compact or wide tables.
+                        detail = " ".join(line.split("|")[-1].strip()
+                                          for line in result.stdout.splitlines()
+                                          if line.count("|") == 5)
+                        self.assertIn(f"{status}; {label}: Debian 12 → {displayed}", detail)
+                        target = f"({destination}: Debian 13)"
+                        if show_target:
+                            self.assertIn(target, detail)
+                        else:
+                            self.assertNotIn(target, detail)
 
     def test_application_unchanged_changed_and_undetectable(self):
         r = self.render([
