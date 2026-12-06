@@ -33,7 +33,12 @@ def fields(row):
         app = f"{before} → {after}"
     detail = result_detail(row)
     if row.get("os_target"):
-        detail += "; " + tr("table.os_migration", before=os_label(row["os_before"]),
+        # Omit the redundant destination only for a successful, verified
+        # migration. Compare full identities, not their displayed labels.
+        key = ("table.os_migration_complete"
+               if row["status"] == "OK" and row["os_after"] == row["os_target"]
+               else "table.os_migration")
+        detail += "; " + tr(key, before=os_label(row["os_before"]),
                             after=os_label(row["os_after"]), target=os_label(row["os_target"]))
     if row["type"] == "host" and row.get("host_platform", "-") != "-":
         app = clean(unquote(row["host_platform"], encoding="utf-8", errors="replace"))

@@ -59,6 +59,7 @@
   "table.header.changelog": "Cambios",
   "table.header.result": "Resultado",
   "table.os_migration": "SO: {before} → {after} (destino: {target})",
+  "table.os_migration_complete": "SO: {before} → {after}",
   "history.title": "Ejecución de Forge",
   "history.run": "Ejecución",
   "history.started": "Inicio",

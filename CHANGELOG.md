@@ -16,6 +16,7 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 ### Changed
 
 - Separate the mandatory backup/automatic rollback notice from the concise, version-specific OS migration consent question and shorten the authorization confirmation (English and Spanish). All technical and recovery checks remain mandatory.
+- Omit the redundant OS destination from successful migration result tables when the observed installed identity matches the authorized target; retain it for failures and mismatches. Structured results and history remain unchanged.
 
 ## [1.0.0] - 2026-12-03
 
