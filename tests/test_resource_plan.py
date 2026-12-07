@@ -286,7 +286,28 @@ class ResourcePlanTests(unittest.TestCase):
         self.assertEqual(row["os_reasons"], "archive_unverified,held_packages")
         self.assertEqual(row["app_version"], "5.2.2")
         self.assertEqual(row["apt_index"], index)
-        self.assertIn("Held packages: containerd.io,docker-ce", result.stderr)
+        self.assertIn("  LXC 100 (guest100): Debian 12 → 13 (trixie) blocked:\n"
+                      "  - Could not verify package repository compatibility.\n"
+                      "  - Held packages: containerd.io, docker-ce.\n"
+                      "  - Routine package and application updates remain unaffected.\n",
+                      result.stderr)
+        self.assertNotIn("archive_unverified", result.stderr)
+        self.assertNotIn("held_packages", result.stderr)
+        self.assertNotIn("Authorize Debian", result.stderr)
+        spanish = self.invoke("100", PLAN_OS_ID="debian", PLAN_OS_VERSION="12",
+                              PLAN_EXTERNAL="yes", PLAN_HOLDS="docker-ce\ncontainerd.io",
+                              PLAN_AVAILABILITY="hooks", FORGE_LANGUAGE="es")
+        self.assertEqual(self.decisions(spanish)[0]["os_reasons"], row["os_reasons"])
+        self.assertEqual(self.decisions(spanish)[0]["decision"], "ready")
+        self.assertIn("  LXC 100 (guest100): Debian 12 → 13 (trixie) bloqueado:\n"
+                      "  - No se ha podido verificar la compatibilidad de los repositorios de paquetes.\n"
+                      "  - Paquetes retenidos: containerd.io, docker-ce.\n"
+                      "  - Las actualizaciones habituales de paquetes y aplicaciones no se ven afectadas.\n",
+                      spanish.stderr)
+        self.assertIn("Hooks personalizados configurados para ejecutarse incondicionalmente; actualización necesaria.",
+                      spanish.stderr)
+        self.assertNotIn("archive_unverified", spanish.stderr)
+        self.assertNotIn("held_packages", spanish.stderr)
         self.assert_restored()
 
     def test_os_failed_metadata_reused_and_unattended_does_not_inspect(self):
@@ -294,7 +315,11 @@ class ResourcePlanTests(unittest.TestCase):
                              PLAN_METADATA_FAIL="yes")
         self.assertEqual([r["decision"] for r in self.decisions(result)], ["ready", "ready"])
         self.assertEqual(sum(c[0] == "curl" for c in self.calls()), 1)
-        self.assertIn("metadata_unavailable", result.stderr)
+        self.assertIn("  LXC 100 (guest100): OS migration not authorized:\n"
+                      "  - Could not retrieve Debian stable release metadata.\n"
+                      "  - Routine package and application updates remain unaffected.\n",
+                      result.stderr)
+        self.assertNotIn("metadata_unavailable", result.stderr)
         result = self.invoke("100", mode="unattended", answers="y\n",
                              PLAN_OS_ID="debian", PLAN_OS_VERSION="12")
         self.assertNotIn("os_decision", self.decisions(result)[0])
@@ -308,6 +333,41 @@ class ResourcePlanTests(unittest.TestCase):
         self.assertEqual(row["os_reasons"], "migration_recovery_coverage_unverified")
         self.assertEqual(row["decision"], "ready")
         self.assertNotIn("Authorize Debian 12 → 13 migration", result.stderr)
+
+    def test_os_reason_rendering_covers_all_known_codes_and_unknown_fallback(self):
+        # Exercise the actual notice helper and both translation catalogues.
+        codes = (
+            "archive_unverified", "held_packages", "migration_path_unreviewed",
+            "installed_evidence_mismatch", "package_manager_unverified", "dpkg_not_clean",
+            "package_manager_busy_or_unknown", "root_space_unknown", "root_space_insufficient",
+            "memory_unknown", "memory_insufficient", "inspection_unavailable",
+            "apt_layout_unreviewed", "apt_preferences_present", "architecture_unreviewed",
+            "multiarch_unreviewed", "source_syntax_unreviewed", "suite_unreviewed",
+            "source_options_unreviewed", "base_archive_missing", "security_archive_missing",
+            "migration_protection_disabled", "migration_recovery_coverage_unverified",
+            "installer_target_excluded", "compatibility_unverified", "installed_version_unknown",
+            "installed_os_unknown", "metadata_unavailable", "metadata_invalid", "invalid_candidate",
+        )
+        for lang in ("en", "es"):
+            with self.subTest(lang=lang):
+                catalogue = json.loads((ROOT / "lib/i18n" / f"{lang}.json").read_text())
+                result = subprocess.run(
+                    ["bash", "-c", 'source "$1"; shift; '
+                     'tr() { python3 "$TRANSLATE" "$@"; }; '
+                     'forge_os_plan_notice blocked 100 guest100 12 13 trixie "$1" -',
+                     "_", str(ROOT / "lib/lxc/os/plan.sh"), ",".join((*codes, "future_reason"))],
+                    env={**self.env, "FORGE_LANGUAGE": lang,
+                         "TRANSLATE": str(ROOT / "lib/i18n/translate.py")},
+                    capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                lines = result.stderr.splitlines()
+                self.assertEqual(lines[1:-1],
+                                 ["  - " + catalogue["os.plan.reason." + code]
+                                  for code in (*codes, "fallback")])
+                self.assertEqual(lines[-1], catalogue["os.plan.routine_unaffected"])
+                self.assertEqual(result.stdout, "")
+                for code in (*codes, "future_reason"):
+                    self.assertNotIn(code, result.stderr)
 
     def test_os_frozen_plan_validates_authorization_evidence(self):
         result = self.invoke("100", PLAN_OS_ID="debian", PLAN_OS_VERSION="12")
@@ -375,6 +435,9 @@ class ResourcePlanTests(unittest.TestCase):
                                      PLAN_AVAILABILITY=availability)
                 self.assertEqual(self.decisions(result)[0]["decision"], "approved")
                 self.assertIn(["requirements", "100", "official true false trek"], self.calls())
+                if availability == "hooks":
+                    self.assertIn("Custom hooks configured to run unconditionally; update required.",
+                                  result.stderr)
                 self.assert_restored()
 
     def test_version_metadata_preserved_for_pending_target(self):
