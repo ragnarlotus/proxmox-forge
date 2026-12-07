@@ -4,6 +4,10 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 
 ## [Unreleased]
 
+### Changed
+
+- Present OS migration blockers and unavailable evidence as localized, descriptive reasons rather than internal codes; list held packages once and clarify that routine updates remain unaffected. Clarify the unconditional custom-hook notice. Migration criteria and structured plan fields are unchanged.
+
 ## [1.1.0] - 2026-12-06
 
 ### Added

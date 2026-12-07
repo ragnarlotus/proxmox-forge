@@ -29,6 +29,29 @@ forge_os_installer_evidence() {
   fi
 }
 
+# Render human-readable reasons without changing the locked plan fields.
+forge_os_plan_notice() {
+  local status="$1" vmid="$2" name="$3" from="$4" target="$5" codename="$6" reasons="$7" holds="$8"
+  local reason key message
+  local -a codes=()
+  tr "os.plan.$status" "vmid=$vmid" "name=$name" "from=$from" \
+    "target=$target" "codename=$codename" >&2 || return 1
+  IFS=, read -r -a codes <<< "$reasons"
+  for reason in "${codes[@]}"; do
+    if [[ "$reason" == held_packages && "$holds" != - ]]; then
+      tr os.plan.holds "packages=${holds//,/, }" >&2 || return 1
+      continue
+    fi
+    key="os.plan.reason.$reason"
+    message="$(tr "$key")" || return 1
+    if [[ "$message" == "$key" ]]; then
+      message="$(tr os.plan.reason.fallback)" || return 1
+    fi
+    printf '  - %s\n' "$message" >&2
+  done
+  tr os.plan.routine_unaffected >&2
+}
+
 forge_os_plan_review() {
   local vmid="$1" name="$2" info candidate compatibility from target codename reasons holds
   local -A fields=()
@@ -45,20 +68,20 @@ forge_os_plan_review() {
      [[ "${fields[type]:-}" != lxc || "${fields[vmid]:-}" != "$vmid" ||
         "${fields[name]:-}" != "$name" || "${fields[state]:-}" != running ||
         "${fields[template]:-}" != false ]]; then
-    tr os.plan.unknown "vmid=$vmid" "name=$name" "reason=inspection_unavailable" >&2
+    forge_os_plan_notice unknown "$vmid" "$name" - - - inspection_unavailable - || return 1
     return 0
   fi
   [[ "${fields[os_id]:-}" == debian ]] || return 0
   from="${fields[os_version]:-}"
   if [[ ! "$from" =~ ^[1-9][0-9]{0,2}(\.[0-9]{1,6})*$ || ${#from} -gt 64 ]]; then
-    tr os.plan.unknown "vmid=$vmid" "name=$name" "reason=installed_version_unknown" >&2
+    forge_os_plan_notice unknown "$vmid" "$name" - - - installed_version_unknown - || return 1
     return 0
   fi
   if ! candidate="$(python3 "$os_dir/releases.py" "${forge_os_reference[@]}" "$vmid" debian "$from" </dev/null 200>&-)" ||
      ! forge_parse_fields "$candidate" fields ||
      [[ "${fields[vmid]:-}" != "$vmid" || "${fields[os_id]:-}" != debian ||
         "${fields[os_version]:-}" != "$from" ]]; then
-    tr os.plan.unknown "vmid=$vmid" "name=$name" "reason=metadata_unavailable" >&2
+    forge_os_plan_notice unknown "$vmid" "$name" - - - metadata_unavailable - || return 1
     return 0
   fi
   # Cache even a failed lookup for this planning invocation.
@@ -83,14 +106,14 @@ forge_os_plan_review() {
     *)
       reasons="${fields[reason]:-metadata_unavailable}"
       [[ "$reasons" =~ ^[a-z_]+$ ]] || reasons=metadata_unavailable
-      tr os.plan.unknown "vmid=$vmid" "name=$name" "reason=$reasons" >&2
+      forge_os_plan_notice unknown "$vmid" "$name" - - - "$reasons" - || return 1
       return 0 ;;
   esac
   target="${fields[target_version]:-}"
   codename="${fields[target_codename]:-}"
   [[ "$target" =~ ^[1-9][0-9]{0,2}$ && "$codename" =~ ^[a-z][a-z0-9-]{0,63}$ ]] &&
     (( 10#${from%%.*} + 1 == 10#$target )) || {
-      tr os.plan.unknown "vmid=$vmid" "name=$name" "reason=invalid_candidate" >&2
+      forge_os_plan_notice unknown "$vmid" "$name" - - - invalid_candidate - || return 1
       return 0
     }
 
@@ -136,11 +159,8 @@ forge_os_plan_review() {
     tr "os.plan.$reasons" "vmid=$vmid" "name=$name" "from=$from" \
       "target=$target" "codename=$codename" >&2 || return 1
   else
-    tr "os.plan.$status" "vmid=$vmid" "name=$name" "from=$from" \
-      "target=$target" "codename=$codename" "reason=$reasons" >&2 || return 1
-  fi
-  if [[ "$holds" != - ]]; then
-    tr os.plan.holds "packages=$holds" >&2 || return 1
+    forge_os_plan_notice "$status" "$vmid" "$name" "$from" "$target" \
+      "$codename" "$reasons" "$holds" || return 1
   fi
   return 0
 }
