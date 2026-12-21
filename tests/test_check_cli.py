@@ -55,6 +55,12 @@ elif kind == "dpkg":
     sys.exit(0 if args == ["--audit"] else 98)
 elif kind == "apt-get":
     apt("host", args)
+elif kind == "sendmail":
+    assert args == ["-t", "-oi"]
+    assert not Path("/proc/self/fd/200").exists()
+    with (root / "mail").open("a") as out:
+        out.write(json.dumps(sys.stdin.read()) + "\n")
+    sys.exit(int(os.environ.get("CHECK_MAIL_EXIT", "0")))
 elif kind == "curl":
     url = args[-1]
     if url.endswith("/debian/dists/stable/Release"):
@@ -180,6 +186,7 @@ class CheckCliTests(unittest.TestCase):
 
     def invoke(self, *args, **extra):
         self.calls_file.unlink(missing_ok=True)
+        (self.root / "mail").unlink(missing_ok=True)
         return subprocess.run(["bash", str(self.cli), *args], input="", text=True,
                               capture_output=True, timeout=30, env={**self.env, **extra})
 
@@ -195,7 +202,12 @@ class CheckCliTests(unittest.TestCase):
         return [call[2] if call[0] == "pct" else "host" for call in self.calls()
                 if call[0] in ("pct", "apt-get") and "APT::Update::Error-Mode=any" in call]
 
-    def assert_clean(self):
+    def messages(self):
+        path = self.root / "mail"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def assert_clean(self, mails=0):
+        self.assertEqual(len(self.messages()), mails)
         self.assertEqual(json.loads(self.states.read_text()), INITIAL)
         self.assertFalse((self.root / "logs").exists())
         self.assertFalse((self.root / "forbidden").exists())
@@ -337,6 +349,102 @@ class CheckCliTests(unittest.TestCase):
             self.assertIn("another Forge execution", result.stderr)
             self.assertEqual(self.guest_execs(), [])
         self.assert_clean()
+
+    def test_notify_all_sends_one_consolidated_report_without_reinspection(self):
+        with self.config.open("a") as fp:
+            fp.write("NOTIFY_MANUAL=none\nNOTIFY_SCHEDULED=none\n")
+        result = self.invoke("check", "all", "--notify")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(self.refreshed(), ["host", "100", "101"])
+        self.assert_clean(mails=1)
+        message = self.messages()[0]
+        self.assertTrue(message.startswith("To: root\nSubject: [Proxmox Forge] [CHECK]"))
+        headers, body = message.split("\n\n", 1)
+        self.assertIn("Content-Type: text/plain; charset=UTF-8", headers)
+        for expected in ("bv.example", "seafile", "5.2.1 → v5.2.2",
+                         "Debian 12 → 13 (trixie)", "2 targets", "Custom hooks configured"):
+            self.assertIn(expected, body)
+        self.assertNotIn("current", body)
+        self.assertNotIn("Checking available updates (", body)
+        self.assertIn("accepted by the local mail transport", result.stderr)
+        self.assertEqual(self.calls()[-1], ["sendmail", "-t", "-oi"])
+
+    def test_notify_supported_for_each_scope(self):
+        for args, expected in (
+                (("host", "check"), ["host"]),
+                (("lxc", "check", "all"), ["100", "101"]),
+                (("lxc", "check", "offline", "103"), ["102", "103"])):
+            with self.subTest(args=args):
+                result = self.invoke(*args, "--notify")
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                self.assertEqual(self.refreshed(), expected)
+                self.assert_clean(mails=1)
+
+    def test_notify_no_confirmed_updates_or_disabled_master_sends_no_mail(self):
+        result = self.invoke("lxc", "check", "100", "--notify")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("No updates available.", result.stdout)
+        self.assert_clean()
+        result = self.invoke("lxc", "check", "100", "--notify", CHECK_FAILED="100")
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.assertIn("No updates confirmed.", result.stdout)
+        self.assert_clean()
+        self.config.write_text(self.config.read_text().replace(
+            "EMAIL_NOTIFICATIONS=true", "EMAIL_NOTIFICATIONS=false"))
+        result = self.invoke("check", "all", "--notify")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("disabled by configuration", result.stderr)
+        self.assertIn("2 targets", result.stdout)
+        self.assert_clean()
+
+    def test_notify_partial_results_preserve_warnings_and_exit_status(self):
+        result = self.invoke("check", "all", "--notify", CHECK_FAILED="100")
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.assertEqual(self.refreshed(), ["host", "100", "101"])
+        self.assert_clean(mails=1)
+        message = self.messages()[0]
+        self.assertIn("bv.example", message)
+        self.assertIn("seafile", message)
+        self.assertIn("current): Could not determine package update availability.", message)
+        self.assertIn("check is incomplete", message.lower())
+
+    def test_notify_mail_failure_is_nonfatal_to_complete_or_incomplete_check(self):
+        for failure, expected in (("", 0), ("100", 1)):
+            with self.subTest(failure=failure):
+                result = self.invoke("check", "all", "--notify", CHECK_FAILED=failure,
+                                     CHECK_MAIL_EXIT="75")
+                self.assertEqual(result.returncode, expected, result.stderr + result.stdout)
+                self.assertIn("notification was not accepted", result.stderr)
+                self.assertIn("sendmail exited with status 75", result.stderr)
+                self.assertEqual(self.refreshed(), ["host", "100", "101"])
+                self.assert_clean(mails=1)
+
+    def test_notify_rejects_duplicate_misplaced_and_invalid_scope_before_inspection(self):
+        for args in (("lxc", "check", "101", "--notify", "--notify"),
+                     ("lxc", "check", "--notify", "101"),
+                     ("lxc", "check", "--notify"),
+                     ("lxc", "check", "101", "--unknown", "--notify"),
+                     ("lxc", "check", "all", "101", "--notify"),
+                     ("lxc", "check", "101", "missing", "--notify"),
+                     ("check", "--notify", "all"),
+                     ("host", "check", "--notify", "--notify")):
+            with self.subTest(args=args):
+                result = self.invoke(*args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.guest_execs(), [])
+                self.assertEqual(self.refreshed(), [])
+                self.assert_clean()
+
+    def test_notify_uses_configured_language_including_subject(self):
+        with self.config.open("a") as fp:
+            fp.write("LANGUAGE=es\n")
+        result = self.invoke("host", "check", "--notify")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assert_clean(mails=1)
+        message = self.messages()[0]
+        self.assertIn("Subject: [Proxmox Forge] [CHECK] - actualizaciones disponibles", message)
+        self.assertIn("Forge — Actualizaciones disponibles", message)
+        self.assertIn("Notificación de actualizaciones aceptada", result.stderr)
 
     def test_preflight_skip_flags_do_not_disable_check_discovery(self):
         with self.config.open("a") as fp:

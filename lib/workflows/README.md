@@ -8,7 +8,7 @@
 
 `check.sh` owns the non-installing check workflow: shared selection,
 live identity/state revalidation, host-first serial inspection, restoration
-of initially stopped guests and a single advisory report. It never routes
+of initially stopped guests and a single advisory record snapshot for console and optional mail. It never routes
 into a protected update transaction. See [shared discovery](../discovery/README.md)
 and [CLI scope and exit semantics](../cli/README.md#checking-available-updates).
 
@@ -119,6 +119,28 @@ Messages go to the Proxmox host's **local `root` mailbox** using `sendmail -t -o
 The subject identifies `[MANUAL]` or `[SCHEDULED]` and contains the global F157 status; the body includes the **same plain final-results table, totals and F159 failure/blocked-target digest**. Untrusted diagnostics are sanitised for display and cannot inject mail headers. The sendmail helper is called only after successful final rendering and successful configuration validation, with a 30-second local submission timeout. The subject and presentation headings use the configured language; technical status identifiers and diagnostic content are not translated. SMTP/forwarding delivery failures are nonfatal to the update: the terminal displays a warning, the authoritative records and original update exit code are preserved, and Forge never retries an update merely to send a message. A successful return from sendmail means local acceptance, **not verified delivery to the user's inbox**.
 
 Tests use a fake `sendmail` to cover defaults, policy combinations, host/LXC/bulk results, preflight blocking, failures and controlled sender failure; no test sends real mail.
+
+## Check email notifications (CHK03)
+
+The advisory check workflow passes its single immutable `check_target`
+snapshot to `check-output.py`, which validates it and invokes the
+shared advisory renderer for the console. With the optional trailing
+`--notify` flag and `EMAIL_NOTIFICATIONS=true`, the same parsed records
+are rendered at 110 columns and sent through `notifications/root_mail.py`
+(the existing update notification helper shares this transport).
+The subject identifies `[CHECK]`, and the body retains available package,
+application and OS release candidates, the advisory OS note and all
+warnings, including an incomplete-check indication. No discovery is
+repeated, and no mail is submitted until console rendering succeeds.
+
+Send at most one message per invocation, only when there is a confirmed
+pending update. An incomplete report can still contain confirmed updates
+and warrant a notification; a warning-only/no-update report does not.
+`NOTIFY_MANUAL` and `NOTIFY_SCHEDULED` remain independent update-result
+policies. A disabled master switch or failed local mail submission is
+reported without changing the check result or exit status; no retries,
+new recipient settings, SMTP configuration or persistent results are
+introduced. Successful submission is not verified inbox delivery.
 
 ## Community Scripts resource policy
 

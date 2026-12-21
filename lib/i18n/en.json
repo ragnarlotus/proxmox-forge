@@ -205,5 +205,10 @@
   "check.warning.restore_failed": "Could not restore the initially stopped container; remaining checks aborted.",
   "check.warning.not_inspected": "Not inspected because an earlier guest could not be restored.",
   "check.warning.discovery_failed": "Could not collect update availability.",
+  "check.notify.subject": "[Proxmox Forge] [CHECK] - available updates",
+  "check.notify.disabled": "NOTICE: email notifications are disabled by configuration.",
+  "check.notify.failed": "WARNING: check email notification was not accepted; check result unchanged. {reason}",
+  "check.notify.accepted": "Update notification accepted by the local mail transport.",
+  "cli.help.check_notify": "Add --notify to a check command to email confirmed available updates when email is enabled.",
   "check.error.render": "ERROR: could not render update check: {reason}"
 }

@@ -57,11 +57,14 @@ outcome. Successful inspections carry the routine observations above and
 the OS discovery status, installed release, stable major, candidate and
 reason; a failed inspection carries its identity and failure state only.
 `check_records.py` validates and classifies this advisory evidence;
-`ui/check-report.py` renders it once, separating confirmed updates from
-unknown evidence and hook/release notices. Partial evidence yields a
+`workflows/check-output.py` finalizes the snapshot in memory using
+`ui/check_report.py` for console and (when explicitly requested) email,
+separating confirmed updates from unknown evidence and hook/release notices. Partial evidence yields a
 nonzero exit status without discarding other confirmed targets. These
 are ephemeral advisory observations, not `result_target` records or a
 second persisted results model.
 
-CHK03–CHK04 will supply notification and scheduling. There is no persistent
-discovery cache and no change to existing update result/history records.
+CHK03 optionally emails the same validated snapshot through the shared
+root-mail transport when confirmed updates exist. CHK04 will supply
+scheduling. There is no persistent discovery cache and no change to
+existing update result/history records.
