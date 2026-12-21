@@ -1,6 +1,6 @@
 # Changelog
 
-Changes to Forge are recorded here. Versions use semantic versioning and immutable annotated Git tags. A prepared version heading becomes a published version only when its matching tag exists. See the [release workflow](README.md#release-workflow).
+Changes to Forge are recorded here. Versions use semantic versioning and immutable annotated Git tags. A prepared version heading becomes a published version only when its matching tag exists. See the [release workflow](MAINTAINERS.md#release-workflow).
 
 ## [Unreleased]
 
