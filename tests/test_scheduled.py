@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""F121: unattended updates select only explicitly authorized VMIDs."""
+"""F121/CHK04: independently opt-in update and advisory-check scheduling."""
 
+import configparser
 import unittest
 from pathlib import Path
 
@@ -14,6 +15,43 @@ class ScheduledTimerTests(unittest.TestCase):
         self.assertIn("OnCalendar=Sat *-*-* 04:00:00 Europe/Madrid", timer)
         self.assertIn("Persistent=false", timer)
         self.assertNotIn("Persistent=true", timer)
+
+
+class CheckTimerTests(unittest.TestCase):
+    def read_unit(self, name):
+        unit = configparser.ConfigParser(interpolation=None)
+        unit.optionxform = str
+        unit.read(Path(__file__).resolve().parents[1] / "systemd" / name)
+        return unit
+
+    def test_check_timer_owns_a_separate_daily_schedule(self):
+        timer = self.read_unit("proxmox-forge-check.timer")
+        self.assertEqual(timer["Timer"]["Unit"], "proxmox-forge-check.service")
+        self.assertEqual(timer["Timer"]["OnCalendar"], "*-*-* 08:00:00 Europe/Madrid")
+        self.assertEqual(timer["Timer"]["Persistent"], "false")
+        self.assertEqual(timer["Install"]["WantedBy"], "timers.target")
+        self.assertNotIn("proxmox-forge-update", str(dict(timer["Timer"])))
+        update = self.read_unit("proxmox-forge-update.timer")
+        self.assertEqual(update["Timer"]["Unit"], "proxmox-forge-update.service")
+
+    def test_service_is_unattended_oneshot_check_not_an_update(self):
+        unit = self.read_unit("proxmox-forge-check.service")
+        service = unit["Service"]
+        self.assertEqual(service["ExecStart"], "/opt/proxmox-forge/forge check all --notify")
+        self.assertEqual(service["Type"], "oneshot")
+        self.assertEqual(service["User"], "root")
+        self.assertEqual(service["WorkingDirectory"], "/opt/proxmox-forge")
+        self.assertEqual(service["TimeoutStartSec"], "0")
+        self.assertEqual(service["StandardInput"], "null")
+        self.assertEqual(service["StandardOutput"], "journal")
+        self.assertEqual(service["StandardError"], "journal")
+        self.assertNotIn("Install", unit)
+        self.assertNotIn("ExecStartPre", service)
+        self.assertNotIn("ExecStartPost", service)
+        self.assertNotIn("SuccessExitStatus", service)
+        self.assertNotIn("Restart", service)
+        self.assertIn("network-online.target", unit["Unit"]["Wants"])
+        self.assertIn("pve-cluster.service", unit["Unit"]["After"])
 
 
 class ScheduledUpdateTests(unittest.TestCase):

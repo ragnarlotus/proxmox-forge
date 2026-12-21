@@ -1,13 +1,17 @@
-# Optional Forge scheduled updates (F121)
+# Optional Forge scheduling (F121 and CHK04)
 
-Scheduled update messages and optional root-mail notifications use the same
-validated `LANGUAGE=en|es` setting from `forge.conf`. Scheduled technical logs
-and machine-readable result fields remain language-independent.
+The versioned templates are shipped **disabled**. Updating the checkout
+does not copy or activate them. The administrator must explicitly install
+and enable the desired timer. The [authorized-update timer](#authorization)
+and the [daily advisory-check timer](#daily-advisory-check-and-notifications-chk04)
+are independent; enabling one does not enable the other.
 
-The systemd units are templates shipped **disabled** in the Git repository.
-Updating the checkout does not copy or activate them. There is no scheduled
-run unless an administrator explicitly installs/enables the timer **and**
-configures at least one authorized target in local `forge.conf`.
+Scheduled messages and optional root-mail notifications use the same
+validated `LANGUAGE=en|es` setting from `forge.conf`. Technical logs and
+machine-readable result fields remain language-independent.
+
+Scheduled **updates** additionally require at least one independently authorized
+target in local `forge.conf`. Advisory checks have no installation authority.
 
 ## Authorization
 
@@ -76,3 +80,110 @@ These options neither activate the timer nor authorize additional targets.
 
 Do not force-stop an update merely to disconnect: the systemd service is
 independent of SSH, but stopping the service can interrupt it.
+
+## Daily advisory check and notifications (CHK04)
+
+The separate `proxmox-forge-check.service` is a root, noninteractive oneshot
+service that runs exactly:
+
+```bash
+forge check all --notify
+```
+
+It uses the same automatic check scope as the manual command: `UPDATE_HOST`,
+`UPDATE_STOPPED_LXC`, `EXCLUDE` and enabled discovery stages. In particular,
+if stopped guests are included by configuration, they can be started temporarily
+and must be restored to stopped state. The scheduled update allowlist
+(`SCHEDULED_UPDATE_HOST` and `SCHEDULED_UPDATE_LXC`) does not apply to checks
+and is not modified. The check never installs updates, executes update hooks,
+requests OS/resource authorization, creates backups, enables the update timer
+or self-updates Forge.
+
+The default check schedule is **every day at 08:00 Europe/Madrid**, with the
+explicit timezone preserving local clock time across daylight-saving changes.
+The timer is independent of the Saturday maintenance window. As with the update
+timer, `Persistent=false` means missed occurrences during downtime are not
+replayed. Both services use Forge's existing global non-blocking lock. If
+another Forge command is active, the check exits nonzero without inspecting
+targets or sending mail; there is no automatic retry after lock contention.
+The next timer occurrence remains scheduled.
+
+### Install the check units and enable the timer
+
+For a fresh installation, after updating the Forge checkout, verify that
+the effective configuration has `EMAIL_NOTIFICATIONS=true` to receive
+availability emails. This setting is not required merely to run checks.
+Install the new unit files (review any existing local units first rather than
+overwriting customizations):
+
+```bash
+install -m 0644 /opt/proxmox-forge/systemd/proxmox-forge-check.service /etc/systemd/system/ &&
+install -m 0644 /opt/proxmox-forge/systemd/proxmox-forge-check.timer /etc/systemd/system/ &&
+systemctl daemon-reload &&
+systemd-analyze verify /etc/systemd/system/proxmox-forge-check.service /etc/systemd/system/proxmox-forge-check.timer &&
+systemd-analyze calendar '*-*-* 08:00:00 Europe/Madrid' &&
+systemctl enable --now proxmox-forge-check.timer &&
+systemctl list-timers --all --no-pager proxmox-forge-check.timer
+```
+
+Only the timer is enabled; the service is not independently enabled.
+Installing the checkout or running `forge self-update` never installs or
+enables either unit.
+
+### Change the check schedule
+
+Use a local timer drop-in rather than modifying the tracked source or the
+installed vendor template:
+
+```bash
+SYSTEMD_EDITOR=joe systemctl edit proxmox-forge-check.timer
+```
+
+For example, to check every morning at 07:30 Madrid time, enter:
+
+```ini
+[Timer]
+OnCalendar=
+OnCalendar=*-*-* 07:30:00 Europe/Madrid
+```
+
+The empty assignment clears the inherited calendar; without it systemd
+would retain both schedules. Validate the new expression with
+`systemd-analyze calendar '*-*-* 07:30:00 Europe/Madrid'`. If the timer is
+already enabled and running, reload and restart **only the check timer**:
+
+```bash
+systemctl daemon-reload &&
+systemctl restart proxmox-forge-check.timer &&
+systemctl list-timers --all --no-pager proxmox-forge-check.timer
+```
+
+### Test and inspect a check service run
+
+Do not wait until the next scheduled occurrence to test email delivery.
+Start the installed service directly and inspect its journal:
+
+```bash
+systemctl start proxmox-forge-check.service
+journalctl -u proxmox-forge-check.service -n 100 --no-pager
+```
+
+The same `--notify` policy applies: exactly one availability email only
+when confirmed updates exist and mail is enabled, including any incomplete
+report warnings. A successful local mail submission is not verified inbox
+delivery. A check with incomplete observations remains nonzero (systemd
+reports a failed service) even if an email was successfully submitted. A
+warning-only or no-update check does not send mail; a mail submission
+failure is a journal warning, not a change to the check result. The
+`NOTIFY_MANUAL` and `NOTIFY_SCHEDULED` update-result policies do not govern
+the check. See [check notification semantics](../lib/cli/README.md#availability-notifications-chk03).
+
+There is no update-history entry for a check. The service output and exit
+status are in the systemd journal. To prevent future scheduled checks:
+
+```bash
+systemctl disable --now proxmox-forge-check.timer
+```
+
+Disabling the timer does not force-stop a running check. Allow an active
+inspection to finish so any initially stopped guest is restored.

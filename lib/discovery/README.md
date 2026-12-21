@@ -65,6 +65,6 @@ are ephemeral advisory observations, not `result_target` records or a
 second persisted results model.
 
 CHK03 optionally emails the same validated snapshot through the shared
-root-mail transport when confirmed updates exist. CHK04 will supply
-scheduling. There is no persistent discovery cache and no change to
-existing update result/history records.
+root-mail transport when confirmed updates exist. CHK04 supplies optional
+daily systemd scheduling using the same check command. There is no persistent
+discovery cache and no change to existing update result/history records.

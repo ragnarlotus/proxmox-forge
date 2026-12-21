@@ -129,8 +129,11 @@ See [LXC updates](../lxc/README.md) and [bulk workflows](../workflows/README.md)
 
 Scheduled updates require their own explicit authorization and never widen
 scope based on manual settings. Empty scheduled settings authorize nothing.
-The systemd timer is neither installed nor enabled automatically. See
-[scheduled execution](../../systemd/README.md). Manual persistent sessions
+Neither systemd timer is installed or enabled automatically. The independent
+[daily check timer](../../systemd/README.md#daily-advisory-check-and-notifications-chk04)
+uses automatic check scope, not the scheduled update allowlist. Its local
+calendar is configured through systemd rather than a new Forge setting.
+See [scheduled execution](../../systemd/README.md). Manual persistent sessions
 can be reattached with `forge back`; unsupported persistence aborts before
 updates. Scheduled updates and other CLI commands do not use tmux.
 
