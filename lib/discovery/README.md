@@ -1,4 +1,4 @@
-# Advisory update discovery (CHK01–CHK02)
+# Advisory update discovery (CHK01–CHK04)
 
 Shared sourced helpers observe selected, running targets. The runtime owner
 validates configuration and selection, holds the global lock, and owns the

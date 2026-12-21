@@ -2,12 +2,13 @@
 
 **Reliable Update Orchestration for Proxmox VE**
 
-Forge is a Bash-based update orchestrator for a local **Proxmox VE 9 / Debian 13** host and its LXC containers. It updates and verifies systems, creates recovery backups, and reports real failures without hiding them behind a successful rollback.
+Forge is a Bash-based update orchestrator for a local **Proxmox VE 9 / Debian 13** host and its LXC containers. It discovers available updates, updates and verifies systems, creates recovery backups, and reports real failures without hiding them behind a successful rollback.
 
 The [feature checklist](FEATURE_CHECKLIST.md) tracks implemented capabilities, acceptance status and future work. The [changelog](CHANGELOG.md) records changes grouped by Git version.
 
 ## Current capabilities
 
+- **Advisory update discovery:** standalone checks for pending host/LXC package upgrades, application updates and Debian release candidates, with separate warnings for incomplete evidence and no update installation.
 - **Host and LXC updates:** APT package updates, Community Scripts application updaters (`/usr/bin/update`), optional per-LXC hooks and `apt-get autoremove`.
 - **LXC distribution migration:** manual adjacent Debian release upgrades on reviewed paths, explicit per-target consent, installer compatibility evidence, final APT validation and full same-run backup/recovery coverage. See [distribution release upgrades](lib/lxc/os/README.md); disposable-guest migration, refusal and automatic recovery verified; broader combined-output acceptance is pending.
 - **Selection and lifecycle:** running LXCs and optionally stopped LXCs in automatic runs; one or several explicit VMIDs/hostnames in a single command (including stopped LXCs with temporary startup and original-state restoration); exclusions and scheduled allowlists.
@@ -20,7 +21,22 @@ The [feature checklist](FEATURE_CHECKLIST.md) tracks implemented capabilities, a
 - **Automation and notifications:** independent opt-in systemd timers for authorized updates and daily availability checks (disabled until installed/enabled), with configurable root-mail notifications through existing Proxmox mail routing.
 - **Tests:** automated unit/integration regression tests in `tests/`, executed through GitHub Actions, alongside selected real-host acceptance checks.
 
-The approved update-discovery roadmap (CHK01–CHK04) adds advisory availability checks and optional notification-only scheduling. CHK01 shares the internal detection logic; CHK02 exposes `forge check all`, `forge host check`, `forge lxc check all` and `forge lxc check TARGET [TARGET...]`. These commands report only confirmed pending updates, plus separate warnings, without installing anything. See the [CLI reference](lib/cli/README.md#checking-available-updates). CHK03 adds optional `--notify` to send one consolidated availability report through existing Proxmox root-mail routing, only when confirmed updates exist and `EMAIL_NOTIFICATIONS=true`. CHK04 ships separate opt-in [daily check service/timer templates](systemd/README.md#daily-advisory-check-and-notifications-chk04), which run `forge check all --notify` without authorizing updates. Forge does not provide CVE reporting, per-package selection or an exact pre-authorized update plan.
+## Checking available updates
+
+Inspect all eligible targets or select the host or specific containers:
+
+```bash
+forge check all
+forge host check
+forge lxc check all
+forge lxc check 103 105
+```
+
+Checks reuse the same discovery probes as update preflight. The report lists only targets with confirmed pending updates and shows unavailable evidence separately. An incomplete check returns a nonzero exit status even when it reports confirmed updates. Debian release candidates are advisory; migration compatibility and recovery prerequisites are evaluated only in the protected update workflow.
+
+Append `--notify` to any check command to send one consolidated availability email when confirmed updates exist and `EMAIL_NOTIFICATIONS=true`. The independent, opt-in [daily check service and timer](systemd/README.md#daily-advisory-check-and-notifications-chk04) run `forge check all --notify` without authorizing or installing updates. The calendar defaults to 08:00 Europe/Madrid and can be overridden locally. See the [CLI reference](lib/cli/README.md#checking-available-updates) for scope, report and exit-status details.
+
+Forge does not provide CVE reporting, per-package selection or an exact pre-authorized update plan.
 
 Not currently supported: QEMU VM updates, remote/SSH host updates, cluster orchestration, a Web UI, automatic Proxmox host rollback/reboot, or arbitrary host-level hooks (LXC phased hooks are supported).
 
