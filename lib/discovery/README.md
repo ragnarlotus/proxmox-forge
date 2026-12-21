@@ -1,4 +1,4 @@
-# Advisory update discovery (CHK01)
+# Advisory update discovery (CHK01–CHK02)
 
 Shared sourced helpers observe selected, running targets. The runtime owner
 validates configuration and selection, holds the global lock, and owns the
@@ -41,7 +41,27 @@ selected guest, with an in-memory stable reference reused for the batch.
 Migration compatibility/recovery/authorization remain in the OS planner,
 not in discovery. A candidate is not an executable migration plan.
 
-CHK02 will own target iteration, stopped-guest lifecycle and public CLI
-presentation; CHK03–CHK04 will supply notification and scheduling. There is
-no public check command yet, no persistent discovery cache and no change to
-existing update result/history records.
+## Standalone check workflow (CHK02)
+
+The [check commands](../cli/README.md#checking-available-updates) use
+`workflows/check.sh` to validate and resolve the complete scope, inspect
+the host and selected guests serially, and restore initially stopped
+guests using the same lifecycle helper (`lxc/checks/inspection.sh`) as
+resource preflight. It retains a single in-memory snapshot; if restoration
+fails it stops inspecting further guests and retries cleanup on exit.
+The existing run-local definition cache and stable-reference observation
+are shared within the run and discarded on exit.
+
+Each `check_target` record identifies a host or VMID/name and inspection
+outcome. Successful inspections carry the routine observations above and
+the OS discovery status, installed release, stable major, candidate and
+reason; a failed inspection carries its identity and failure state only.
+`check_records.py` validates and classifies this advisory evidence;
+`ui/check-report.py` renders it once, separating confirmed updates from
+unknown evidence and hook/release notices. Partial evidence yields a
+nonzero exit status without discarding other confirmed targets. These
+are ephemeral advisory observations, not `result_target` records or a
+second persisted results model.
+
+CHK03–CHK04 will supply notification and scheduling. There is no persistent
+discovery cache and no change to existing update result/history records.

@@ -130,6 +130,7 @@ class ResourcePlanTests(unittest.TestCase):
         self.script = resources / "plan.sh"
         self.script.symlink_to(ROOT / "lib/lxc/resources/plan.sh")
         (lxc / "checks/readiness.sh").symlink_to(ROOT / "lib/lxc/checks/readiness.sh")
+        (lxc / "checks/inspection.sh").symlink_to(ROOT / "lib/lxc/checks/inspection.sh")
         (lxc.parent / "i18n").symlink_to(ROOT / "lib/i18n")
         (lxc.parent / "ui").symlink_to(ROOT / "lib/ui")
         (lxc.parent / "config").symlink_to(ROOT / "lib/config")

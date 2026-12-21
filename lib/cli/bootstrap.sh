@@ -61,7 +61,7 @@ check_persistent_frontend() {
 
 load_cli_config() {
   case "${1:-}" in
-    validate-config|show-config|status|history|host|lxc)
+    validate-config|show-config|status|history|host|lxc|check)
       config_get_files "$CONFIG_FILE" "$LOCAL_CONFIG_FILE" || exit 1
       export FORGE_LANGUAGE="${CONFIG[LANGUAGE]}"
       write_runtime_state

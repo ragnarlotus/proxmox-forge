@@ -7,6 +7,10 @@ forge show-config
 forge status [--json]
 forge history [RUN_ID] [--json]
 forge host update
+forge host check
+forge lxc check TARGET [TARGET...]
+forge lxc check all
+forge check all
 forge lxc list-targets
 forge lxc update TARGET [TARGET...]
 forge lxc update all
@@ -18,7 +22,7 @@ forge back
 forge help
 ```
 
-`forge -h` and `forge --help` are aliases for `forge help`. Every command first verifies the tracked defaults against the installed Git commit. System-update and configuration/history commands load validated merged configuration; help, version reporting and explicit self-update remain available independently of invalid local overrides. See [Configuration](../config/README.md).
+`forge -h` and `forge --help` are aliases for `forge help`. Every command first verifies the tracked defaults against the installed Git commit. System-update, advisory-check and configuration/history commands load validated merged configuration; help, version reporting and explicit self-update remain available independently of invalid local overrides. See [Configuration](../config/README.md).
 
 `TARGET` may be either:
 
@@ -104,6 +108,45 @@ To see the original verbose output for one invocation, run
 The mode is also carried into the F131 tmux worker. Non-interactive output and
 scheduled updates retain the existing full output without the dashboard.
 The display does not run an update again and never replaces `forge history`.
+
+## Checking available updates
+
+| Command | Scope |
+| --- | --- |
+| `forge check all` | Enabled Proxmox host, then eligible LXCs |
+| `forge host check` | Proxmox host only; requires `UPDATE_HOST=true` |
+| `forge lxc check all` | Eligible LXCs only |
+| `forge lxc check TARGET [TARGET...]` | Exact requested VMIDs or hostnames, in argument order |
+
+Automatic LXC selection matches `forge lxc list-targets`, respecting
+`UPDATE_STOPPED_LXC` and `EXCLUDE`. Explicit selection ignores those filters
+and permits stopped guests; invalid, ambiguous, duplicate or template
+targets prevent all inspection. An initially stopped guest is temporarily
+started, checked for readiness and shut down again before moving to the
+next guest. The selected identity and state are revalidated before inspection.
+
+Checks refresh APT metadata, simulate package operations and inspect
+application/release availability without installing or removing anything.
+They respect `UPDATE_LXC_PACKAGES`, `UPDATE_LXC_APPLICATION` and `RUN_HOOKS`;
+the preflight skip conditions do not suppress independent discovery.
+Only targets with confirmed package upgrades, application updates or an
+adjacent Debian release candidate enter the table. Candidate counts are
+not installed-package results. A release candidate requires separate
+migration compatibility review and authorization during an actual update.
+Unknown evidence and configured unconditional hooks appear separately as
+warnings; configured hooks do not establish an available update.
+
+Exit status is zero for a completed check (with or without available
+updates), nonzero for invalid scope, incomplete observations, failed
+startup/restoration or report errors. Known unsupported release discovery
+and configured hooks are warnings, not check failures. Known positive
+observations are retained in a partially completed report where inspection
+and state restoration succeeded.
+
+Checks take the global lock but do not invoke update preflight authorization,
+backups, resource changes, hooks, health scripts, self-update, persistent
+sessions, update history or mail. Check-only notification and scheduling
+are separate roadmap items. See [shared discovery](../discovery/README.md).
 
 ## `forge host update`
 

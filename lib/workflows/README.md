@@ -1,8 +1,16 @@
-# Bulk update workflow
+# Update and advisory-check workflows
 
 ## Internal composition
 
 `prepare-lxc.sh` is sourced by the CLI and owns scope preparation and resource authorization before dispatch. `update-all.sh` is the guarded bulk coordinator and sources four transaction libraries from `update-all/`: `scope.sh` (selection, inventory and authorization revalidation), `preflight.sh` (capacity and recovery protection), `execute.sh` (serial host/LXC execution), and `results.sh` (one final inventory and shared result handoffs). The coordinator owns the stage order and exit trap. These modules are not separate public commands. See [internal architecture](../README.md).
+
+## Advisory update checks (CHK02)
+
+`check.sh` owns the non-installing check workflow: shared selection,
+live identity/state revalidation, host-first serial inspection, restoration
+of initially stopped guests and a single advisory report. It never routes
+into a protected update transaction. See [shared discovery](../discovery/README.md)
+and [CLI scope and exit semantics](../cli/README.md#checking-available-updates).
 
 ## Bulk-update failure model
 

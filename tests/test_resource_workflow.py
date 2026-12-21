@@ -29,7 +29,7 @@ class ResourceWorkflowTests(unittest.TestCase):
             "lib/workflows/prepare-lxc.sh",
             "lib/config/load.sh", "lib/config/validate.sh",
             "lib/runtime/require-context.sh", "lib/runtime/persistent.sh",
-            "lib/runtime/persistent-worker.sh", "lib/lxc/resources/plan.sh", "lib/lxc/checks/readiness.sh",
+            "lib/runtime/persistent-worker.sh", "lib/lxc/resources/plan.sh", "lib/lxc/checks/readiness.sh", "lib/lxc/checks/inspection.sh",
             "lib/lxc/resources/decisions.sh", "lib/lxc/targets/target-records.sh",
             "lib/lxc/os/plan.sh", "lib/lxc/os/discovery.sh", "lib/runtime/record-fields.sh",
             "lib/lxc/targets/exclusions.sh", "lib/logging/init.sh",

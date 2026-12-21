@@ -87,7 +87,7 @@ read_runtime_handoff() {
 prepare_definition_cache() {
   local needed=false cache_id entry
   case "${1:-}:${2:-}" in
-    lxc:update|update:all|update:scheduled) needed=true ;;
+    lxc:update|update:all|update:scheduled|lxc:check|check:all) needed=true ;;
   esac
   [[ "$needed" == true || -e "$RUN_CACHE_ROOT" || -L "$RUN_CACHE_ROOT" ]] || return 0
   [[ ! -L "$RUN_CACHE_ROOT" ]] || fail "unsafe Forge runtime cache directory"
@@ -124,7 +124,7 @@ prepare_definition_cache() {
 }
 
 cleanup_run_state() {
-  local exit_code=$?
+  local exit_code="${1:-$?}"
   finish_run_log "$exit_code"
   if [[ -n "$run_cache_dir" ]]; then
     rm -rf -- "$run_cache_dir" || printf 'WARNING: could not remove Forge definition cache\n' >&2

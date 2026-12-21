@@ -29,6 +29,11 @@ run_history() {
   python3 "$HISTORY_SCRIPT" "$mode" "${CONFIG[LOG_DIR]}" "$fqdn" "$@"
 }
 
+run_check() {
+  source "$FORGE_DIR/lib/workflows/check.sh" || fail "could not load check workflow"
+  forge_check_run "$@"
+}
+
 main() {
   local command="${1:-}" target_record
 
@@ -58,7 +63,11 @@ main() {
       run_history history "${@:2}"
       ;;
     host)
-      [[ $# -eq 2 && "$2" == update ]] || fail "usage: forge host update"
+      [[ $# -eq 2 && ( "$2" == update || "$2" == check ) ]] || fail "usage: forge host update|check"
+      if [[ "$2" == check ]]; then
+        run_check host
+        return $?
+      fi
       [[ -r "$HOST_UPDATE_SCRIPT" ]] || fail "host update workflow is not readable: $HOST_UPDATE_SCRIPT"
       if [[ "${FORGE_UI_UNIFIED:-}" == true ]]; then
         printf 'preflight=complete\n'
@@ -72,6 +81,15 @@ main() {
           [[ -r "$LXC_LIST_TARGETS_SCRIPT" ]] || fail "LXC target-list helper is not readable: $LXC_LIST_TARGETS_SCRIPT"
           ensure_lxc_environment
           bash "$LXC_LIST_TARGETS_SCRIPT" "${CONFIG[UPDATE_STOPPED_LXC]}" "${CONFIG[EXCLUDE]}"
+          ;;
+        check)
+          [[ $# -ge 3 ]] || fail "usage: forge lxc check TARGET [TARGET...]|all"
+          if [[ "$3" == all ]]; then
+            [[ $# -eq 3 ]] || fail "'all' cannot be combined with explicit LXC targets"
+            run_check lxc
+          else
+            run_check selected "${@:3}"
+          fi
           ;;
         update)
           [[ $# -ge 3 ]] || fail "usage: forge lxc update TARGET [TARGET...]|all"
@@ -90,7 +108,7 @@ main() {
           fi
           ;;
         *)
-          fail "usage: forge lxc list-targets | forge lxc update TARGET [TARGET...]|all"
+          fail "usage: forge lxc list-targets | forge lxc update|check TARGET [TARGET...]|all"
           ;;
       esac
       ;;
@@ -105,6 +123,10 @@ main() {
       source "$FORGE_DIR/lib/version.sh" || fail "version helper is unavailable"
       target_record="$(forge_git_version "$FORGE_DIR" HEAD)" || fail "cannot describe installed Forge revision"
       printf 'Forge %s\n' "$target_record"
+      ;;
+    check)
+      [[ $# -eq 2 && "$2" == all ]] || fail "usage: forge check all"
+      run_check all
       ;;
     update)
       [[ $# -eq 2 && ( "$2" == all || "$2" == scheduled ) ]] ||
