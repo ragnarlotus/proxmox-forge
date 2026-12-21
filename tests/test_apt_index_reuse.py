@@ -46,6 +46,8 @@ class AptIndexReuseTests(unittest.TestCase):
         (self.root / "lib/results").symlink_to(ROOT / "lib/results")
         (self.root / "lib/runtime").symlink_to(ROOT / "lib/runtime")
         (self.root / "lib/applications").symlink_to(ROOT / "lib/applications")
+        (self.root / "lib/discovery").symlink_to(ROOT / "lib/discovery")
+        (self.root / "lib/lxc").symlink_to(ROOT / "lib/lxc")
         (preflight / "update-availability.sh").symlink_to(ROOT / "lib/preflight/update-availability.sh")
         self.bin = self.root / "bin"
         self.bin.mkdir()
@@ -172,6 +174,21 @@ esac
         token = result.stdout.strip().split("=", 1)[1]
         result = self.invoke(self.packages, "111", "apt", token)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.updates(), ["-o APT::Update::Error-Mode=any update"])
+
+
+    def test_report_collects_package_and_application_evidence_with_one_refresh(self):
+        result = subprocess.run(
+            ["bash", "-uc", 'source "$1"; shift; forge_discover_routine_report "$@"',
+             "_", str(self.root / "lib/discovery/routine.sh"),
+             "111", "true", "true", "false", str(self.root / "hooks"),
+             "official true false debian"],
+            env=self.env, text=True, capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        row = dict(field.split("=", 1) for field in result.stdout.split())
+        self.assertEqual(row["package_status"], "pending")
+        self.assertEqual(row["apt_upgraded"], "1")
+        self.assertEqual(row["application_status"], "unknown")
         self.assertEqual(self.updates(), ["-o APT::Update::Error-Mode=any update"])
 
 

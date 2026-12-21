@@ -324,7 +324,7 @@ def guest(vmid, *args, timeout=30):
     return command(["pct", "exec", vmid, "--", *args], timeout).strip()
 
 
-def package_state(vmid, status, package=None):
+def package_state(vmid, status, package=None, candidate=None):
     # The coordinator has already refreshed and simulated APT when enabled.
     # No second refresh for the common current case. For an application-only
     # condition, inspect the actual application package rather than treating
@@ -345,10 +345,21 @@ def package_state(vmid, status, package=None):
                            output, re.M)
     if len(summaries) != 1:
         return UNKNOWN
-    return PENDING if any(int(n) for n in summaries[0]) or re.search(r"^(Inst|Remv|Conf) ", output, re.M) else CURRENT
+    pending = any(int(n) for n in summaries[0]) or re.search(r"^(Inst|Remv|Conf) ", output, re.M)
+    if pending and candidate is not None:
+        # Use the same package-specific simulation, not an extra policy or
+        # upstream query. Only an unambiguous upgrade of the app itself
+        # establishes its candidate; dependency-only changes do not.
+        versions = re.findall(r"^Inst " + re.escape(package)
+                              + r"(?::[a-z0-9-]+)? \[[^\]\n]+\] \(([^ \n)]+)", output, re.M)
+        if len(versions) == 1 and re.fullmatch(r"v?[0-9][A-Za-z0-9._+~:-]{0,127}", versions[0]):
+            candidate["version"] = versions[0]
+        elif int(summaries[0][0]) == 0:
+            return UNKNOWN
+    return PENDING if pending else CURRENT
 
 
-def pihole_state(vmid, observation=None):
+def pihole_state(vmid, observation=None, candidate=None):
     # Pi-hole's own updatechecker refreshes version metadata only. Do not run
     # pihole -up --check-only: its update script can install dependencies first.
     # Require a fresh cache with all three stable branches and version pairs.
@@ -379,6 +390,8 @@ def pihole_state(vmid, observation=None):
             states.append(UNKNOWN)
         else:
             states.append(CURRENT if clean(local) == clean(remote) else PENDING)
+            if component == "CORE" and candidate is not None and clean(local) != clean(remote):
+                candidate["version"] = remote
     return combine(states)
 
 
@@ -388,7 +401,7 @@ def combine(states):
     return UNKNOWN if UNKNOWN in states else CURRENT
 
 
-def plex_state(vmid, status, observation=None):
+def plex_state(vmid, status, observation=None, candidate=None):
     # The reviewed Plex updater also migrates old APT sources and removes
     # plexupdate. Inspect those guards before deciding that APT suffices.
     layout = guest(vmid, "sh", "-c",
@@ -398,7 +411,7 @@ def plex_state(vmid, status, observation=None):
                    'echo migration; else '
                    'sed -n "s/^URIs: //p" /etc/apt/sources.list.d/plexmediaserver.sources; fi')
     if layout == "migration" or "downloads.plex.tv/repo/deb" in layout:
-        return PENDING
+        return UNKNOWN if candidate is not None else PENDING
     if layout.rstrip("/") != "https://repo.plex.tv/deb":
         return UNKNOWN
     installed = guest(vmid, "dpkg-query", "-W",
@@ -408,10 +421,10 @@ def plex_state(vmid, status, observation=None):
         return UNKNOWN
     if observation is not None:
         observation.update(kind="probe", version=version)
-    return package_state(vmid, status, "plexmediaserver")
+    return package_state(vmid, status, "plexmediaserver", candidate)
 
 
-def wireguard_state(vmid, script, status, observation=None):
+def wireguard_state(vmid, script, status, observation=None, candidate=None):
     if observation is not None:
         observation.update(kind="probe", version="-")
     if function_body(script, "update_deb_based") != REVIEWED_BODIES["wireguard_deb"]:
@@ -421,9 +434,9 @@ def wireguard_state(vmid, script, status, observation=None):
                    'if ! command -v git >/dev/null; then echo dependency; '
                    'elif [ -d /etc/wgdashboard ]; then echo dashboard; else echo packages; fi')
     if layout == "dependency":
-        return PENDING
+        return UNKNOWN if candidate is not None else PENDING
     if layout == "packages":
-        return package_state(vmid, status, "wireguard")
+        return package_state(vmid, status, "wireguard", candidate)
     if layout != "dashboard":
         return UNKNOWN
     # WGDashboard's updater pulls the GitHub latest release tag. Inspect its
@@ -451,10 +464,10 @@ def wireguard_state(vmid, script, status, observation=None):
         return PENDING
     if observation is not None:
         observation.update(kind="probe", version=tag)
-    return package_state(vmid, status, "wireguard")
+    return package_state(vmid, status, "wireguard", {} if candidate is not None else None)
 
 
-def inspect_reviewed(vmid, slug, script, package_status, observation=None):
+def inspect_reviewed(vmid, slug, script, package_status, observation=None, candidate=None):
     expected = REVIEWED_BODIES.get(slug)
     if not expected or slug in ("wireguard_deb", "wgdashboard"):
         return None
@@ -465,18 +478,18 @@ def inspect_reviewed(vmid, slug, script, package_status, observation=None):
         return package_state(vmid, package_status)
     if slug == "audiobookshelf":
         guest(vmid, "test", "-f", "/etc/default/audiobookshelf")
-        return package_state(vmid, package_status, "audiobookshelf")
+        return package_state(vmid, package_status, "audiobookshelf", candidate)
     if slug == "plex":
-        return plex_state(vmid, package_status, observation)
+        return plex_state(vmid, package_status, observation, candidate)
     if slug == "pihole":
-        return pihole_state(vmid, observation)
+        return pihole_state(vmid, observation, candidate)
     if slug == "wireguard":
-        return wireguard_state(vmid, script, package_status, observation)
+        return wireguard_state(vmid, script, package_status, observation, candidate)
     return UNKNOWN
 
 
-def inspect(vmid, slug, package_status=None, observation=None, *, script):
-    reviewed = inspect_reviewed(vmid, slug, script, package_status, observation)
+def inspect(vmid, slug, package_status=None, observation=None, *, script, candidate=None):
+    reviewed = inspect_reviewed(vmid, slug, script, package_status, observation, candidate)
     if reviewed is not None:
         return reviewed
     checks, unknown = release_checks(script)
@@ -486,6 +499,7 @@ def inspect(vmid, slug, package_status=None, observation=None, *, script):
     if observation is not None and primary is None:
         # Never substitute a guessed canonical marker for ambiguous checks.
         observation.update(kind="marker", version="-")
+    pending = False
     for app, repo, pin, prefix in checks:
         try:
             if observation is not None and app == primary:
@@ -493,11 +507,25 @@ def inspect(vmid, slug, package_status=None, observation=None, *, script):
             installed = marker(vmid, app)
             if observation is not None and app == primary and installed != "pending":
                 observation.update(kind="marker", version=installed)
-            if installed == "pending" or clean(installed) != clean(latest(repo, pin, prefix)):
+            if installed == "pending":
+                if candidate is None:
+                    pending = True
+                else:
+                    unknown = True
+            else:
+                remote = latest(repo, pin, prefix)
+                if clean(installed) != clean(remote):
+                    pending = True
+                    if candidate is not None and app == primary:
+                        candidate["version"] = remote
+            # The protected update gate needs only the first affirmative
+            # result; a report continues to observe the primary app even
+            # when a dependency was the first pending release.
+            if pending and candidate is None:
                 return PENDING
         except (ValueError, OSError, subprocess.SubprocessError):
             unknown = True
-    return UNKNOWN if unknown else CURRENT
+    return PENDING if pending else UNKNOWN if unknown else CURRENT
 
 
 def installed_version(vmid, slug, script):
@@ -538,26 +566,33 @@ def main():
             return PENDING
         except (ValueError, OSError, subprocess.SubprocessError):
             return UNKNOWN
-    if len(sys.argv) not in (3, 4) or not re.fullmatch(r"[1-9][0-9]*", sys.argv[1]) or not re.fullmatch(r"[a-z0-9_-]+", sys.argv[2]):
+    args = sys.argv[1:]
+    report = args[:1] == ["--report"]
+    if report:
+        args = args[1:]
+    if len(args) not in (2, 3) or not re.fullmatch(r"[1-9][0-9]*", args[0]) or not re.fullmatch(r"[a-z0-9_-]+", args[1]):
         return UNKNOWN
-    status = sys.argv[3] if len(sys.argv) == 4 else "unchecked"
+    status = args[2] if len(args) == 3 else "unchecked"
     if status not in ("0", "1", "2", "unchecked"):
         return UNKNOWN
     observation = {}
+    candidate = {} if report else None
     try:
         # The guarded Bash wrapper supplies the shared definition as data.
         script = sys.stdin.read(1048578)
         if not script.strip() or len(script) > 1048577:
             return UNKNOWN
-        result = inspect(sys.argv[1], sys.argv[2],
+        result = inspect(args[0], args[1],
                          None if status == "unchecked" else int(status), observation,
-                         script=script)
+                         script=script, candidate=candidate)
     except (ValueError, OSError, subprocess.SubprocessError):
         result = UNKNOWN
     # This is supplementary installed-version evidence, not the decision.
     # Preserve it even when the upstream availability query was unsuccessful.
     if observation:
         print(observation["kind"], observation["version"])
+    if report and result == PENDING and candidate.get("version"):
+        print("candidate", candidate["version"])
     return result
 
 

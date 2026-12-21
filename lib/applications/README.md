@@ -9,7 +9,7 @@ Read-only Community Scripts inspection and application metadata are independent 
 | `definitions.sh` | Fetch canonical definitions, apply rename fallback, reuse the private run cache and resolve repository URLs. |
 | `versions.sh` | Observe installed native package/binary versions and release markers. |
 | `releases.py` | Interpret reviewed release/update checks and obtain remote release evidence. |
-| `availability.sh` | Guarded application availability or installed-version-only inspection. |
+| `availability.sh` | Guarded application availability, report evidence or installed-version-only inspection. |
 | `resources.sh` | Guarded extraction of application resource defaults, evaluating only the existing declaration block inside the guest. |
 
 The LXC resource planner sources only launcher inspection. Application availability uses launcher, definition and version libraries; resource discovery uses launcher and definition libraries. The separate `../results/application.sh` observer uses those libraries to compare before/after versions, interpret successful stage log evidence, and publish results. Actual application updates remain guarded stages in `../lxc/update/application.sh`. The owning runtime retains responsibility for cache creation, authenticated handoff and cleanup. See [internal architecture](../README.md) for the relationship with preflight, LXC resources and results.
@@ -35,3 +35,5 @@ The application observer requests metadata only for a verified application versi
 The final table displays the link only for successful LXC updates with verified unequal application versions; if the link is missing it displays `-`. All other targets leave Changelog empty. See [final results table](../ui/README.md#final-results-table).
 
 The OS migration preflight also uses the same canonical definition cache. The `installer-os` metadata mode recognizes simple literal `var_os`/`var_version` header declarations and distinguishes overridable defaults from fixed selectors; complex layouts remain unknown and are never evaluated on the host. See [OS migration policy](../lxc/os/README.md).
+
+CHK01 adds internal report mode to the same guarded application probe. It does not return early merely because a different component is pending: the primary, unambiguous release guard can supply a verified `app_candidate` when its release differs from the installed marker. Reviewed adapters can supply a primary candidate from existing package-specific simulation or Pi-hole Core metadata. A dependency-only change can be pending without an app candidate; missing/ambiguous evidence and maintenance-only updater prerequisites remain unknown in reports. Candidate evidence is advisory and not an observed installed-version change. The original availability and version-only modes keep their exit/metadata contracts and early-exit behavior.

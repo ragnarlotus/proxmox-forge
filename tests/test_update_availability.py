@@ -29,6 +29,7 @@ class AvailabilityTests(unittest.TestCase):
         self.hooks = self.root / "hooks"
         self.preflight = self.root / "preflight"
         self.preflight.mkdir()
+        (self.root / "discovery").symlink_to(ROOT / "lib/discovery")
         apt = self.root / "apt"
         apt.mkdir()
         applications = self.root / "applications"
@@ -67,6 +68,51 @@ class AvailabilityTests(unittest.TestCase):
             capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout.strip(), calls.read_text().splitlines() if calls.exists() else []
+
+    def report(self, packages=True, application=True, hooks=True, package_status=0,
+               app_status=0, metadata="app_slug=trek app_version=1.0 app_candidate=2.0",
+               apt_metadata="apt_upgraded=3 apt_installed=1 apt_removed=0 apt_kept=2"):
+        calls = self.root / "calls"
+        calls.unlink(missing_ok=True)
+        result = subprocess.run(
+            ["bash", "-uc", 'source "$1"; shift; forge_discover_routine_report "$@"',
+             "_", str(self.root / "discovery/routine.sh"), "111", str(packages).lower(),
+             str(application).lower(), str(hooks).lower(), str(self.hooks)],
+            env={**self.env, "TEST_PACKAGE_STATUS": str(package_status),
+                 "TEST_APPLICATION_STATUS": str(app_status), "TEST_APP_METADATA": metadata,
+                 "TEST_APT_METADATA": apt_metadata}, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return dict(field.split("=", 1) for field in result.stdout.split()), (
+            calls.read_text().splitlines() if calls.exists() else [])
+
+    def test_report_observes_both_conditions_even_with_unconditional_hooks(self):
+        hooks = self.hooks / "111" / "update"
+        hooks.mkdir(parents=True)
+        (hooks / "custom.sh").write_text("exit 99")
+        row, calls = self.report()
+        self.assertEqual(calls, ["package", "application"])
+        self.assertEqual((row["package_status"], row["application_status"], row["hook_status"]),
+                         ("pending", "pending", "required"))
+        self.assertEqual(row["apt_upgraded"], "3")
+        self.assertEqual(row["app_candidate"], "2.0")
+        # The protected gate must still short-circuit before either probe.
+        self.assertEqual(self.gate(True, True), ("hooks", []))
+
+    def test_report_preserves_unknown_and_disabled_conditions(self):
+        row, calls = self.report(package_status=2, app_status=0, apt_metadata="")
+        self.assertEqual(calls, ["package", "application"])
+        self.assertEqual(row["package_status"], "unknown")
+        self.assertNotIn("apt_upgraded", row)
+        self.assertEqual(row["application_status"], "pending")
+        row, calls = self.report(packages=False, application=False, hooks=False)
+        self.assertEqual(calls, [])
+        self.assertEqual(row, {"package_status": "disabled", "application_status": "disabled",
+                               "hook_status": "disabled"})
+        row, _ = self.report(package_status=0, apt_metadata="malformed", app_status=2,
+                             metadata="app_slug=trek app_version=1.0 app_candidate=2.0")
+        self.assertEqual(row["package_status"], "unknown")
+        self.assertEqual(row["application_status"], "unknown")
+        self.assertNotIn("app_candidate", row)
 
     def test_all_condition_combinations_and_unknowns(self):
         for packages, application, ps, aps in itertools.product(
@@ -203,6 +249,19 @@ class ApplicationProbeIntegrationTests(unittest.TestCase):
                     self.assertEqual(reused.returncode, 0, reused.stderr)
                     self.assertEqual(reused.stdout, result.stdout)
                     self.assertEqual(calls.read_text().splitlines(), ["marker"])
+                    calls.unlink()
+                    report = subprocess.run(
+                        ["bash", "-uc", 'source "$1"; shift; forge_discover_routine_report "$@"',
+                         "_", str(ROOT / "lib/discovery/routine.sh"), "111", "false", "true",
+                         "false", str(directory / "hooks"), "official true false trek"],
+                        env={**env, "TEST_VERSION": version, "TEST_OFFLINE": offline},
+                        capture_output=True, text=True, timeout=15)
+                    self.assertEqual(report.returncode, 0, report.stderr)
+                    row = dict(field.split("=", 1) for field in report.stdout.split())
+                    self.assertEqual(row["application_status"], expected)
+                    self.assertEqual(row["app_version"], version)
+                    self.assertEqual(row.get("app_candidate"), "v5.2.2" if expected == "pending" else None)
+                    self.assertEqual(calls.read_text().splitlines(), ["marker"])
             for record, expected in (("absent false false -", "current"),
                                      ("official false false trek", "current"),
                                      ("official true true trek", "unknown"),
@@ -252,6 +311,31 @@ class PackageProbeTests(unittest.TestCase):
                                      "TEST_UPGRADE": upgrade, "TEST_REMOVE": remove},
                                 capture_output=True, text=True)
         return result.returncode, calls.read_text()
+
+    def test_report_uses_same_refresh_and_upgrade_counts_without_autoremove(self):
+        for summary, status, counts in (
+                ("7 upgraded, 2 newly installed, 1 to remove and 3 not upgraded.", 0, "7 2 1 3"),
+                ("0 upgraded, 0 newly installed, 2 to remove and 4 not upgraded.", 1, "0 0 2 4"),
+                ("0 upgraded, 0 newly installed, 0 to remove and 4 not upgraded.", 1, "0 0 0 4"),
+                ("malformed", 2, None)):
+            with self.subTest(summary=summary):
+                calls = self.root / "calls"
+                calls.unlink(missing_ok=True)
+                result = subprocess.run(
+                    ["bash", str(ROOT / "lib/apt/availability.sh"), "111", "report"],
+                    env={**self.env, "TEST_REFRESH": "0", "TEST_AUDIT": "",
+                         "TEST_UPGRADE": summary, "TEST_REMOVE": "unexpected"},
+                    capture_output=True, text=True)
+                self.assertEqual(result.returncode, status, result.stderr)
+                if counts:
+                    row = dict(field.split("=", 1) for field in result.stdout.split())
+                    self.assertEqual(" ".join(row[key] for key in
+                                              ("apt_upgraded", "apt_installed", "apt_removed", "apt_kept")), counts)
+                else:
+                    self.assertEqual(result.stdout, "")
+                self.assertEqual(calls.read_text().count("APT::Update::Error-Mode=any update"), 1)
+                self.assertEqual(calls.read_text().count("apt-get -s dist-upgrade"), 1)
+                self.assertNotIn("autoremove", calls.read_text())
 
     def test_held_only_is_no_change_and_only_simulations_run(self):
         rc, calls = self.probe()
@@ -324,6 +408,43 @@ class ReleaseProbeTests(unittest.TestCase):
             observed = {}
             self.assertEqual(releases.inspect("111", "app", observation=observed, script=script), releases.UNKNOWN)
             self.assertEqual(observed, {"kind": "marker", "version": "1.2.2"})
+
+    def test_report_observes_primary_even_when_dependency_is_pending(self):
+        script = ('if check_for_gh_release "dependency" "org/dep"; then\n'
+                  'if check_for_gh_release "app" "org/app"; then')
+        observation, candidate = {}, {}
+        with patch.object(releases, "marker", side_effect=["1.0", "2.1"]) as marker, \
+                patch.object(releases, "latest", side_effect=["v1.1", "v2.2"]) as latest:
+            self.assertEqual(releases.inspect("111", "app", observation=observation,
+                                              script=script, candidate=candidate), releases.PENDING)
+            self.assertEqual(candidate, {"version": "v2.2"})
+            self.assertEqual(observation, {"kind": "marker", "version": "2.1"})
+            self.assertEqual(marker.call_count, 2)
+            self.assertEqual(latest.call_count, 2)
+        with patch.object(releases, "marker", return_value="pending"), \
+                patch.object(releases, "latest") as latest:
+            self.assertEqual(releases.inspect("111", "app", script=script, candidate={}),
+                             releases.UNKNOWN)
+            latest.assert_not_called()
+        with patch.object(releases, "marker", return_value="1.0") as marker, \
+                patch.object(releases, "latest", return_value="v1.1"):
+            self.assertEqual(releases.inspect("111", "app", script=script), releases.PENDING)
+            self.assertEqual(marker.call_count, 1)
+
+    def test_report_candidate_comes_from_exact_simulated_application_package(self):
+        report = ("Inst audiobookshelf [2.1] (2.2 repo [amd64])\n"
+                  "1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.")
+        candidate = {}
+        with patch.object(releases, "guest", return_value=report) as guest:
+            self.assertEqual(releases.package_state("111", releases.PENDING, "audiobookshelf", candidate),
+                             releases.PENDING)
+            self.assertEqual(candidate, {"version": "2.2"})
+            self.assertEqual(guest.call_count, 1)
+        candidate = {}
+        with patch.object(releases, "guest", return_value=report.replace("audiobookshelf", "other")):
+            self.assertEqual(releases.package_state("111", releases.PENDING, "audiobookshelf", candidate),
+                             releases.PENDING)
+            self.assertEqual(candidate, {})
 
     def test_generic_marker_identity_is_shared_and_unambiguous(self):
         for slug, script, expected in (

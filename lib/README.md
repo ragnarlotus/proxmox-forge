@@ -15,6 +15,7 @@ Forge runs from a Git checkout on the local Proxmox VE host. Bash owns the prote
 | [apt/](apt/README.md) | Shared APT update, availability, held-package inspection, index evidence and installed-package state. |
 | [applications/](applications/README.md) | Community Scripts launcher/definition inspection, version evidence, release availability and resource defaults. |
 | [backup/](backup/README.md) | Proxmox job/storage policy, host configuration archive, guest recovery archive and restore operations. |
+| [discovery/](discovery/README.md) | Shared routine-update evidence independently of preflight skip or authorization policy. |
 | `preflight/` | Guest capacity thresholds, shared measurement and combined availability decision. |
 | `postflight/` | Read-only reboot-required observations for host and LXC. |
 | [logging/](logging/README.md) | Run/target logs, stage capture, event recording and retention. |
@@ -57,7 +58,7 @@ The host coordinator and LXC coordinator share the guarded APT entry point and o
 
 The [LXC resource domain](lxc/resources/README.md) owns inspection, planning, validation of decisions and temporary/permanent adjustment operations; the LXC transaction owns the backup, authorized application of changes, restoration, recovery and cleanup ordering. Backup/restore helpers resolve and validate the actual Proxmox artifacts; a successful guest recovery does not erase the original failure. Host configuration recovery remains manual.
 
-Availability preflight combines the configured APT and application conditions via `preflight/update-availability.sh`. It delegates to the two domain-specific availability helpers, retaining an indeterminate decision when evidence is insufficient. Capacity uses `preflight/lxc-capacity.sh`, `capacity-values.sh`, `root-space.sh` and `memory.sh` for actual free space and available memory; this is distinct from the LXC resource domain's configured CPU/RAM/rootfs requirements. Postflight `postflight/reboot-required.sh` reports reboot indications without rebooting anything.
+Availability preflight combines the configured APT and application conditions via `preflight/update-availability.sh`. It delegates to shared routine discovery in `discovery/routine.sh`, retaining an indeterminate decision when evidence is insufficient. Independent report collection uses the same domain probes without short-circuiting. The LXC OS planner similarly delegates installed identity and stable-reference discovery to `lxc/os/discovery.sh`; compatibility and consent remain in the protected planning workflow. Capacity uses `preflight/lxc-capacity.sh`, `capacity-values.sh`, `root-space.sh` and `memory.sh` for actual free space and available memory; this is distinct from the LXC resource domain's configured CPU/RAM/rootfs requirements. Postflight `postflight/reboot-required.sh` reports reboot indications without rebooting anything.
 
 ## Observation and presentation
 

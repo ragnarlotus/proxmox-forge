@@ -248,6 +248,24 @@ class ResourcePlanTests(unittest.TestCase):
         self.assertFalse(any(c[0] == "requirements" for c in self.calls()))
         self.assert_restored()
 
+    def test_shared_os_discovery_reports_candidates_without_authorization_or_resource_checks(self):
+        self.states_file.write_text(json.dumps(self.initial))
+        script = self.root / "lib/lxc/os/discovery.sh"
+        command = ["bash", "-uc",
+                   'source "$1"; for id in 100 115; do '
+                   'forge_os_discover "$id" "guest$id" || exit 1; '
+                   'printf "%s %s %s %s\n" "$forge_os_status" "$forge_os_from" '
+                   '"$forge_os_target" "$forge_os_reason"; done', "_", str(script)]
+        for failed, expected in (("no", "available 12 13 next_stable_major"),
+                                 ("yes", "unknown 12 - metadata_unavailable")):
+            self.calls_file.unlink(missing_ok=True)
+            result = subprocess.run(command, env={**self.env, "PLAN_OS_ID": "debian",
+                                                  "PLAN_OS_VERSION": "12", "PLAN_METADATA_FAIL": failed},
+                                    capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.splitlines(), [expected, expected])
+            self.assertEqual([call[0] for call in self.calls()], ["info", "curl", "info"])
+
     def test_os_approval_bypasses_routine_skip_and_reuses_stable(self):
         self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=true\n")
         result = self.invoke("111", "100", answers="y\nn\n", PLAN_OS_ID="debian",

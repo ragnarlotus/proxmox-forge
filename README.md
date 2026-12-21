@@ -20,7 +20,7 @@ The [feature checklist](FEATURE_CHECKLIST.md) tracks implemented capabilities, a
 - **Automation and notifications:** optional explicitly authorized systemd scheduling (disabled until installed/enabled) and configurable final root-mail notifications through the existing Proxmox mail routing.
 - **Tests:** automated unit/integration regression tests in `tests/`, executed through GitHub Actions, alongside selected real-host acceptance checks.
 
-Forge is an updater, not a pending-upgrade preview tool. It does not provide standalone package-update discovery, CVE reporting or package-by-package selection.
+The approved update-discovery roadmap (CHK01–CHK04) adds advisory availability checks and optional notification-only scheduling. CHK01 shares the internal detection logic; the public check commands and timer are not yet available. Forge does not provide CVE reporting, per-package selection or an exact pre-authorized update plan.
 
 Not currently supported: QEMU VM updates, remote/SSH host updates, cluster orchestration, a Web UI, automatic Proxmox host rollback/reboot, or arbitrary host-level hooks (LXC phased hooks are supported).
 
@@ -54,6 +54,7 @@ proxmox-forge/
 │   │   └── update/
 │   ├── notifications/          # Final-result email delivery
 │   ├── postflight/             # Reboot indicators
+│   ├── discovery/              # Shared routine-update observations
 │   ├── preflight/              # Capacity checks and update-availability gate
 │   ├── results/                # Observations, records, classification and history data
 │   ├── runtime/                # Lock, runtime state and persistent sessions
