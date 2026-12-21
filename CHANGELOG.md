@@ -6,6 +6,7 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 
 ### Changed
 
+- Separate shared package, application, hook and Debian release discovery from preflight update policy (CHK01), with advisory upgrade counts and verified candidate versions where available. Existing update behavior is preserved; public check commands and check-only scheduling follow separately.
 - Present OS migration blockers and unavailable evidence as localized, descriptive reasons rather than internal codes; list held packages once and clarify that routine updates remain unaffected. Clarify the unconditional custom-hook notice. Migration criteria and structured plan fields are unchanged.
 
 ## [1.1.0] - 2026-12-06

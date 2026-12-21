@@ -1,10 +1,12 @@
 #!/bin/bash
 # Read-only package availability, except refreshing APT indexes.
-# 0 pending, 1 confirmed no package changes, 2 unknown.
+# Gate: 0 pending maintenance, 1 no changes, 2 unknown.
+# Report: inspect the upgrade operation only and emit its simulated counts.
 set -u
 [[ -r "${FORGE_RUNTIME_GUARD:-}" ]] && bash "$FORGE_RUNTIME_GUARD" || exit 2
-[[ $# -eq 1 && ( "$1" == host || "$1" =~ ^[1-9][0-9]*$ ) ]] || exit 2
-target="$1"
+[[ ( $# -eq 1 || $# -eq 2 ) && ( "$1" == host || "$1" =~ ^[1-9][0-9]*$ ) ]] || exit 2
+target="$1" mode="${2:-gate}"
+[[ "$mode" == gate || "$mode" == report ]] || exit 2
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 source "$script_dir/commands.sh" || exit 2
 run() {
@@ -37,15 +39,25 @@ fi
 # A dry-run returns success even if actions are planned. Require the complete
 # English summary and distinguish held/not-upgraded packages from changes.
 upgrade="$(forge_apt_upgrade_operation "$target")" || exit 2
-for operation in "$upgrade" autoremove; do
+operations=("$upgrade")
+[[ "$mode" == report ]] || operations+=(autoremove)
+for operation in "${operations[@]}"; do
   output="$(run apt-get -s "$operation" 2>&1)" || exit 2
   summary="$(printf '%s\n' "$output" | awk '
     /^[0-9]+ upgraded, [0-9]+ newly installed, [0-9]+ to remove and [0-9]+ not upgraded\.$/ {
-      count++; changes=($1>0 || $3>0 || $6>0)
+      count++; upgraded=$1; installed=$3; removed=$6; kept=$10
     }
-    END { if (count!=1) exit 1; print changes ? "pending" : "current" }
+    END { if (count!=1) exit 1; print upgraded, installed, removed, kept }
   ')" || exit 2
-  [[ "$summary" != pending ]] || exit 0
+  read -r upgraded installed removed kept <<< "$summary"
+  if [[ "$mode" == report ]]; then
+    printf 'apt_upgraded=%s apt_installed=%s apt_removed=%s apt_kept=%s\n' \
+      "$upgraded" "$installed" "$removed" "$kept"
+    # Report actual upgrade candidates, not unrelated maintenance actions.
+    [[ "$upgraded" == 0 ]] && exit 1
+    exit 0
+  fi
+  [[ "$upgraded" == 0 && "$installed" == 0 && "$removed" == 0 ]] || exit 0
   if grep -Eq '^(Inst|Remv|Conf) ' <<< "$output"; then exit 0; fi
 done
 exit 1

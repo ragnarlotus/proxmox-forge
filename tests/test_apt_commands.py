@@ -101,5 +101,21 @@ class AptCommandTests(unittest.TestCase):
                                           "NEEDRESTART_MODE": None} for call in calls))
 
 
+    def test_shared_host_report_uses_native_full_upgrade_simulation(self):
+        result = subprocess.run(
+            ["bash", "-uc", 'source "$1"; forge_discover_routine_report host true false false /unused',
+             "_", str(ROOT / "lib/discovery/routine.sh")],
+            env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(),
+                         "package_status=current application_status=disabled hook_status=disabled "
+                         "apt_upgraded=0 apt_installed=0 apt_removed=0 apt_kept=0")
+        calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
+        self.assertEqual([call["args"] for call in calls],
+                         [["-o", "APT::Update::Error-Mode=any", "update"],
+                          ["-s", "full-upgrade"]])
+        self.assertTrue(all(call["target"] == "host" for call in calls))
+
+
 if __name__ == "__main__":
     unittest.main()

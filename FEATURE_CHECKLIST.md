@@ -2,7 +2,7 @@
 
 Practical capability checklist for Forge's Proxmox host and LXC updater, including agreed improvements and separately identified future candidates from comparisons with other updaters.
 
-Existing feature IDs are intentionally preserved for historical traceability, so gaps are expected. Unchecked items are candidates, not commitments. The comparison candidates at the end do not supersede the current scope constraints or approve implementation.
+Existing feature IDs are intentionally preserved for historical traceability, so gaps are expected. Unchecked items are candidates, not commitments, unless explicitly identified as an approved roadmap item. The comparison candidates at the end do not supersede the current scope constraints or approve implementation.
 
 Implemented means the capability exists in the current `main` branch at the scope described. Partial plumbing, collected-but-unused data, or behaviour that only happens incidentally is not marked as implemented.
 
@@ -22,7 +22,7 @@ These are the agreed behavioural requirements of the current implementation.
 - [x] **Validate before mutation** — load and validate the complete configuration and determine the selected target identities/scope before the first mutating operation; mutable LXC properties such as current state and template status are revalidated when each guest update begins.
 - [x] **Manual invocation preserved** — interactive updates execute in the calling terminal by default, or in the optional reattachable persistent session (F131). Optional F121 scheduling is a separate, explicit, disabled-by-default systemd timer with independently authorized targets; there is no general background-job daemon or Web UI.
 
-Forge is an updater, not a standalone pending-update discovery or package-preview tool. Within an authorized update invocation, the internal LXC availability gate can refresh APT indices and simulate package operations, inspect application availability and skip confirmed no-op targets before resource authorization and backup. Insufficient evidence retains the protected update workflow. Standalone pending-update discovery and user-facing package/update-plan previews remain outside the product scope.
+Forge protects and verifies update execution. Within an authorized update invocation, the internal LXC availability gate can refresh APT indices and simulate package operations, inspect application availability and skip confirmed no-op targets before resource authorization and backup. Insufficient evidence retains the protected update workflow. Advisory standalone update checks are now approved (CHK01–CHK04); exact package-by-package update plans and selection remain outside scope.
 
 ---
 
@@ -34,6 +34,17 @@ Forge is an updater, not a standalone pending-update discovery or package-previe
 - [x] **F006** Detect target state: running, stopped, template, etc.
 - [x] **F007** Detect target OS, distribution and version.
 - [x] **F010** Inventory available application/special updater mechanisms.
+
+### Advisory update discovery roadmap (approved 2026-12-21)
+
+Revisits the earlier rejection of standalone discovery (F227, F013–F015 and the check-only part of F023) now that reliable internal discovery is available. Preserve the historical decisions below; no independent selection policy, CVE classification or exact update-plan preview is approved.
+
+- [x] **CHK01 — Shared discovery:** isolate observation from preflight skip/authorization policy. Reuse APT strict refresh and simulation, application adapters/official definitions, unconditional-hook detection and run-local Debian stable release observations. The complete routine report checks enabled package/application conditions independently, retains unknown evidence, distinguishes pending upgrade counts from maintenance-only actions, and provides a verified primary application candidate where possible. Preflight preserves its existing short-circuit, installed-version/index handoffs, migration compatibility and consent, and fail-closed behavior. No public check command or timer yet.
+- [ ] **CHK02 — CLI:** add advisory `forge check all`, `forge host check`, `forge lxc check all` and `forge lxc check TARGET [TARGET...]`; reuse existing scope selection, lifecycle, locking and configuration. Display only confirmed pending updates, plus separate warnings for unavailable evidence and advisory OS release candidates; no mutation beyond metadata refreshes and permitted temporary guest startup/restoration, no update hooks, backups, authorization or installation.
+- [ ] **CHK03 — Notifications:** optional `--notify`, one consolidated email only when confirmed updates exist, reusing `EMAIL_NOTIFICATIONS`, existing Proxmox root-mail routing and check report presentation.
+- [ ] **CHK04 — Systemd:** separate opt-in daily check-only service/timer; configurable schedule, no update authorization or installation, and respect the existing global lock.
+
+See [shared discovery](lib/discovery/README.md).
 
 ## B. Package-update diagnostics
 
@@ -263,7 +274,7 @@ No active tag-selection candidate; see rejected F231 in section X.
 - [ ] **F242 — Independent recoverability verification.** Optionally validate that a retained backup is actually restorable using isolated, non-production tests and recorded evidence. This is beyond F082's successful archive-creation check; never overwrite or restore a live production guest merely to test its backup.
 - [ ] **F243 — Staged/canary updates.** Allow an explicitly selected trial target or group before continuing compatible targets, gated by real functional health results; preserve per-target backups, failure isolation and the original error state.
 
-> **Roadmap cleanup (2026-10-16; documented 2026-10-18):** F227, F230 and F245 were rejected, not implemented or postponed. Their original proposals and rejection reasons are retained in the historical decision register below. Historical IDs are not reused; all remaining candidates are unapproved.
+> **Roadmap cleanup (2026-10-16; documented 2026-10-18):** F227, F230 and F245 were rejected at that time, not implemented or postponed. The later CHK01–CHK04 approval (2026-12-21) supersedes F227 only as described above. Their original proposals and rejection reasons are retained in the historical decision register below. Historical IDs are not reused; all remaining candidates are unapproved.
 
 > **Deduplication:** the original proposal to connect outcomes to their recovery backup is covered by F083/F141/F220–F225 and extended under the now-implemented F228; actionable failure diagnostics already exist under F224/F159, so neither received another feature ID. Previously listed F003, F121, F131, F146 and F187 remain unchanged. F068 and F069 are explicitly discarded.
 

@@ -2,7 +2,7 @@
 # OS migration review within the existing protected foreground planner.
 # The same guest inspection and stable reference are reused; no guest changes.
 
-declare -a forge_os_reference=()
+source "$(dirname -- "${BASH_SOURCE[0]}")/discovery.sh" || return 1
 FORGE_OS_PLAN_FIELDS=""
 forge_os_eligible=false
 forge_os_evidence=""
@@ -54,7 +54,6 @@ forge_os_plan_notice() {
 
 forge_os_plan_review() {
   local vmid="$1" name="$2" info candidate compatibility from target codename reasons holds
-  local -A fields=()
   local candidate_pattern status
   FORGE_OS_PLAN_FIELDS=""
   forge_os_eligible=false
@@ -62,60 +61,26 @@ forge_os_plan_review() {
   forge_os_candidate=""
   [[ "$mode" == manual ]] || return 0
   local os_dir="$script_dir/../os"
-  local target_record="type=lxc vmid=$vmid name=$name state=running template=false"
-  if ! info="$(bash "$script_dir/../checks/get-info.sh" "$vmid" all "$target_record" 2>/dev/null)" ||
-     ! forge_parse_fields "$info" fields ||
-     [[ "${fields[type]:-}" != lxc || "${fields[vmid]:-}" != "$vmid" ||
-        "${fields[name]:-}" != "$name" || "${fields[state]:-}" != running ||
-        "${fields[template]:-}" != false ]]; then
-    forge_os_plan_notice unknown "$vmid" "$name" - - - inspection_unavailable - || return 1
-    return 0
-  fi
-  [[ "${fields[os_id]:-}" == debian ]] || return 0
-  from="${fields[os_version]:-}"
-  if [[ ! "$from" =~ ^[1-9][0-9]{0,2}(\.[0-9]{1,6})*$ || ${#from} -gt 64 ]]; then
-    forge_os_plan_notice unknown "$vmid" "$name" - - - installed_version_unknown - || return 1
-    return 0
-  fi
-  if ! candidate="$(python3 "$os_dir/releases.py" "${forge_os_reference[@]}" "$vmid" debian "$from" </dev/null 200>&-)" ||
-     ! forge_parse_fields "$candidate" fields ||
-     [[ "${fields[vmid]:-}" != "$vmid" || "${fields[os_id]:-}" != debian ||
-        "${fields[os_version]:-}" != "$from" ]]; then
-    forge_os_plan_notice unknown "$vmid" "$name" - - - metadata_unavailable - || return 1
-    return 0
-  fi
-  # Cache even a failed lookup for this planning invocation.
-  if (( ${#forge_os_reference[@]} == 0 )); then
-    if [[ "${fields[stable_version]:-}" =~ ^[1-9][0-9]{0,2}$ &&
-          "${fields[stable_codename]:-}" =~ ^[a-z][a-z0-9-]{0,63}$ ]]; then
-      forge_os_reference=(--reference "${fields[stable_version]}" "${fields[stable_codename]}" metadata_available)
-    elif [[ "${fields[stable_version]:-}" == - && "${fields[stable_codename]:-}" == - &&
-          "${fields[reason]:-}" =~ ^(metadata_unavailable|metadata_invalid)$ ]]; then
-      forge_os_reference=(--reference - - "${fields[reason]}")
-    fi
-  fi
-  case "${fields[os_release_status]:-}" in
+  forge_os_discover "$vmid" "$name" || return 1
+  info="$forge_os_info"
+  candidate="$forge_os_release"
+  from="$forge_os_from"
+  case "$forge_os_status" in
     current|ahead|unsupported) return 0 ;;
     intermediate_required)
-      if [[ "${fields[stable_version]:-}" =~ ^[1-9][0-9]{0,2}$ ]]; then
+      if [[ "$forge_os_stable" =~ ^[1-9][0-9]{0,2}$ ]]; then
         tr os.plan.intermediate "vmid=$vmid" "name=$name" "from=$from" \
-          "stable=${fields[stable_version]}" >&2
+          "stable=$forge_os_stable" >&2
       fi
       return 0 ;;
     available) ;;
     *)
-      reasons="${fields[reason]:-metadata_unavailable}"
-      [[ "$reasons" =~ ^[a-z_]+$ ]] || reasons=metadata_unavailable
-      forge_os_plan_notice unknown "$vmid" "$name" - - - "$reasons" - || return 1
+      [[ "$forge_os_reason" != installed_os_unknown ]] || return 0
+      forge_os_plan_notice unknown "$vmid" "$name" - - - "$forge_os_reason" - || return 1
       return 0 ;;
   esac
-  target="${fields[target_version]:-}"
-  codename="${fields[target_codename]:-}"
-  [[ "$target" =~ ^[1-9][0-9]{0,2}$ && "$codename" =~ ^[a-z][a-z0-9-]{0,63}$ ]] &&
-    (( 10#${from%%.*} + 1 == 10#$target )) || {
-      forge_os_plan_notice unknown "$vmid" "$name" - - - invalid_candidate - || return 1
-      return 0
-    }
+  target="$forge_os_target"
+  codename="$forge_os_codename"
 
   candidate_pattern="^os_compatibility=(blocked|unknown|review_required) vmid=$vmid reasons=(-|[a-z_]+(,[a-z_]+)*) held_packages=(-|[a-z0-9][a-z0-9+.:,-]*) application_compatibility=unknown$"
   if compatibility="$(bash "$os_dir/compatibility.sh" "$candidate" "$info" \
