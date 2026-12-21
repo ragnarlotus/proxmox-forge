@@ -17,10 +17,10 @@ The [feature checklist](FEATURE_CHECKLIST.md) tracks implemented capabilities, a
 - **Console experience:** compact live progress for interactive manual updates; `FORGE_OUTPUT_MODE=full` restores detailed terminal output without changing the stored logs.
 - **Languages (F246):** English by default, optional Spanish using `LANGUAGE=es` in `forge.conf`, with stable technical records and JSON.
 - **Execution safety:** a single global lock, optional reattachable manual update sessions through `tmux` and `forge back`, and protected self-updates from Git.
-- **Automation and notifications:** optional explicitly authorized systemd scheduling (disabled until installed/enabled) and configurable final root-mail notifications through the existing Proxmox mail routing.
+- **Automation and notifications:** independent opt-in systemd timers for authorized updates and daily availability checks (disabled until installed/enabled), with configurable root-mail notifications through existing Proxmox mail routing.
 - **Tests:** automated unit/integration regression tests in `tests/`, executed through GitHub Actions, alongside selected real-host acceptance checks.
 
-The approved update-discovery roadmap (CHK01–CHK04) adds advisory availability checks and optional notification-only scheduling. CHK01 shares the internal detection logic; CHK02 exposes `forge check all`, `forge host check`, `forge lxc check all` and `forge lxc check TARGET [TARGET...]`. These commands report only confirmed pending updates, plus separate warnings, without installing anything. See the [CLI reference](lib/cli/README.md#checking-available-updates). CHK03 adds optional `--notify` to send one consolidated availability report through existing Proxmox root-mail routing, only when confirmed updates exist and `EMAIL_NOTIFICATIONS=true`. Check-only scheduling follows in CHK04. Forge does not provide CVE reporting, per-package selection or an exact pre-authorized update plan.
+The approved update-discovery roadmap (CHK01–CHK04) adds advisory availability checks and optional notification-only scheduling. CHK01 shares the internal detection logic; CHK02 exposes `forge check all`, `forge host check`, `forge lxc check all` and `forge lxc check TARGET [TARGET...]`. These commands report only confirmed pending updates, plus separate warnings, without installing anything. See the [CLI reference](lib/cli/README.md#checking-available-updates). CHK03 adds optional `--notify` to send one consolidated availability report through existing Proxmox root-mail routing, only when confirmed updates exist and `EMAIL_NOTIFICATIONS=true`. CHK04 ships separate opt-in [daily check service/timer templates](systemd/README.md#daily-advisory-check-and-notifications-chk04), which run `forge check all --notify` without authorizing updates. Forge does not provide CVE reporting, per-package selection or an exact pre-authorized update plan.
 
 Not currently supported: QEMU VM updates, remote/SSH host updates, cluster orchestration, a Web UI, automatic Proxmox host rollback/reboot, or arbitrary host-level hooks (LXC phased hooks are supported).
 
@@ -65,14 +65,14 @@ proxmox-forge/
 ├── health.d/                   # Local per-LXC functional checks
 ├── hooks.d/                    # Local per-LXC phased update hooks
 ├── scripts.d/                  # Legacy migration directory; no new scripts
-├── systemd/                    # Optional scheduled update unit/timer
+├── systemd/                    # Independent optional update/check units and timers
 ├── tests/                      # Automated regression tests
 └── .github/workflows/          # CI validation
 ```
 
 See [internal architecture](lib/README.md) for the execution flow, ownership of shared state, and the division between orchestration, domain operations, and presentation.
 
-Forge runs directly from its checkout; there is no application installer or always-on web service. The optional systemd components only enable explicitly authorized scheduled updates or short-lived persistent manual sessions.
+Forge runs directly from its checkout; there is no application installer or always-on web service. The optional systemd components only enable explicitly authorized scheduled updates, advisory availability checks or short-lived persistent manual sessions.
 
 ## Installation / checkout
 
@@ -143,7 +143,7 @@ The first version uses `v1.0.0`; later releases choose their number explicitly. 
 | [Results and history](lib/results/README.md) | Authoritative records, outcomes and history JSON |
 | [Presentation](lib/ui/README.md) | Console, history, help and shared renderers |
 | [Logging](lib/logging/README.md) | Full logs, retention and console capture |
-| [Optional scheduling](systemd/README.md) | Authorized systemd service and timer |
+| [Optional scheduling](systemd/README.md) | Independent authorized-update and daily advisory-check services and timers |
 | [Hooks](hooks.d/README.md) | Per-LXC pre-update, update and post-update hooks |
 | [Functional health checks](health.d/README.md) | Optional per-LXC service/application verification |
 | [Legacy scripts](scripts.d/README.md) | Migration to phased hooks |

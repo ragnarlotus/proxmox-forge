@@ -1,0 +1,12 @@
+# Optional daily advisory check; activation is an explicit administrator action.
+[Unit]
+Description=Proxmox Forge - daily update availability check
+
+[Timer]
+# Override OnCalendar in a local systemd drop-in to change the schedule.
+OnCalendar=*-*-* 08:00:00 Europe/Madrid
+Persistent=false
+Unit=proxmox-forge-check.service
+
+[Install]
+WantedBy=timers.target

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Exercise the real check CLI, discovery, report and guest inspection lifecycle."""
+import configparser
 import fcntl
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import signal
 import subprocess
@@ -349,6 +351,46 @@ class CheckCliTests(unittest.TestCase):
             self.assertIn("another Forge execution", result.stderr)
             self.assertEqual(self.guest_execs(), [])
         self.assert_clean()
+
+    def test_scheduled_check_execstart_reuses_cli_and_respects_lock(self):
+        unit = configparser.ConfigParser(interpolation=None)
+        unit.read(ROOT / "systemd/proxmox-forge-check.service")
+        executable, *args = shlex.split(unit["Service"]["ExecStart"])
+        self.assertEqual(executable, "/opt/proxmox-forge/forge")
+        # No authorization to install anything; the automatic check still
+        # uses the existing check scope, not the scheduled update allowlist.
+        with self.config.open("a") as fp:
+            fp.write('SCHEDULED_UPDATE_HOST=false\nSCHEDULED_UPDATE_LXC=""\n')
+        result = self.invoke(*args)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(self.refreshed(), ["host", "100", "101"])
+        self.assert_clean(mails=1)
+
+        # A partial check remains nonzero even when confirmed updates warrant
+        # a notification; systemd must not treat it as a complete check.
+        result = self.invoke(*args, CHECK_FAILED="100")
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.assert_clean(mails=1)
+        self.assertIn("check is incomplete", self.messages()[0].lower())
+
+        # With no selected targets there is no notification.
+        self.config.write_text("UPDATE_HOST=false\nEXCLUDE=100,101,103\nEMAIL_NOTIFICATIONS=true\n")
+        result = self.invoke(*args)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("No targets selected", result.stdout)
+        self.assertEqual(self.refreshed(), [])
+        self.assert_clean()
+
+        # The scheduled check rejects a busy Forge lock without waiting,
+        # probing guests, submitting mail or creating update history.
+        with self.lock.open("w") as locked:
+            fcntl.flock(locked, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            result = self.invoke(*args)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("another Forge execution", result.stderr)
+            self.assertEqual(self.guest_execs(), [])
+            self.assertEqual(self.refreshed(), [])
+            self.assert_clean()
 
     def test_notify_all_sends_one_consolidated_report_without_reinspection(self):
         with self.config.open("a") as fp:

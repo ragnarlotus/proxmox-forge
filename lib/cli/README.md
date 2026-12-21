@@ -172,7 +172,7 @@ snapshot and report renderer, with a `[CHECK]` subject. Local mail
 submission is best effort; failures are reported without changing the
 check exit status or repeating discovery. Successful submission does not
 prove delivery to the inbox. See [notifications](../workflows/README.md#check-email-notifications-chk03).
-Automated check scheduling (CHK04) is not yet available.
+The optional CHK04 [daily systemd check timer](../../systemd/README.md#daily-advisory-check-and-notifications-chk04) invokes `forge check all --notify` with the same scope and lock; it is separate from the scheduled update service and remains disabled until explicitly installed and enabled.
 
 ## `forge host update`
 

@@ -140,7 +140,7 @@ and warrant a notification; a warning-only/no-update report does not.
 policies. A disabled master switch or failed local mail submission is
 reported without changing the check result or exit status; no retries,
 new recipient settings, SMTP configuration or persistent results are
-introduced. Successful submission is not verified inbox delivery.
+introduced. Successful submission is not verified inbox delivery. The optional [daily check timer](../../systemd/README.md#daily-advisory-check-and-notifications-chk04) invokes the same `forge check all --notify` command, retains its exit status in the journal and introduces no alternate check workflow.
 
 ## Community Scripts resource policy
 
