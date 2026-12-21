@@ -19,7 +19,7 @@ shift
   fail "LXC recovery conflicts must be checked before resource planning"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
-source "$script_dir/../checks/readiness.sh" || fail "cannot load LXC readiness helper"
+source "$script_dir/../checks/inspection.sh" || fail "cannot load LXC inspection helper"
 source "$script_dir/../../config/get.sh" || fail "cannot load update availability configuration"
 source "$script_dir/../../applications/launcher.sh" || fail "cannot load application inspection helper"
 source "$script_dir/../../runtime/record-fields.sh" || fail "cannot load record parser"
@@ -67,23 +67,11 @@ show_deficit() {
 
 # Keep at most one temporarily started guest running. Restore its state even
 # on an interrupted inspection or a partially successful pct start.
-restore_vmid=""
-restore_guest() {
-  [[ -n "$restore_vmid" ]] || return 0
-  local state
-  state="$(bash "$script_dir/../checks/get-state.sh" "$restore_vmid")" || return 1
-  if [[ "$state" == running ]]; then
-    pct shutdown "$restore_vmid" </dev/null 200>&- >&2 || return 1
-    state="$(bash "$script_dir/../checks/get-state.sh" "$restore_vmid")" || return 1
-  fi
-  [[ "$state" == stopped ]] || return 1
-  restore_vmid=""
-}
 cleanup() {
   local rc=$?
   trap - EXIT HUP INT TERM
-  if ! restore_guest; then
-    printf 'ERROR: could not restore initially stopped LXC %s; resource planning aborted\n' "$restore_vmid" >&2
+  if ! forge_inspection_restore; then
+    printf 'ERROR: could not restore initially stopped LXC %s; resource planning aborted\n' "$forge_inspection_vmid" >&2
     rc=1
   fi
   exit "$rc"
@@ -111,10 +99,9 @@ for vmid in "${ids[@]}"; do
   prefix="resource_plan vmid=$vmid name=$name initial_state=$initial_state"
   os_only=false
   if [[ "$initial_state" == stopped ]]; then
-    restore_vmid="$vmid"
     tr resource.plan.inspect_stopped "vmid=$vmid" "name=$name" >&2 || exit 1
-    if ! pct start "$vmid" </dev/null 200>&- >&2 || ! forge_lxc_wait_ready "$vmid" "$SECONDS" sh -c ':'; then
-      restore_guest || fail "cannot restore stopped LXC $vmid after startup failure"
+    if ! forge_inspection_start "$vmid"; then
+      forge_inspection_restore || fail "cannot restore stopped LXC $vmid after startup failure"
       printf '%s decision=skip reason=resource_inspection_failed\n' "$prefix"
       continue
     fi
@@ -158,7 +145,7 @@ for vmid in "${ids[@]}"; do
         if [[ "$forge_os_eligible" == true && "$mode" == manual && -t 0 ]]; then
           os_only=true
         else
-          restore_guest || fail "cannot restore stopped LXC $vmid after update inspection"
+          forge_inspection_restore || fail "cannot restore stopped LXC $vmid after update inspection"
           [[ -z "$FORGE_OS_PLAN_FIELDS" ]] || prefix+=" $FORGE_OS_PLAN_FIELDS"
           tr update.plan.current >&2 || exit 1
           printf '%s decision=skip reason=no_updates_available\n' "$prefix"
@@ -177,7 +164,7 @@ for vmid in "${ids[@]}"; do
   rc=$?
   # Stop before asking for consent; refusal or a slow answer must not leave
   # an originally stopped guest running.
-  restore_guest || fail "cannot restore stopped LXC $vmid after inspection"
+  forge_inspection_restore || fail "cannot restore stopped LXC $vmid after inspection"
   # A resource discovery failure cannot grant OS consent. A declined
   # release-only run retains the ordinary no-update skip.
   if (( rc == 2 )); then

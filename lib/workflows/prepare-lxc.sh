@@ -25,12 +25,13 @@ declare -a resolved_ids=() prepared_ids=()
 lxc_snapshot="" snapshot_loaded=false
 scheduled_allowlist=""
 resolve_lxc_ids() {
-  local policy="$1" target record vmid
+  local policy="$1" target record vmid action=updates verb=updated
+  [[ "$policy" != check ]] || { action=checks; verb=checked; }
   shift
   local -A resolved_seen=()
   resolved_ids=()
   for target in "$@"; do
-    if [[ "$policy" == explicit && "$target" == all ]]; then
+    if [[ "$policy" != scheduled && "$target" == all ]]; then
       fail "'all' cannot be combined with explicit LXC targets"
     fi
     if [[ "$snapshot_loaded" == true ]]; then
@@ -42,16 +43,16 @@ resolve_lxc_ids() {
       if [[ "$policy" == scheduled ]]; then
         fail "could not resolve authorized scheduled LXC '$target'; no updates started"
       fi
-      fail "could not resolve LXC target '$target'; no updates started"
+      fail "could not resolve LXC target '$target'; no $action started"
     fi
     forge_lxc_parse_record "$record" || fail "invalid LXC target record"
     vmid="$LXC_ID"
-    if [[ "$policy" == explicit ]]; then
+    if [[ "$policy" != scheduled ]]; then
       [[ "$LXC_TEMPLATE" == false ]] ||
-        fail "LXC $vmid is a template and cannot be updated"
+        fail "LXC $vmid is a template and cannot be $verb"
     fi
     [[ -z "${resolved_seen[$vmid]+x}" ]] ||
-      fail "LXC $vmid was selected more than once; no updates started"
+      fail "LXC $vmid was selected more than once; no $action started"
     resolved_seen[$vmid]=true
     resolved_ids+=("$vmid")
     if [[ "$snapshot_loaded" != true ]]; then

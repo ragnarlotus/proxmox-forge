@@ -20,7 +20,7 @@ The [feature checklist](FEATURE_CHECKLIST.md) tracks implemented capabilities, a
 - **Automation and notifications:** optional explicitly authorized systemd scheduling (disabled until installed/enabled) and configurable final root-mail notifications through the existing Proxmox mail routing.
 - **Tests:** automated unit/integration regression tests in `tests/`, executed through GitHub Actions, alongside selected real-host acceptance checks.
 
-The approved update-discovery roadmap (CHK01–CHK04) adds advisory availability checks and optional notification-only scheduling. CHK01 shares the internal detection logic; the public check commands and timer are not yet available. Forge does not provide CVE reporting, per-package selection or an exact pre-authorized update plan.
+The approved update-discovery roadmap (CHK01–CHK04) adds advisory availability checks and optional notification-only scheduling. CHK01 shares the internal detection logic; CHK02 exposes `forge check all`, `forge host check`, `forge lxc check all` and `forge lxc check TARGET [TARGET...]`. These commands report only confirmed pending updates, plus separate warnings, without installing anything. See the [CLI reference](lib/cli/README.md#checking-available-updates). Check-only email and scheduling follow in CHK03–CHK04. Forge does not provide CVE reporting, per-package selection or an exact pre-authorized update plan.
 
 Not currently supported: QEMU VM updates, remote/SSH host updates, cluster orchestration, a Web UI, automatic Proxmox host rollback/reboot, or arbitrary host-level hooks (LXC phased hooks are supported).
 
