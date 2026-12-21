@@ -6,7 +6,6 @@ outcome rules, notification template, recipient list or SMTP configuration.
 """
 
 import io
-import os
 import subprocess
 import sys
 from contextlib import redirect_stdout
@@ -22,6 +21,9 @@ import table  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "i18n"))
 from translate import tr  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from root_mail import send_root_mail  # noqa: E402
 
 
 def notify(lines, mode, policy):
@@ -41,27 +43,7 @@ def notify(lines, mode, policy):
     with redirect_stdout(output):
         table.emit(rows, 110, False)
 
-    # Fixed headers eliminate newline/header injection from guest data.
-    message = (
-        "To: root\n"
-        f"Subject: {tr('email.subject', mode=mode.upper(), status=status)}\n"
-        "MIME-Version: 1.0\n"
-        "Content-Type: text/plain; charset=UTF-8\n"
-        "Content-Transfer-Encoding: 8bit\n"
-        "\n"
-        + output.getvalue()
-    )
-
-    # Proxmox processes mail to local root as a system-mail notification,
-    # respecting its existing matcher/target and root@pam recipient.
-    # -oi prevents a line containing only '.' from ending a message.
-    result = subprocess.run(
-        ["sendmail", "-t", "-oi"], input=message, text=True,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30,
-        check=False,
-    )
-    if result.returncode != 0:
-        raise OSError(f"sendmail exited with status {result.returncode}")
+    send_root_mail(tr("email.subject", mode=mode.upper(), status=status), output.getvalue())
     return 0
 
 

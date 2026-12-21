@@ -22,7 +22,7 @@ Forge runs from a Git checkout on the local Proxmox VE host. Bash owns the prote
 | [results/](results/README.md) | Result observations, record validation, shared classification and retained history data. |
 | [ui/](ui/README.md) | Help, progress, resource/final tables, text/JSON history and formatting. |
 | [i18n/](i18n/README.md) | English/Spanish translation catalogues and lookup. |
-| `notifications/` | Optional final-results email via existing Proxmox root-mail routing. |
+| `notifications/` | Shared Proxmox root-mail transport and optional final-results notifications. |
 | `self-update.sh`, `version.sh` | Guarded branch updates and exact remote-main revision selection; shared Git tag/version description. |
 
 ## Execution and state ownership
@@ -32,7 +32,9 @@ The public `forge` entry point resolves the checkout (including launcher symlink
 ```text
 forge
   ├─ utility dispatch → config, target discovery, help, history, version or self-update
-  ├─ advisory checks → workflows/check.sh → shared discovery → ui/check-report.py
+  ├─ advisory checks → workflows/check.sh → shared discovery → workflows/check-output.py
+  │                                                     ├─ ui/check_report.py
+  │                                                     └─ optional root mail
   ├─ back → attach to existing persistent session (no new update)
   └─ update session
        ├─ prepare-lxc: inventory, selection, availability and authorization
@@ -59,7 +61,7 @@ The host coordinator and LXC coordinator share the guarded APT entry point and o
 
 The [LXC resource domain](lxc/resources/README.md) owns inspection, planning, validation of decisions and temporary/permanent adjustment operations; the LXC transaction owns the backup, authorized application of changes, restoration, recovery and cleanup ordering. Backup/restore helpers resolve and validate the actual Proxmox artifacts; a successful guest recovery does not erase the original failure. Host configuration recovery remains manual.
 
-Availability preflight combines the configured APT and application conditions via `preflight/update-availability.sh`. It delegates to shared routine discovery in `discovery/routine.sh`, retaining an indeterminate decision when evidence is insufficient. Independent report collection uses the same domain probes without short-circuiting. The standalone check workflow shares the LXC resolver, temporary inspection lifecycle and private run-local definition cache, then renders validated advisory observations separately from update results. The LXC OS planner similarly delegates installed identity and stable-reference discovery to `lxc/os/discovery.sh`; compatibility and consent remain in the protected planning workflow. Capacity uses `preflight/lxc-capacity.sh`, `capacity-values.sh`, `root-space.sh` and `memory.sh` for actual free space and available memory; this is distinct from the LXC resource domain's configured CPU/RAM/rootfs requirements. Postflight `postflight/reboot-required.sh` reports reboot indications without rebooting anything.
+Availability preflight combines the configured APT and application conditions via `preflight/update-availability.sh`. It delegates to shared routine discovery in `discovery/routine.sh`, retaining an indeterminate decision when evidence is insufficient. Independent report collection uses the same domain probes without short-circuiting. The standalone check workflow shares the LXC resolver, temporary inspection lifecycle and private run-local definition cache, then finalizes validated advisory observations once for console and optional email, separately from update results. Both paths use the shared root-mail transport. The LXC OS planner similarly delegates installed identity and stable-reference discovery to `lxc/os/discovery.sh`; compatibility and consent remain in the protected planning workflow. Capacity uses `preflight/lxc-capacity.sh`, `capacity-values.sh`, `root-space.sh` and `memory.sh` for actual free space and available memory; this is distinct from the LXC resource domain's configured CPU/RAM/rootfs requirements. Postflight `postflight/reboot-required.sh` reports reboot indications without rebooting anything.
 
 ## Observation and presentation
 

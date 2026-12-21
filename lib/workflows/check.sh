@@ -42,10 +42,11 @@ forge_check_select() {
 }
 
 forge_check_run() {
-  local mode="$1" host_selected=false hostname="" vmid name record initial_state prefix
+  local mode="$1" notify="$2" host_selected=false hostname="" vmid name record initial_state prefix
   local index=0 total row routine aborted=false
   local -a check_ids=() rows=()
-  shift
+  shift 2
+  [[ "$notify" =~ ^(none|disabled|enabled)$ ]] || fail "invalid check notification mode"
   [[ "$mode" =~ ^(host|all|lxc|selected)$ ]] || fail "invalid check scope"
   [[ "$mode" != selected || $# -gt 0 ]] || fail "missing explicit targets"
   [[ "$mode" == selected || $# -eq 0 ]] || fail "invalid check arguments"
@@ -64,7 +65,7 @@ forge_check_run() {
   source "$FORGE_DIR/lib/discovery/routine.sh" || fail "cannot load routine discovery"
   source "$FORGE_DIR/lib/lxc/os/discovery.sh" || fail "cannot load OS discovery"
   source "$FORGE_DIR/lib/lxc/checks/inspection.sh" || fail "cannot load LXC inspection helper"
-  [[ -r "$FORGE_DIR/lib/ui/check-report.py" ]] || fail "check report renderer is unavailable"
+  [[ -r "$FORGE_DIR/lib/workflows/check-output.py" ]] || fail "check report workflow is unavailable"
   trap forge_check_cleanup EXIT
   trap 'exit 129' HUP
   trap 'exit 130' INT
@@ -130,7 +131,7 @@ forge_check_run() {
     rows+=("$prefix $row")
   done
 
-  # No persistent files, update history, or email. The renderer consumes this
-  # single immutable advisory snapshot and returns its completion status.
-  python3 "$FORGE_DIR/lib/ui/check-report.py" 200>&- <<< "$(printf '%s\n' "${rows[@]}")"
+  # Consume the single immutable advisory snapshot for console and optional
+  # email. No persistent files, update history, or repeated inspection.
+  python3 "$FORGE_DIR/lib/workflows/check-output.py" "$notify" 200>&- <<< "$(printf '%s\n' "${rows[@]}")"
 }

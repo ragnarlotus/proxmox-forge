@@ -6,11 +6,12 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 
 ### Added
 
+- Optional availability emails (CHK03): append `--notify` to any check command to send one consolidated report when confirmed updates exist and `EMAIL_NOTIFICATIONS=true`. Reuse existing Proxmox root-mail delivery and the same advisory snapshot, including incomplete-check warnings.
 - Advisory update discovery CLI (CHK02): `forge check all`, `forge host check`, `forge lxc check all` and explicit LXC targets. Report confirmed available package, application and Debian release updates separately from warnings, using shared selection, inspection and metadata probes without installing updates.
 
 ### Changed
 
-- Separate shared package, application, hook and Debian release discovery from preflight update policy (CHK01), with advisory upgrade counts and verified candidate versions where available. Existing update behavior is preserved; check-only notification and scheduling follow separately.
+- Separate shared package, application, hook and Debian release discovery from preflight update policy (CHK01), with advisory upgrade counts and verified candidate versions where available. Existing update behavior is preserved; check-only scheduling follows separately.
 - Present OS migration blockers and unavailable evidence as localized, descriptive reasons rather than internal codes; list held packages once and clarify that routine updates remain unaffected. Clarify the unconditional custom-hook notice. Migration criteria and structured plan fields are unchanged.
 
 ## [1.1.0] - 2026-12-06

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Render a single advisory check snapshot for humans, with no guest access."""
 
-import shutil
 import sys
 import textwrap
 from pathlib import Path
@@ -11,7 +10,7 @@ sys.path.insert(0, str(LIB / "i18n"))
 from translate import tr  # noqa: E402
 
 sys.path.insert(0, str(LIB / "discovery"))
-from check_records import has_updates, incomplete, parse_records, warning_codes  # noqa: E402
+from check_records import has_updates, incomplete, warning_codes  # noqa: E402
 
 
 def cells(row):
@@ -91,18 +90,3 @@ def render(rows, width=120):
     if partial:
         lines.extend(("", tr("check.incomplete")))
     return "\n".join(lines) + "\n", 1 if partial else 0
-
-
-def main():
-    try:
-        rows = parse_records(sys.stdin)
-        text, status = render(rows, shutil.get_terminal_size((120, 24)).columns)
-        sys.stdout.write(text)
-        return status
-    except (ValueError, OSError) as exc:
-        print(tr("check.error.render", reason=str(exc)), file=sys.stderr)
-        return 2
-
-
-if __name__ == "__main__":
-    sys.exit(main())

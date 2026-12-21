@@ -7,10 +7,10 @@ forge show-config
 forge status [--json]
 forge history [RUN_ID] [--json]
 forge host update
-forge host check
-forge lxc check TARGET [TARGET...]
-forge lxc check all
-forge check all
+forge host check [--notify]
+forge lxc check TARGET [TARGET...] [--notify]
+forge lxc check all [--notify]
+forge check all [--notify]
 forge lxc list-targets
 forge lxc update TARGET [TARGET...]
 forge lxc update all
@@ -113,10 +113,10 @@ The display does not run an update again and never replaces `forge history`.
 
 | Command | Scope |
 | --- | --- |
-| `forge check all` | Enabled Proxmox host, then eligible LXCs |
-| `forge host check` | Proxmox host only; requires `UPDATE_HOST=true` |
-| `forge lxc check all` | Eligible LXCs only |
-| `forge lxc check TARGET [TARGET...]` | Exact requested VMIDs or hostnames, in argument order |
+| `forge check all [--notify]` | Enabled Proxmox host, then eligible LXCs |
+| `forge host check [--notify]` | Proxmox host only; requires `UPDATE_HOST=true` |
+| `forge lxc check all [--notify]` | Eligible LXCs only |
+| `forge lxc check TARGET [TARGET...] [--notify]` | Exact requested VMIDs or hostnames, in argument order |
 
 Automatic LXC selection matches `forge lxc list-targets`, respecting
 `UPDATE_STOPPED_LXC` and `EXCLUDE`. Explicit selection ignores those filters
@@ -145,8 +145,34 @@ and state restoration succeeded.
 
 Checks take the global lock but do not invoke update preflight authorization,
 backups, resource changes, hooks, health scripts, self-update, persistent
-sessions, update history or mail. Check-only notification and scheduling
-are separate roadmap items. See [shared discovery](../discovery/README.md).
+sessions or update history. See [shared discovery](../discovery/README.md).
+
+### Availability notifications (CHK03)
+
+Append the optional `--notify` flag once at the end of any check command:
+
+```bash
+forge check all --notify
+forge host check --notify
+forge lxc check all --notify
+forge lxc check 103 105 --notify
+```
+
+With `EMAIL_NOTIFICATIONS=true`, Forge sends exactly one consolidated
+plain-text report when at least one package, application or OS release
+update is confirmed. Unknown-only, warning-only and no-update checks do
+not send mail. A partially completed check with confirmed updates includes
+its warnings and incomplete status. `NOTIFY_MANUAL` and `NOTIFY_SCHEDULED`
+apply to update results only, not these explicit check requests. Without
+`--notify`, checks never send mail; if the master switch is disabled, an
+explicit request produces a notice and the check still runs.
+
+Email uses the existing Proxmox root-mail routing, the same discovery
+snapshot and report renderer, with a `[CHECK]` subject. Local mail
+submission is best effort; failures are reported without changing the
+check exit status or repeating discovery. Successful submission does not
+prove delivery to the inbox. See [notifications](../workflows/README.md#check-email-notifications-chk03).
+Automated check scheduling (CHK04) is not yet available.
 
 ## `forge host update`
 

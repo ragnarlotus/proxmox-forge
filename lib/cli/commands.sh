@@ -29,9 +29,42 @@ run_history() {
   python3 "$HISTORY_SCRIPT" "$mode" "${CONFIG[LOG_DIR]}" "$fqdn" "$@"
 }
 
+# Only check commands accept the optional trailing notification flag.
 run_check() {
+  local scope="$1" notify=none mode arg
+  shift
+  if (( $# > 0 )) && [[ "${!#}" == --notify ]]; then
+    notify=disabled
+    [[ "${CONFIG[EMAIL_NOTIFICATIONS]}" != true ]] || notify=enabled
+    set -- "${@:1:$#-1}"
+  fi
+  for arg in "$@"; do
+    [[ "$arg" != --* ]] || fail "invalid check option '$arg'; --notify must appear once at the end"
+  done
+  case "$scope" in
+    host)
+      [[ $# -eq 0 ]] || fail "usage: forge host check [--notify]"
+      mode=host
+      ;;
+    all)
+      [[ $# -eq 1 && "$1" == all ]] || fail "usage: forge check all [--notify]"
+      mode=all
+      shift
+      ;;
+    lxc)
+      [[ $# -ge 1 ]] || fail "usage: forge lxc check TARGET [TARGET...]|all [--notify]"
+      if [[ "$1" == all ]]; then
+        [[ $# -eq 1 ]] || fail "'all' cannot be combined with explicit LXC targets"
+        mode=lxc
+        shift
+      else
+        mode=selected
+      fi
+      ;;
+    *) fail "invalid check scope" ;;
+  esac
   source "$FORGE_DIR/lib/workflows/check.sh" || fail "could not load check workflow"
-  forge_check_run "$@"
+  forge_check_run "$mode" "$notify" "$@"
 }
 
 main() {
@@ -63,11 +96,11 @@ main() {
       run_history history "${@:2}"
       ;;
     host)
-      [[ $# -eq 2 && ( "$2" == update || "$2" == check ) ]] || fail "usage: forge host update|check"
-      if [[ "$2" == check ]]; then
-        run_check host
+      if [[ "${2:-}" == check ]]; then
+        run_check host "${@:3}"
         return $?
       fi
+      [[ $# -eq 2 && "$2" == update ]] || fail "usage: forge host update | forge host check [--notify]"
       [[ -r "$HOST_UPDATE_SCRIPT" ]] || fail "host update workflow is not readable: $HOST_UPDATE_SCRIPT"
       if [[ "${FORGE_UI_UNIFIED:-}" == true ]]; then
         printf 'preflight=complete\n'
@@ -83,13 +116,7 @@ main() {
           bash "$LXC_LIST_TARGETS_SCRIPT" "${CONFIG[UPDATE_STOPPED_LXC]}" "${CONFIG[EXCLUDE]}"
           ;;
         check)
-          [[ $# -ge 3 ]] || fail "usage: forge lxc check TARGET [TARGET...]|all"
-          if [[ "$3" == all ]]; then
-            [[ $# -eq 3 ]] || fail "'all' cannot be combined with explicit LXC targets"
-            run_check lxc
-          else
-            run_check selected "${@:3}"
-          fi
+          run_check lxc "${@:3}"
           ;;
         update)
           [[ $# -ge 3 ]] || fail "usage: forge lxc update TARGET [TARGET...]|all"
@@ -125,8 +152,7 @@ main() {
       printf 'Forge %s\n' "$target_record"
       ;;
     check)
-      [[ $# -eq 2 && "$2" == all ]] || fail "usage: forge check all"
-      run_check all
+      run_check all "${@:2}"
       ;;
     update)
       [[ $# -eq 2 && ( "$2" == all || "$2" == scheduled ) ]] ||

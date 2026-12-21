@@ -205,5 +205,10 @@
   "check.warning.restore_failed": "No se pudo restaurar el contenedor inicialmente detenido; se cancelaron las comprobaciones restantes.",
   "check.warning.not_inspected": "No se inspeccionó porque no se pudo restaurar un contenedor anterior.",
   "check.warning.discovery_failed": "No se pudo obtener la disponibilidad de actualizaciones.",
+  "check.notify.subject": "[Proxmox Forge] [CHECK] - actualizaciones disponibles",
+  "check.notify.disabled": "AVISO: las notificaciones por correo están deshabilitadas por configuración.",
+  "check.notify.failed": "ADVERTENCIA: no se aceptó la notificación de comprobación; resultado sin cambios. {reason}",
+  "check.notify.accepted": "Notificación de actualizaciones aceptada por el transporte local de correo.",
+  "cli.help.check_notify": "Añade --notify a un comando de comprobación para enviar las actualizaciones confirmadas si el correo está habilitado.",
   "check.error.render": "ERROR: no se pudo presentar la comprobación de actualizaciones: {reason}"
 }
