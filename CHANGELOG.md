@@ -4,6 +4,8 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-21
+
 ### Added
 
 - Optional daily availability check timer (CHK04): separate systemd oneshot and disabled-by-default timer invoking `forge check all --notify`, daily at 08:00 Europe/Madrid by default with a local calendar override. Uses the existing check scope, lock, email policy and journal; does not authorize or install updates.
