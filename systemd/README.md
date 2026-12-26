@@ -37,7 +37,9 @@ host rollback is unsupported and no reboot is automatic.
 The existing preflights, serial execution, backup/recovery, global flock,
 error reporting and `LOG_KEEP` apply unchanged. An authorized LXC update may
 still interrupt the service even if the VM itself remains running: eligibility
-is not proof of inactivity.
+is not proof of inactivity. The final update report and history include only
+the authorized host and LXCs, including any authorized targets that were skipped
+or blocked. See [scheduled update results](../lib/cli/README.md#forge-update-scheduled).
 
 ## Install and activate, only after validating the maintenance window
 

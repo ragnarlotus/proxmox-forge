@@ -44,7 +44,11 @@ emit_final_inventory() {
   trap - EXIT
   local -a final_records=()
   [[ "$inventory_ready" == true ]] || return 0
-  if [[ "$mode" != lxc && "$mode" != selected ]]; then
+  # Scheduled results describe the authorized scope, not the entire
+  # validation inventory. Keep authorized skips and blockers, regardless
+  # of the eventual eligibility decision. Manual inventories are unchanged.
+  if [[ "$mode" != lxc && "$mode" != selected &&
+        ( "$mode" != scheduled || "$host_selected" == true ) ]]; then
     if [[ "$host_status" == NOT_RUN ]]; then host_reason="$result_not_run_reason"; fi
     if forge_result_print host HOST "$host_name" "$host_selected" "$host_attempted" \
       "$host_status" "$host_reason" "$host_exit" "$host_apt" "-" "-" "-" \
@@ -56,6 +60,9 @@ emit_final_inventory() {
   fi
   local id reason selected
   for id in "${result_ids[@]}"; do
+    if [[ "$mode" == scheduled && -z "${requested_set[$id]+x}" ]]; then
+      continue
+    fi
     reason="${result_reason[$id]}"
     if [[ "${result_status[$id]}" == NOT_RUN ]]; then reason="$result_not_run_reason"; fi
     selected=false

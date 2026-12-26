@@ -311,6 +311,54 @@ class ResultAggregationTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertFalse(any(c["kind"] in ("host", "lxc") for c in calls))
 
+    def test_scheduled_results_keep_authorized_skips_and_failures(self):
+        plan = self.resource_plan([
+            self.plan_row("100"),
+            self.plan_row("117", "skip", "no_updates_available"),
+            self.plan_row("119", "skip", "insufficient_resources"),
+            self.plan_row("120"),
+        ])
+        result, calls = self.invoke(
+            "scheduled", **plan,
+            FORGE_TEST_SCHEDULED_LXC="120,100,111,113,115,117,119",
+            FORGE_TEST_INVENTORY_VMIDS="100,101,102,103,104,111,113,115,117,119,120",
+            FORGE_TEST_STOPPED_VMIDS="102,111",
+            FORGE_TEST_EXCLUDE="103,113",
+            FORGE_TEST_TEMPLATE_VMIDS="104,115",
+            FORGE_TEST_LXC_CODES='{"120":42}',
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(
+            [(r["vmid"], r["status"], r["reason"]) for r in self.inventory(result)],
+            [("100", "OK", "completed"), ("111", "SKIPPED", "stopped"),
+             ("113", "SKIPPED", "excluded"), ("115", "SKIPPED", "template"),
+             ("117", "SKIPPED", "no_updates_available"),
+             ("119", "SKIPPED", "insufficient_resources"),
+             ("120", "ERROR", "update_failed")],
+        )
+        self.assertEqual([c["args"][0] for c in calls if c["kind"] == "lxc"],
+                         ["100", "120"])
+        self.assertNotIn("host", [c["kind"] for c in calls])
+        self.assertIn("result_global status=PARTIAL targets=7 selected=2 attempted=2 "
+                      "succeeded=1 failed=1 skipped=5 not_run=0", result.stdout)
+        self.assertIn("Failed and blocked targets (1):", result.stdout)
+        self.assertIn("120 | guest120 | ERROR", result.stdout)
+
+    def test_scheduled_results_keep_all_skipped_authorized_scope(self):
+        result, calls = self.invoke(
+            "scheduled", FORGE_TEST_SCHEDULED_LXC="111",
+            FORGE_TEST_STOPPED_VMIDS="111,115",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            [(r["vmid"], r["status"], r["reason"]) for r in self.inventory(result)],
+            [("111", "SKIPPED", "stopped")],
+        )
+        self.assertFalse(any(c["kind"] in ("host", "lxc") for c in calls))
+        self.assertIn("result_global status=SUCCESS targets=1 selected=0 attempted=0 "
+                      "succeeded=0 failed=0 skipped=1 not_run=0", result.stdout)
+        self.assertIn("Overall result: SUCCESS (no targets selected)", result.stdout)
+
     def test_scheduled_plan_cannot_authorize_permanent_increase(self):
         plan = self.resource_plan([self.plan_row("111", "approved", "permanent_increase_authorized")])
         result, calls = self.invoke("scheduled", **plan, FORGE_TEST_SCHEDULED_LXC="111")

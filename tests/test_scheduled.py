@@ -81,12 +81,11 @@ class ScheduledUpdateTests(unittest.TestCase):
         rows = self.inventory(result)
         self.assertEqual(
             [(row["vmid"], row["status"], row["reason"]) for row in rows],
-            [("HOST", "SKIPPED", "host_disabled"),
-             ("100", "SKIPPED", "scheduled_not_authorized"),
-             ("111", "OK", "completed"),
-             ("115", "SKIPPED", "scheduled_not_authorized")],
+            [("111", "OK", "completed")],
         )
         self.assertEqual(result.stdout.count("Forge final results"), 1)
+        self.assertIn("Totals: targets=1 selected=1 attempted=1 "
+                      "OK=1 ERROR=0 SKIPPED=0 NOT_RUN=0", result.stdout)
         self.assertIn("Overall result: SUCCESS", result.stdout)
 
     def test_scheduled_selection_stays_within_authorized_scope(self):
@@ -102,7 +101,7 @@ class ScheduledUpdateTests(unittest.TestCase):
         self.assertEqual(self.called(calls, "lxc"), ["100", "115"])
         self.assertEqual(
             [(r["vmid"], r["status"]) for r in self.inventory(result)],
-            [("HOST", "OK"), ("100", "OK"), ("111", "SKIPPED"), ("115", "OK")],
+            [("HOST", "OK"), ("100", "OK"), ("115", "OK")],
         )
 
     def test_host_only_does_not_select_manual_running_guest_scope(self):
@@ -112,8 +111,11 @@ class ScheduledUpdateTests(unittest.TestCase):
         self.assertEqual(len([c for c in calls if c["kind"] == "host"]), 1)
         self.assertEqual(self.called(calls, "lxc"), [])
         rows = self.inventory(result)
-        self.assertEqual([r["reason"] for r in rows[1:]],
-                         ["scheduled_not_authorized"] * 3)
+        self.assertEqual([(r["vmid"], r["status"]) for r in rows],
+                         [("HOST", "OK")])
+        self.assertEqual(calls[0]["kind"], "inventory")
+        self.assertIn("Totals: targets=1 selected=1 attempted=1 "
+                      "OK=1 ERROR=0 SKIPPED=0 NOT_RUN=0", result.stdout)
 
     def test_exclude_overrides_authorization(self):
         result, calls = self.invoke("scheduled", FORGE_TEST_SCHEDULED_LXC="100,111",
@@ -121,7 +123,8 @@ class ScheduledUpdateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.called(calls, "lxc"), ["100"])
         rows = self.inventory(result)
-        self.assertEqual((rows[2]["status"], rows[2]["reason"]), ("SKIPPED", "excluded"))
+        self.assertEqual([(r["vmid"], r["status"], r["reason"]) for r in rows],
+                         [("100", "OK", "completed"), ("111", "SKIPPED", "excluded")])
 
     def test_stopped_policy_disabled_and_templates_never_start(self):
         result, calls = self.invoke(
@@ -134,8 +137,7 @@ class ScheduledUpdateTests(unittest.TestCase):
         self.assertEqual(self.called(calls, "lxc"), ["115"])
         self.assertEqual(
             [(r["vmid"], r["reason"]) for r in self.inventory(result)],
-            [("HOST", "host_disabled"), ("100", "stopped"),
-             ("111", "template"), ("115", "completed")],
+            [("100", "stopped"), ("111", "template"), ("115", "completed")],
         )
 
     def test_enabled_stopped_policy_never_widens_scheduled_authorization(self):
@@ -149,7 +151,8 @@ class ScheduledUpdateTests(unittest.TestCase):
         self.assertEqual(self.called(calls, "space"), ["115"])
         self.assertEqual(self.called(calls, "memory"), ["115"])
         rows = self.inventory(result)
-        self.assertEqual(rows[2]["reason"], "scheduled_not_authorized")
+        self.assertEqual([(r["vmid"], r["status"]) for r in rows],
+                         [("100", "OK"), ("115", "OK")])
 
     def test_stale_authorized_vmid_blocks_before_mutation(self):
         result, calls = self.invoke("scheduled", FORGE_TEST_SCHEDULED_HOST="true",
@@ -165,7 +168,13 @@ class ScheduledUpdateTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.called(calls, "host"), [])
         self.assertEqual(self.called(calls, "lxc"), [])
-        self.assertIn("NOT RUN", result.stdout)
+        self.assertEqual(
+            [(r["vmid"], r["status"]) for r in self.inventory(result)],
+            [("HOST", "NOT_RUN"), ("111", "NOT_RUN")],
+        )
+        self.assertIn("result_global status=FAILED targets=2 selected=2 attempted=0 "
+                      "succeeded=0 failed=0 skipped=0 not_run=2", result.stdout)
+        self.assertIn("Failed and blocked targets (2):", result.stdout)
 
     def test_failed_authorized_guest_keeps_original_result_and_continues(self):
         result, calls = self.invoke(
@@ -177,7 +186,7 @@ class ScheduledUpdateTests(unittest.TestCase):
         rows = self.inventory(result)
         self.assertEqual(
             [(r["vmid"], r["status"]) for r in rows],
-            [("HOST", "SKIPPED"), ("100", "ERROR"), ("111", "OK"), ("115", "SKIPPED")],
+            [("100", "ERROR"), ("111", "OK")],
         )
         self.assertIn("Failed and blocked targets (1):", result.stdout)
         self.assertIn("Overall result: PARTIAL", result.stdout)

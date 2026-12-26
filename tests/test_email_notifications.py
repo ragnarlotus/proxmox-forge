@@ -236,6 +236,58 @@ class BulkNotificationTests(unittest.TestCase):
                     )
                     self.assertIn(f"result_global status={status}", email)
 
+    def test_scheduled_email_and_history_use_only_authorized_results(self):
+        self.prepare_mail()
+        fqdn = "test.example"
+        run_id = "20261226T020000-123"
+        log_dir = self.root / "logs"
+        runs = log_dir / fqdn / "runs"
+        runs.mkdir(parents=True)
+        run_log = runs / f"{run_id}.log"
+        run_log.write_text(
+            f"2026-12-26T02:00:00+01:00 level=INFO event=run_start "
+            f"run_id={run_id} command=update\\ scheduled\n", encoding="utf-8",
+        )
+        result, calls = self.invoke(
+            "scheduled", FORGE_TEST_EMAIL_NOTIFICATIONS="true",
+            FORGE_TEST_SCHEDULED_LXC="100,111",
+            FORGE_TEST_STOPPED_VMIDS="111,115",
+            FORGE_HOST_FQDN=fqdn, FORGE_RUN_LOG=str(run_log),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([c["args"][0] for c in calls if c["kind"] == "lxc"], ["100"])
+        messages = self.messages()
+        self.assertEqual(len(messages), 1)
+        email = messages[0]["email"]
+        self.assertIn("Subject: [Proxmox Forge] [SCHEDULED] SUCCESS", email)
+        global_result = ("result_global status=SUCCESS targets=2 selected=1 attempted=1 "
+                         "succeeded=1 failed=0 skipped=1 not_run=0")
+        for output in (result.stdout, email, run_log.read_text(encoding="utf-8")):
+            self.assertRegex(output, r"(?m)^100\s+\|\s+guest100\s+\|")
+            self.assertRegex(output, r"(?m)^111\s+\|\s+guest111\s+\|")
+            self.assertNotRegex(output, r"(?m)^(HOST|115)\s+\|")
+            self.assertNotIn("guest115", output)
+            self.assertNotIn("host updates disabled", output)
+            self.assertIn("SKIPPED: container is stopped", output)
+            self.assertIn(global_result, output)
+        with run_log.open("a", encoding="utf-8") as handle:
+            handle.write(f"2026-12-26T02:01:00+01:00 level=INFO event=run_end "
+                         f"run_id={run_id} exit_code=0 duration_seconds=60\n")
+        history = subprocess.run(
+            ["python3", str(Path(__file__).resolve().parents[1] / "lib/ui/history.py"),
+             "status", str(log_dir), fqdn, "--json"],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(history.returncode, 0, history.stderr)
+        value = json.loads(history.stdout)
+        self.assertTrue(value["complete"])
+        self.assertEqual(value["totals"], {
+            "status": "SUCCESS", "targets": 2, "selected": 1, "attempted": 1,
+            "succeeded": 1, "failed": 0, "skipped": 1, "not_run": 0,
+        })
+        self.assertEqual([(r["vmid"], r["status"]) for r in value["targets"]],
+                         [("100", "OK"), ("111", "SKIPPED")])
+
     def test_f237_global_switch_overrides_scheduled_all_policy(self):
         self.prepare_mail()
         result, _ = self.invoke(

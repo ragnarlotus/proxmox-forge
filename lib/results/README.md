@@ -22,6 +22,8 @@ APT observations delegate to [APT](../apt/README.md); application observations d
 
 `result_target` identifies the target type (`host` or `lxc`), VMID (`HOST` for the host), name, selection and attempted flags, outcome, reason and recorded exit code when available.
 
+Scheduled runs record only the explicitly authorized host and LXCs, even when authorized targets are skipped or blocked. Their table, totals, notifications and history all use those records. The full validation inventory and manual result scope are unchanged; older retained runs are read as recorded.
+
 | Target status | Meaning |
 | --- | --- |
 | `OK` | Update completed successfully; nonfatal warnings can coexist with success. |
