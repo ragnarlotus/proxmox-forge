@@ -251,6 +251,10 @@ any updates. `EXCLUDE` and `UPDATE_STOPPED_LXC` still apply; templates are alway
 Missing, ambiguous or duplicate resolved targets fail before host or LXC mutation. Manual selection
 flags do not expand this scope. Same preflights, backups, recovery and global lock as manual bulk updates; scheduled output remains verbose, whereas interactive manual updates use the compact view.
 
+The final table, totals, email and retained history cover only authorized
+targets, including authorized containers skipped by the stopped, exclusion or
+availability policies. Unauthorized targets do not appear in these results.
+
 The optional systemd service/timer definitions are shipped in
 [`systemd/`](../../systemd/README.md) but are not installed or enabled by Git
 updates. Interactive `forge update all` remains unchanged.

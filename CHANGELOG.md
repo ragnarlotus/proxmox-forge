@@ -4,6 +4,10 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 
 ## [Unreleased]
 
+### Fixed
+
+- Limit scheduled update results, totals, email and history to the explicitly authorized host and LXCs, retaining authorized skips and failures. Manual reports and update selection are unchanged.
+
 ## [1.2.0] - 2026-12-21
 
 ### Added
