@@ -6,12 +6,17 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFLIGHT = ROOT / "lib/preflight"
+sys.path.insert(0, str(ROOT / "lib/applications"))
+import legacy
+import mechanisms
+
 spec = importlib.util.spec_from_file_location("releases", ROOT / "lib/applications/releases.py")
 releases = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(releases)
@@ -312,6 +317,38 @@ class PackageProbeTests(unittest.TestCase):
                                 capture_output=True, text=True)
         return result.returncode, calls.read_text()
 
+    def test_application_only_refresh_reuses_shared_legacy_requirements(self):
+        script = "update_script() {\n" + legacy.REVIEWED_BODIES["debian"] + "\n}\n"
+        # Preserve the mock used for APT's real package probes; allow the
+        # reviewed adapter's own guest test and optional marker read.
+        pct = self.root / "pct"
+        pct.write_text(pct.read_text().replace(
+            'case "$*" in\n',
+            'case "$*" in\n  *"test -d /var") exit 0;;\n'))
+        curl = self.root / "curl"
+        curl.write_text('#!/bin/bash\n[[ -n "$TEST_DEFINITION" ]] || exit 22\n'
+                        'printf "%s\\n200\\n" "$TEST_DEFINITION"\n')
+        curl.chmod(0o755)
+        current = "0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded."
+        for definition, package_status, expected_status, refreshes in (
+                (script, "unchecked", 1, 1),
+                (script, "1", 1, 0),
+                (script.replace("header_info", "header_info\nunknown_migration"),
+                 "unchecked", 2, 1),
+                ("", "unchecked", 2, 1)):
+            with self.subTest(package_status=package_status, expected=expected_status):
+                calls = self.root / "calls"
+                calls.unlink(missing_ok=True)
+                result = subprocess.run(
+                    ["bash", str(ROOT / "lib/applications/availability.sh"), "111",
+                     package_status, "report", "official true false debian"],
+                    env={**self.env, "TEST_DEFINITION": definition, "TEST_REFRESH": "0",
+                         "TEST_AUDIT": "", "TEST_UPGRADE": current, "TEST_REMOVE": current},
+                    capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode, expected_status, result.stderr)
+                self.assertEqual(calls.read_text().count("APT::Update::Error-Mode=any update"),
+                                 refreshes)
+
     def test_report_uses_same_refresh_and_upgrade_counts_without_autoremove(self):
         for summary, status, counts in (
                 ("7 upgraded, 2 newly installed, 1 to remove and 3 not upgraded.", 0, "7 2 1 3"),
@@ -366,7 +403,7 @@ class ReleaseProbeTests(unittest.TestCase):
             '  if check_for_gh_release "dependency" "org/dep"; then\n')
         # Replace the fixture escape (Bash source is data only).
         script = script.replace("\\$", "$")
-        checks, unknown = releases.release_checks(script)
+        checks, unknown = mechanisms.release_checks(script)
         self.assertFalse(unknown)
         self.assertEqual(checks, [("mainapp", "org/app", "v3.4.2", ""),
                                   ("dependency", "org/dep", "", "")])
@@ -377,8 +414,45 @@ class ReleaseProbeTests(unittest.TestCase):
                        'if check_for_gh_release "app" "org/repo" "${RELEASE}"; then',
                        'if check_for_gh_tag "app" "org/repo"; then',
                        'if check_for_gh_release "app" "org/repo"; then\n  git pull'):
-            checks, unknown = releases.release_checks(script.replace("\\$", "$"))
+            checks, unknown = mechanisms.release_checks(script.replace("\\$", "$"))
             self.assertTrue(unknown)
+
+    def test_unhandled_uv_tool_update_does_not_identify_a_dependency_as_app(self):
+        script = ('if check_for_gh_release "dependency" "org/dep"; then\n'
+                  '  echo updating\n'
+                  'fi\n'
+                  '$STD uv tool install --force --python 3.12 example[all]\n')
+        evidence = mechanisms.identify("example", script)
+        self.assertEqual(evidence.release_guards, (("dependency", "org/dep", "", ""),))
+        self.assertTrue(evidence.unsupported)
+        self.assertIsNone(evidence.primary_marker)
+        self.assertIsNone(evidence.installed_marker)
+        self.assertFalse(evidence.requires_apt)
+        for candidate in (None, {}):
+            observed = {}
+            with patch.object(releases, "marker", return_value="1.2.3") as marker, \
+                    patch.object(releases, "latest", return_value="v1.2.3"):
+                self.assertEqual(releases.inspect("111", "example", observation=observed,
+                                                  script=script, candidate=candidate), releases.UNKNOWN)
+                marker.assert_called_once_with("111", "dependency")
+                self.assertEqual(observed, {"kind": "marker", "version": "-"})
+                with self.assertRaises(ValueError):
+                    releases.installed_version("111", "example", script)
+                self.assertEqual(marker.call_count, 1)
+            with patch.object(releases, "marker", return_value="1.2.3"), \
+                    patch.object(releases, "latest", return_value="v1.2.4"):
+                self.assertEqual(releases.inspect("111", "example", script=script,
+                                                  candidate=candidate), releases.PENDING)
+                if candidate is not None:
+                    self.assertEqual(candidate, {})
+
+    def test_legacy_marker_fallback_requires_no_unhandled_mechanism(self):
+        self.assertEqual(mechanisms.identify("example", "# old definition").installed_marker,
+                         "example")
+        for script in ('uv tool install example', 'git pull',
+                       'if check_for_gh_release "$name" "org/example"; then'):
+            with self.subTest(script=script):
+                self.assertIsNone(mechanisms.identify("example", script).installed_marker)
 
     def test_current_pending_and_missing_marker(self):
         script = 'if check_for_gh_release "app" "org/app"; then'
@@ -491,7 +565,7 @@ class ReleaseProbeTests(unittest.TestCase):
 
     def test_prefix_uses_filtered_list_and_numeric_order(self):
         script = 'if check_for_gh_release "opengym" "DuarteSantos8/openGym" "" "" "v"; then'
-        self.assertEqual(releases.release_checks(script),
+        self.assertEqual(mechanisms.release_checks(script),
                          ([("opengym", "DuarteSantos8/openGym", "", "v")], False))
         def item(tag, pre=False, draft=False):
             return {"tag_name": tag, "prerelease": pre, "draft": draft}
@@ -508,7 +582,27 @@ class ReleaseProbeTests(unittest.TestCase):
 
 class ReviewedUpdaterTests(unittest.TestCase):
     def script(self, slug, function="update_script"):
-        return function + "() {\n" + releases.REVIEWED_BODIES[slug] + "\n}\n"
+        return function + "() {\n" + legacy.REVIEWED_BODIES[slug] + "\n}\n"
+
+    def test_apt_requirement_preserves_legacy_index_evidence_independent_of_review(self):
+        for slug, required in legacy.LEGACY_APT_REQUIRED.items():
+            script = self.script(slug)
+            for identity, definition, expected, matches in (
+                    (slug, script, required, True),
+                    (slug, script.replace("header_info", "header_info\nunknown_migration"),
+                     required, False),
+                    (slug, "", required, False),
+                    ("unrelated-app", script, False, False)):
+                with self.subTest(slug=identity, expected=expected, matches=matches):
+                    evidence = mechanisms.identify(identity, definition)
+                    self.assertEqual(evidence.requires_apt, expected)
+                    self.assertEqual(evidence.legacy_matches, matches)
+                    result = subprocess.run(
+                        ["python3", str(ROOT / "lib/applications/releases.py"),
+                         "--requires-apt", identity],
+                        input=definition, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0 if expected else 1, result.stderr)
+                    self.assertEqual(result.stdout, "")
 
     def test_reviewed_package_updaters_reuse_current_apt_result(self):
         for slug in ("debian", "audiobookshelf"):

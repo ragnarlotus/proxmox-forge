@@ -29,25 +29,26 @@ if [[ "$mode" == version-only ]]; then
   fi
   exit 0
 fi
-# In application-only mode, package-managed applications still need fresh
-# package metadata. Keep this call under the inherited Forge lock.
-apt_metadata=""
-if [[ "$package_status" == unchecked ]]; then
-  case "$slug" in
-    debian|audiobookshelf|plex|wireguard)
-      apt_metadata="$(bash "$script_dir/../apt/availability.sh" "$vmid")"
-      case $? in
-        0) package_status=0 ;;
-        1) package_status=1 ;;
-        *) package_status=2 ;;
-      esac
-      ;;
+# Inspect the canonical definition as data and resolve APT prerequisites in
+# the shared mechanism classifier. During the legacy transition, preserve
+# package index evidence even if availability is unknown (missing definition
+# or changed reviewed body). Keep APT under the inherited Forge lock.
+apt_metadata="" observation="" definition=""
+rc=2
+definition_available=false
+if definition="$(forge_app_definition "$slug" 2>/dev/null)"; then
+  definition_available=true
+fi
+if [[ "$package_status" == unchecked ]] &&
+   python3 "$script_dir/releases.py" --requires-apt "$slug" 200>&- <<< "$definition"; then
+  apt_metadata="$(bash "$script_dir/../apt/availability.sh" "$vmid")"
+  case $? in
+    0) package_status=0 ;;
+    1) package_status=1 ;;
+    *) package_status=2 ;;
   esac
 fi
-# Never execute an upstream script during availability inspection.
-observation="" definition=""
-rc=2
-if definition="$(forge_app_definition "$slug" 2>/dev/null)"; then
+if [[ "$definition_available" == true ]]; then
   release_args=()
   [[ "$mode" != report ]] || release_args+=(--report)
   observation="$(python3 "$script_dir/releases.py" "${release_args[@]}" "$vmid" "$slug" "$package_status" 200>&- <<< "$definition")"

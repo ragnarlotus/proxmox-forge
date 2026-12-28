@@ -1,194 +1,18 @@
 #!/usr/bin/env python3
-"""Conservative Community Scripts GitHub release availability inspection.
+"""Observe installed and available releases using shared mechanism evidence.
 
-Recognize literal release guards and reviewed package/native update methods.
 No remote shell code runs here. Unknown layouts or errors retain the backup.
 """
 import json
 import re
-import shlex
 import subprocess
 import sys
 from urllib.parse import quote
 
+from legacy import REVIEWED_BODIES, function_body
+from mechanisms import VERSION, identify
+
 PENDING, CURRENT, UNKNOWN = 0, 1, 2
-VERSION = re.compile(r"v?[0-9][A-Za-z0-9._+~-]{0,127}\Z")
-APP = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}\Z")
-REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
-GUARD = re.compile(r"\s*(?:if|elif)\s+check_for_gh_release\s+(.+);\s*then\s*(?:#.*)?$")
-# Other release-check APIs are not equivalent to GitHub's designated latest.
-OTHER = re.compile(r"\b(?:check_for_release|check_for_(?:gh_tag|gitlab_release|codeberg_release|gh_branch|gitlab_tag|codeberg_tag)|git\s+pull)\b")
-
-
-# Reviewed executable bodies from official Community Scripts and WGDashboard.
-# Exact structural recognition is deliberate: a new migration or update command
-# must not be silently skipped. Comments and surrounding whitespace do not
-# affect matching. These strings are compared as data, never executed.
-REVIEWED_BODIES = {
-    "wireguard": r'''header_info
-check_container_storage
-check_container_resources
-run_os_update''',
-    "pihole": r'''header_info
-check_container_storage
-check_container_resources
-if [[ ! -d /etc/pihole ]]; then
-msg_error "No ${APP} Installation Found!"
-exit
-fi
-msg_info "Updating PiHole"
-set +e
-apt_update_safe
-$STD apt upgrade -y
-/usr/local/bin/pihole -up
-msg_ok "Updated PiHole"
-msg_ok "Updated successfully!"
-exit''',
-    "plex": r'''header_info
-check_container_storage
-check_container_resources
-if ! dpkg -l plexmediaserver &>/dev/null; then
-msg_error "No ${APP} Installation Found!"
-exit
-fi
-if [[ -f /etc/apt/sources.list.d/plexmediaserver.sources ]]; then
-local current_uri
-current_uri=$(grep -oP '(?<=URIs: ).*' /etc/apt/sources.list.d/plexmediaserver.sources 2>/dev/null || true)
-if [[ "$current_uri" == *"downloads.plex.tv/repo/deb"* ]]; then
-msg_info "Migrating to new Plex repository"
-rm -f /etc/apt/sources.list.d/plexmediaserver.sources
-rm -f /usr/share/keyrings/PlexSign.asc
-setup_deb822_repo \
-"plexmediaserver" \
-"https://downloads.plex.tv/plex-keys/PlexSign.v2.key" \
-"https://repo.plex.tv/deb/" \
-"public" \
-"main"
-msg_ok "Migrated to new Plex repository"
-fi
-elif compgen -G "/etc/apt/sources.list.d/plex*.list" >/dev/null; then
-msg_info "Migrating to new Plex repository (deb822)"
-rm -f /etc/apt/sources.list.d/plex*.list
-rm -f /usr/share/keyrings/PlexSign.asc
-rm -f /usr/share/keyrings/plexmediaserver.v2.gpg
-setup_deb822_repo \
-"plexmediaserver" \
-"https://downloads.plex.tv/plex-keys/PlexSign.v2.key" \
-"https://repo.plex.tv/deb/" \
-"public" \
-"main"
-msg_ok "Migrated to new Plex repository (deb822)"
-elif [[ ! -f /etc/apt/sources.list.d/plexmediaserver.sources ]]; then
-msg_info "Setting up Plex repository"
-setup_deb822_repo \
-"plexmediaserver" \
-"https://downloads.plex.tv/plex-keys/PlexSign.v2.key" \
-"https://repo.plex.tv/deb/" \
-"public" \
-"main"
-msg_ok "Set up Plex repository"
-fi
-if [[ -f /usr/local/bin/plexupdate ]] || [[ -d /opt/plexupdate ]]; then
-msg_info "Removing legacy plexupdate"
-rm -rf /opt/plexupdate /usr/local/bin/plexupdate
-crontab -l 2>/dev/null | grep -v plexupdate | crontab - 2>/dev/null || true
-msg_ok "Removed legacy plexupdate"
-fi
-msg_info "Updating Plex Media Server"
-apt_update_safe
-$STD apt install -y plexmediaserver
-msg_ok "Updated Plex Media Server"
-msg_info "Restarting Plex Media Server"
-systemctl restart plexmediaserver
-msg_ok "Restarted Plex Media Server"
-msg_ok "Updated successfully!"
-exit''',
-    "audiobookshelf": r'''header_info
-check_container_storage
-check_container_resources
-if [[ ! -f /etc/default/audiobookshelf ]]; then
-msg_error "No ${APP} Installation Found!"
-exit
-fi
-msg_info "Updating AudiobookShelf"
-apt_update_safe
-$STD apt upgrade -y
-msg_ok "Updated AudiobookShelf"
-msg_ok "Updated successfully!"
-exit''',
-    "debian": r'''header_info
-check_container_storage
-check_container_resources
-if [[ ! -d /var ]]; then
-msg_error "No ${APP} Installation Found!"
-exit
-fi
-msg_info "Updating $APP LXC"
-apt_update_safe
-$STD apt -y upgrade
-msg_ok "Updated $APP LXC"
-msg_ok "Updated successfully!"
-exit''',
-    "wireguard_deb": r'''if [[ ! -d /etc/wireguard ]]; then
-msg_error "No ${APP} Installation Found!"
-exit
-fi
-ensure_dependencies git
-msg_info "Updating LXC"
-apt_update_safe
-$STD apt upgrade -y
-if [[ -d /etc/wgdashboard ]]; then
-sleep 2
-cd /etc/wgdashboard/src
-$STD ./wgd.sh update -y
-$STD ./wgd.sh start
-fi
-msg_ok "Updated LXC"
-msg_ok "Updated successfully!"''',
-    "wgdashboard": r'''_determineOS
-if ! python3 --version > /dev/null 2>&1
-then
-printf "[WGDashboard] Python is not installed, trying to install now\n"
-_installPython
-else
-printf "[WGDashboard] %s Python is installed\n" "$heavy_checkmark"
-fi
-_checkPythonVersion
-_installPythonVenv
-_installPythonPip
-new_ver=$($venv_python -c "import json; import urllib.request; data = urllib.request.urlopen('https://api.github.com/repos/WGDashboard/WGDashboard/releases/latest').read(); output = json.loads(data);print(output['tag_name'])")
-if [ "$commandConfirmed" = "true" ]; then
-printf "[WGDashboard] Confirmation granted.\n"
-up="Y"
-else
-printf "[WGDashboard] Are you sure you want to update to the %s? (Y/N): " "$new_ver"
-read up
-fi
-if [ "$up" = "Y" ] || [ "$up" = "y" ]; then
-printf "[WGDashboard] Shutting down WGDashboard\n"
-if check_wgd_status; then
-stop_wgd
-fi
-mv wgd.sh wgd.sh.old
-printf "[WGDashboard] Downloading %s from GitHub..." "$new_ver"
-{ date; git stash; git pull https://github.com/WGDashboard/WGDashboard.git $new_ver --force; } >> ./log/update.txt
-chmod +x ./wgd.sh
-sudo ./wgd.sh install
-printf "[WGDashboard] Update completed!\n"
-rm wgd.sh.old
-else
-printf "[WGDashboard] Update Canceled.\n"
-fi''',
-}
-
-
-def function_body(script, name):
-    matches = re.findall(r"^(?:function )?" + re.escape(name) +
-                         r"\(\) \{\n(.*?)^\}", script, re.M | re.S)
-    if len(matches) != 1:
-        return None
-    return "\n".join(line.strip() for line in matches[0].splitlines()
-                     if line.strip() and not line.lstrip().startswith("#"))
 
 
 def command(args, timeout):
@@ -205,59 +29,6 @@ def download(url):
 
 def clean(version):
     return version[1:] if re.match(r"^v[0-9]", version) else version
-
-
-def literal_pin(token, preceding, all_lines):
-    if VERSION.fullmatch(token):
-        return token
-    var = re.fullmatch(r"\$\{([A-Z_][A-Z0-9_]*)\}", token)
-    if not var:
-        raise ValueError("dynamic pin")
-    key = var.group(1)
-    assignment = re.compile(r"\s*" + key + r'="(v?[0-9][A-Za-z0-9._+~-]*)"\s*')
-    values = [assignment.fullmatch(line) for line in preceding]
-    values = [match.group(1) for match in values if match]
-    # Do not guess a value if the script has another assignment or expansion.
-    if len(values) != 1 or sum(bool(re.search(r"\b" + key + r"\s*(?:\+?=)", line))
-                               for line in all_lines) != 1:
-        raise ValueError("ambiguous pin")
-    return values[0]
-
-
-def release_checks(script):
-    lines = [line for line in script.splitlines()
-             if line.strip() and not line.lstrip().startswith("#")]
-    checks = []
-    unknown = any(OTHER.search(line) or "GH_INCLUDE_PRERELEASE" in line for line in lines)
-    for index, line in enumerate(lines):
-        if "check_for_gh_release" not in line:
-            continue
-        match = GUARD.fullmatch(line)
-        if not match:
-            unknown = True
-            continue
-        try:
-            args = shlex.split(match.group(1), posix=True)
-            if not 2 <= len(args) <= 5 or not APP.fullmatch(args[0]) or not REPO.fullmatch(args[1]):
-                raise ValueError("unsupported release check")
-            prefix = args[4] if len(args) == 5 else ""
-            if prefix and not re.fullmatch(r"[A-Za-z0-9._+-]{1,32}", prefix):
-                raise ValueError("dynamic tag prefix")
-            pin = literal_pin(args[2], lines[:index], lines) if len(args) >= 3 and args[2] else ""
-            checks.append((args[0].lower().replace(" ", ""), args[1], pin, prefix))
-        except ValueError:
-            unknown = True
-    return list(dict.fromkeys(checks)), unknown
-
-
-def primary_marker(slug, checks, unknown):
-    """Select a uniquely identified application marker, not a dependency."""
-    exact = [check for check in checks if check[0] == slug]
-    if len(exact) == 1:
-        return exact[0][0]
-    if not exact and len(checks) == 1 and not unknown:
-        return checks[0][0]
-    return None
 
 
 def marker(vmid, app):
@@ -467,11 +238,11 @@ def wireguard_state(vmid, script, status, observation=None, candidate=None):
     return package_state(vmid, status, "wireguard", {} if candidate is not None else None)
 
 
-def inspect_reviewed(vmid, slug, script, package_status, observation=None, candidate=None):
-    expected = REVIEWED_BODIES.get(slug)
-    if not expected or slug in ("wireguard_deb", "wgdashboard"):
+def inspect_reviewed(vmid, evidence, script, package_status, observation=None, candidate=None):
+    slug = evidence.legacy_adapter
+    if slug is None:
         return None
-    if function_body(script, "update_script") != expected:
+    if not evidence.legacy_matches:
         return UNKNOWN
     if slug == "debian":
         guest(vmid, "test", "-d", "/var")
@@ -489,13 +260,14 @@ def inspect_reviewed(vmid, slug, script, package_status, observation=None, candi
 
 
 def inspect(vmid, slug, package_status=None, observation=None, *, script, candidate=None):
-    reviewed = inspect_reviewed(vmid, slug, script, package_status, observation, candidate)
+    evidence = identify(slug, script)
+    reviewed = inspect_reviewed(vmid, evidence, script, package_status, observation, candidate)
     if reviewed is not None:
         return reviewed
-    checks, unknown = release_checks(script)
+    checks, unknown = evidence.release_guards, evidence.unsupported
     if not checks:
         return UNKNOWN
-    primary = primary_marker(slug, checks, unknown)
+    primary = evidence.primary_marker
     if observation is not None and primary is None:
         # Never substitute a guessed canonical marker for ambiguous checks.
         observation.update(kind="marker", version="-")
@@ -530,23 +302,15 @@ def inspect(vmid, slug, package_status=None, observation=None, *, script, candid
 
 def installed_version(vmid, slug, script):
     """Observe the same installed-version source without checking releases."""
-    if slug == "wireguard":
+    evidence = identify(slug, script)
+    if evidence.legacy_adapter == "wireguard":
         # Reuse the reviewed Git-commit verification when the release tag
         # is not present locally. A remote tag by itself proves nothing.
         observed = {}
-        inspect_reviewed(vmid, slug, script, CURRENT, observed)
+        inspect_reviewed(vmid, evidence, script, CURRENT, observed)
         version = observed.get("version", "")
     else:
-        checks, unknown = release_checks(script)
-        if checks:
-            name = primary_marker(slug, checks, unknown)
-        elif not any("check_for_gh_release" in line for line in script.splitlines()
-                     if not line.lstrip().startswith("#")):
-            # Preserve the canonical marker convention for older definitions
-            # that do not contain a literal release guard.
-            name = slug
-        else:
-            name = None
+        name = evidence.installed_marker
         version = marker(vmid, name) if name else ""
     if not VERSION.fullmatch(version):
         raise ValueError("unverified installed version")
@@ -554,6 +318,16 @@ def installed_version(vmid, slug, script):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--requires-apt":
+        slug = sys.argv[2]
+        if not re.fullmatch(r"[a-z0-9_-]+", slug):
+            return UNKNOWN
+        script = sys.stdin.read(1048578)
+        # Legacy package probes must retain APT index evidence even when
+        # fetching the definition failed. Empty input carries no release proof.
+        if len(script) > 1048577:
+            return UNKNOWN
+        return PENDING if identify(slug, script).requires_apt else CURRENT
     if len(sys.argv) == 4 and sys.argv[1] == "--installed-version":
         vmid, slug = sys.argv[2:]
         if not re.fullmatch(r"[1-9][0-9]*", vmid) or not re.fullmatch(r"[a-z0-9_-]+", slug):
