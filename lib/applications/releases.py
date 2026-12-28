@@ -9,6 +9,7 @@ import subprocess
 import sys
 from urllib.parse import quote
 
+import apt_packages
 from legacy import REVIEWED_BODIES, function_body
 from mechanisms import VERSION, identify
 
@@ -109,14 +110,11 @@ def package_state(vmid, status, package=None, candidate=None):
     if not package:
         # Generic OS launcher: no independently identifiable application.
         return UNKNOWN
-    output = guest(vmid, "env", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive",
-                   "apt-get", "-s", "install", "--only-upgrade", package, timeout=120)
-    summaries = re.findall(r"^([0-9]+) upgraded, ([0-9]+) newly installed, "
-                           r"([0-9]+) to remove and [0-9]+ not upgraded\.$",
-                           output, re.M)
-    if len(summaries) != 1:
+    # Remaining mixed legacy adapters use the same simulation boundary.
+    output, summary = apt_packages.simulate(vmid, ("install", "--only-upgrade", "--", package), guest)
+    if summary is None:
         return UNKNOWN
-    pending = any(int(n) for n in summaries[0]) or re.search(r"^(Inst|Remv|Conf) ", output, re.M)
+    pending = any(summary) or re.search(r"^(Inst|Remv|Conf) ", output, re.M)
     if pending and candidate is not None:
         # Use the same package-specific simulation, not an extra policy or
         # upstream query. Only an unambiguous upgrade of the app itself
@@ -125,7 +123,7 @@ def package_state(vmid, status, package=None, candidate=None):
                               + r"(?::[a-z0-9-]+)? \[[^\]\n]+\] \(([^ \n)]+)", output, re.M)
         if len(versions) == 1 and re.fullmatch(r"v?[0-9][A-Za-z0-9._+~:-]{0,127}", versions[0]):
             candidate["version"] = versions[0]
-        elif int(summaries[0][0]) == 0:
+        elif summary[0] == 0:
             return UNKNOWN
     return PENDING if pending else CURRENT
 
@@ -170,29 +168,6 @@ def combine(states):
     if PENDING in states:
         return PENDING
     return UNKNOWN if UNKNOWN in states else CURRENT
-
-
-def plex_state(vmid, status, observation=None, candidate=None):
-    # The reviewed Plex updater also migrates old APT sources and removes
-    # plexupdate. Inspect those guards before deciding that APT suffices.
-    layout = guest(vmid, "sh", "-c",
-                   'if [ -f /usr/local/bin/plexupdate ] || [ -d /opt/plexupdate ]; then '
-                   'echo migration; '
-                   'elif [ ! -f /etc/apt/sources.list.d/plexmediaserver.sources ]; then '
-                   'echo migration; else '
-                   'sed -n "s/^URIs: //p" /etc/apt/sources.list.d/plexmediaserver.sources; fi')
-    if layout == "migration" or "downloads.plex.tv/repo/deb" in layout:
-        return UNKNOWN if candidate is not None else PENDING
-    if layout.rstrip("/") != "https://repo.plex.tv/deb":
-        return UNKNOWN
-    installed = guest(vmid, "dpkg-query", "-W",
-                      "-f=${db:Status-Abbrev}\\t${Version}\\n", "plexmediaserver")
-    state, sep, version = installed.partition("\t")
-    if not state.startswith("ii") or not sep or not re.fullmatch(r"v?[0-9][A-Za-z0-9._+~:-]{0,127}", version):
-        return UNKNOWN
-    if observation is not None:
-        observation.update(kind="probe", version=version)
-    return package_state(vmid, status, "plexmediaserver", candidate)
 
 
 def wireguard_state(vmid, script, status, observation=None, candidate=None):
@@ -244,14 +219,6 @@ def inspect_reviewed(vmid, evidence, script, package_status, observation=None, c
         return None
     if not evidence.legacy_matches:
         return UNKNOWN
-    if slug == "debian":
-        guest(vmid, "test", "-d", "/var")
-        return package_state(vmid, package_status)
-    if slug == "audiobookshelf":
-        guest(vmid, "test", "-f", "/etc/default/audiobookshelf")
-        return package_state(vmid, package_status, "audiobookshelf", candidate)
-    if slug == "plex":
-        return plex_state(vmid, package_status, observation, candidate)
     if slug == "pihole":
         return pihole_state(vmid, observation, candidate)
     if slug == "wireguard":
@@ -266,6 +233,10 @@ def inspect(vmid, slug, package_status=None, observation=None, *, script, candid
         return reviewed
     checks, unknown = evidence.release_guards, evidence.unsupported
     if not checks:
+        if evidence.apt.detected:
+            result = apt_packages.observe(vmid, evidence.apt, package_status, observation,
+                                          candidate, guest)
+            return UNKNOWN if unknown and result == CURRENT else result
         return UNKNOWN
     primary = evidence.primary_marker
     if observation is not None and primary is None:
@@ -309,10 +280,12 @@ def installed_version(vmid, slug, script):
         observed = {}
         inspect_reviewed(vmid, evidence, script, CURRENT, observed)
         version = observed.get("version", "")
+    elif evidence.legacy_adapter is None and evidence.apt.detected and not evidence.release_guards:
+        _, version, _ = apt_packages.installed_version(vmid, evidence.apt, guest)
     else:
         name = evidence.installed_marker
         version = marker(vmid, name) if name else ""
-    if not VERSION.fullmatch(version):
+    if not re.fullmatch(r"v?[0-9][A-Za-z0-9._+~:-]{0,127}", version):
         raise ValueError("unverified installed version")
     return version
 
@@ -323,8 +296,8 @@ def main():
         if not re.fullmatch(r"[a-z0-9_-]+", slug):
             return UNKNOWN
         script = sys.stdin.read(1048578)
-        # Legacy package probes must retain APT index evidence even when
-        # fetching the definition failed. Empty input carries no release proof.
+        # Empty input carries no generic release or APT proof. Only the
+        # remaining mixed legacy adapters retain their prior prerequisites.
         if len(script) > 1048577:
             return UNKNOWN
         return PENDING if identify(slug, script).requires_apt else CURRENT

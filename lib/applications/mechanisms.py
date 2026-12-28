@@ -10,6 +10,7 @@ from typing import NamedTuple
 import re
 import shlex
 
+from apt_packages import AptEvidence, identify_apt
 from legacy import LEGACY_APT_REQUIRED, REVIEWED_BODIES, function_body
 
 
@@ -89,6 +90,7 @@ def primary_marker(slug, checks, unknown):
 @dataclass(frozen=True)
 class DefinitionEvidence:
     release_guards: tuple[ReleaseGuard, ...]
+    apt: AptEvidence
     primary_marker: str | None
     installed_marker: str | None
     unsupported: bool
@@ -104,15 +106,18 @@ def identify(slug, script):
     Preserve the old marker convention for definitions without release
     guards, but not when an unhandled mechanism makes that identity unsafe.
     """
+    legacy = slug if slug in LEGACY_APT_REQUIRED else None
     checks, unsupported = release_checks(script)
+    apt = identify_apt(slug, function_body(script, "update_script"), checks)
+    unsupported = unsupported or (legacy is None and apt.detected and bool(checks))
     primary = primary_marker(slug, checks, unsupported)
     installed = primary
-    if not checks and not unsupported and not any(
+    if (legacy is not None or not apt.detected) and not checks and not unsupported and not any(
             "check_for_gh_release" in line for line in script.splitlines()
             if not line.lstrip().startswith("#")):
         installed = slug
 
-    legacy = slug if slug in LEGACY_APT_REQUIRED else None
     matches = legacy is not None and function_body(script, "update_script") == REVIEWED_BODIES[legacy]
-    return DefinitionEvidence(tuple(checks), primary, installed, unsupported,
-                              legacy, matches, legacy is not None and LEGACY_APT_REQUIRED[legacy])
+    return DefinitionEvidence(tuple(checks), apt, primary, installed, unsupported,
+                              legacy, matches, LEGACY_APT_REQUIRED[legacy]
+                              if legacy is not None else apt.detected)

@@ -317,8 +317,10 @@ class PackageProbeTests(unittest.TestCase):
                                 capture_output=True, text=True)
         return result.returncode, calls.read_text()
 
-    def test_application_only_refresh_reuses_shared_legacy_requirements(self):
-        script = "update_script() {\n" + legacy.REVIEWED_BODIES["debian"] + "\n}\n"
+    def test_application_only_refresh_uses_generic_apt_evidence(self):
+        script = ('update_script() {\nheader_info\n'
+                  'if [[ ! -d /var ]]; then\nmsg_error "missing"\nexit\nfi\n'
+                  'apt_update_safe\n$STD apt -y upgrade\nexit\n}\n')
         # Preserve the mock used for APT's real package probes; allow the
         # reviewed adapter's own guest test and optional marker read.
         pct = self.root / "pct"
@@ -335,19 +337,59 @@ class PackageProbeTests(unittest.TestCase):
                 (script, "1", 1, 0),
                 (script.replace("header_info", "header_info\nunknown_migration"),
                  "unchecked", 2, 1),
-                ("", "unchecked", 2, 1)):
+                ("", "unchecked", 2, 0)):
             with self.subTest(package_status=package_status, expected=expected_status):
                 calls = self.root / "calls"
                 calls.unlink(missing_ok=True)
                 result = subprocess.run(
                     ["bash", str(ROOT / "lib/applications/availability.sh"), "111",
-                     package_status, "report", "official true false debian"],
+                     package_status, "report", "official true false os-example"],
                     env={**self.env, "TEST_DEFINITION": definition, "TEST_REFRESH": "0",
                          "TEST_AUDIT": "", "TEST_UPGRADE": current, "TEST_REMOVE": current},
                     capture_output=True, text=True, timeout=15)
                 self.assertEqual(result.returncode, expected_status, result.stderr)
                 self.assertEqual(calls.read_text().count("APT::Update::Error-Mode=any update"),
                                  refreshes)
+
+    def test_generic_package_candidate_flows_through_real_guarded_wrapper(self):
+        script = ('update_script() {\nheader_info\n'
+                  'if [[ ! -f /etc/default/example ]]; then\nmsg_error "missing"\nexit\nfi\n'
+                  '$STD apt-get update --allow-releaseinfo-change\n'
+                  '$STD apt upgrade -y\nexit\n}\n')
+        pct = self.root / "pct"
+        pct.write_text(pct.read_text().replace(
+            'case "$*" in\n',
+            'case "$*" in\n'
+            '  *"dpkg-query -W "*"-- example") printf "ii \\texample\\t1.0\\n";;\n'
+            '  *"test -f /etc/default/example") exit 0;;\n'
+            '  *"apt-get -s --with-new-pkgs upgrade") printf "%s\\n" "$TEST_APP_UPGRADE";;\n'))
+        curl = self.root / "curl"
+        curl.write_text('#!/bin/bash\nprintf "%s\\n200\\n" "$TEST_DEFINITION"\n')
+        curl.chmod(0o755)
+        summary = "1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded."
+        for package_status, refresh, expected_status, refreshes, simulations in (
+                ("unchecked", "0", 0, 1, 1), ("0", "0", 0, 0, 1),
+                ("unchecked", "100", 2, 1, 0)):
+            with self.subTest(package_status=package_status, refresh=refresh):
+                calls = self.root / "calls"
+                calls.unlink(missing_ok=True)
+                result = subprocess.run(
+                    ["bash", str(ROOT / "lib/applications/availability.sh"), "111",
+                     package_status, "report", "official true false example"],
+                    env={**self.env, "TEST_DEFINITION": script, "TEST_REFRESH": refresh,
+                         "TEST_AUDIT": "", "TEST_UPGRADE": summary, "TEST_REMOVE": "",
+                         "TEST_APP_UPGRADE": "Inst example [1.0] (2.0 repo)\n" + summary},
+                    capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode, expected_status, result.stderr)
+                expected = "app_slug=example app_version=1.0"
+                if expected_status == 0:
+                    expected += " app_candidate=2.0"
+                self.assertEqual(result.stdout.strip(), expected)
+                log = calls.read_text()
+                self.assertEqual(log.count("dpkg-query -W "), 1)
+                self.assertEqual(log.count("APT::Update::Error-Mode=any update"), refreshes)
+                self.assertEqual(log.count("apt-get -s --with-new-pkgs upgrade"), simulations)
+                self.assertNotIn("--allow-releaseinfo-change", log)
 
     def test_report_uses_same_refresh_and_upgrade_counts_without_autoremove(self):
         for summary, status, counts in (
@@ -506,17 +548,17 @@ class ReleaseProbeTests(unittest.TestCase):
             self.assertEqual(marker.call_count, 1)
 
     def test_report_candidate_comes_from_exact_simulated_application_package(self):
-        report = ("Inst audiobookshelf [2.1] (2.2 repo [amd64])\n"
+        report = ("Inst example-package [2.1] (2.2 repo [amd64])\n"
                   "1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.")
         candidate = {}
         with patch.object(releases, "guest", return_value=report) as guest:
-            self.assertEqual(releases.package_state("111", releases.PENDING, "audiobookshelf", candidate),
+            self.assertEqual(releases.package_state("111", releases.PENDING, "example-package", candidate),
                              releases.PENDING)
             self.assertEqual(candidate, {"version": "2.2"})
             self.assertEqual(guest.call_count, 1)
         candidate = {}
-        with patch.object(releases, "guest", return_value=report.replace("audiobookshelf", "other")):
-            self.assertEqual(releases.package_state("111", releases.PENDING, "audiobookshelf", candidate),
+        with patch.object(releases, "guest", return_value=report.replace("example-package", "other")):
+            self.assertEqual(releases.package_state("111", releases.PENDING, "example-package", candidate),
                              releases.PENDING)
             self.assertEqual(candidate, {})
 
@@ -592,7 +634,7 @@ class ReviewedUpdaterTests(unittest.TestCase):
                     (slug, script.replace("header_info", "header_info\nunknown_migration"),
                      required, False),
                     (slug, "", required, False),
-                    ("unrelated-app", script, False, False)):
+                    ("unrelated-app", script, mechanisms.identify("unrelated-app", script).apt.detected, False)):
                 with self.subTest(slug=identity, expected=expected, matches=matches):
                     evidence = mechanisms.identify(identity, definition)
                     self.assertEqual(evidence.requires_apt, expected)
@@ -604,41 +646,15 @@ class ReviewedUpdaterTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0 if expected else 1, result.stderr)
                     self.assertEqual(result.stdout, "")
 
-    def test_reviewed_package_updaters_reuse_current_apt_result(self):
-        for slug in ("debian", "audiobookshelf"):
-            with self.subTest(slug=slug), \
-                    patch.object(releases, "guest", return_value="") as guest:
-                self.assertEqual(releases.inspect("111", slug, releases.CURRENT, script=self.script(slug)), releases.CURRENT)
-                self.assertEqual(guest.call_count, 1)
-                self.assertFalse(any("apt-get" in c.args for c in guest.call_args_list))
-                self.assertEqual(releases.inspect("111", slug, releases.UNKNOWN, script=self.script(slug)), releases.UNKNOWN)
-
-    def test_reviewed_body_change_does_not_skip(self):
-        script = self.script("audiobookshelf").replace("apt_update_safe", "unknown_migration\napt_update_safe")
-        with patch.object(releases, "guest") as guest:
-            self.assertEqual(releases.inspect("111", "audiobookshelf", releases.CURRENT, script=script), releases.UNKNOWN)
-            guest.assert_not_called()
-
     def test_targeted_package_check_when_only_application_condition_enabled(self):
         current = "0 upgraded, 0 newly installed, 0 to remove and 1 not upgraded."
         pending = "1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded."
         for output, expected in ((current, releases.CURRENT), (pending, releases.PENDING),
                                  ("invalid", releases.UNKNOWN)):
             with patch.object(releases, "guest", return_value=output) as guest:
-                self.assertEqual(releases.package_state("111", releases.PENDING, "audiobookshelf"), expected)
+                self.assertEqual(releases.package_state("111", releases.PENDING, "example-package"), expected)
                 self.assertIn("--only-upgrade", guest.call_args.args)
         self.assertEqual(releases.package_state("111", releases.PENDING), releases.UNKNOWN)
-
-    def test_plex_checks_migration_before_reusing_package_result(self):
-        for layout, expected in (("migration", releases.PENDING),
-                                 ("https://downloads.plex.tv/repo/deb", releases.PENDING),
-                                 ("unexpected", releases.UNKNOWN),
-                                 ("https://repo.plex.tv/deb/", releases.CURRENT)):
-            with patch.object(releases, "guest", side_effect=[layout, "ii \t1.43.5.11079"]):
-                observed = {}
-                self.assertEqual(releases.plex_state("111", releases.CURRENT, observed), expected)
-                if expected == releases.CURRENT:
-                    self.assertEqual(observed, {"kind": "probe", "version": "1.43.5.11079"})
 
     def test_pihole_requires_all_three_fresh_stable_components(self):
         lines = []
