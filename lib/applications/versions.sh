@@ -2,6 +2,8 @@
 # Read installed versions from native guest probes or verified release markers.
 # Read-only library sourced by guarded Forge components.
 
+# Transitional native adapters retained for DET02–DET06. Do not extend
+# this slug-specific dispatch; new probes must identify installation mechanisms.
 forge_app_probe() {
   local vmid="$1" slug="$2" output state version
   [[ "$vmid" =~ ^[0-9]+$ ]] || return 1

@@ -46,6 +46,18 @@ Revisits the earlier rejection of standalone discovery (F227, F013–F015 and th
 
 See [shared discovery](lib/discovery/README.md).
 
+### Application detection roadmap (approved 2026-12-28)
+
+Supersedes extending the historical application-specific native and reviewed availability adapters (F010/F222). Identify installation and update mechanisms from verified metadata and definition/guest evidence, not fixed application identities, package names, repository URLs or paths. Share the observations across check, preflight and final versions; do not execute upstream scripts for discovery. Incomplete evidence must not authorize skipping the protected workflow. Existing specific adapters are transitional only.
+
+- [x] **DET01 — Shared mechanism identification:** a pure definition-evidence classifier shared by release discovery, installed marker selection and the guarded APT prerequisite decision. Preserve reviewed legacy availability adapters and native version probes while isolating the reviewed definitions; retain unknown for unhandled literal uv tool updates even when a release guard is current. No new application-specific detector. Automated regression coverage; live validation pending.
+- [ ] **DET02 — APT:** identify the application package and candidate from verified installation and APT evidence, replacing specific package adapters.
+- [ ] **DET03 — Community Scripts markers, Git and releases:** extend generic identity and release/commit verification and replace specific Git/release adapters.
+- [ ] **DET04 — Python, pip and uv:** identify installed distributions and their applicable update candidates from verified package/environment evidence.
+- [ ] **DET05 — Node.js and npm:** identify installed package metadata and update sources generically.
+- [ ] **DET06 — Retire application-specific detectors:** remove remaining hardcoded application branches, exact reviewed bodies and specific fixtures in favor of mechanism-based regression tests. Unverifiable cases remain unknown.
+- [ ] **DET07 — Joint acceptance and documentation:** verify the final mechanisms in check, preflight and observed results, including incomplete discovery and no-op safety; update the owning documentation.
+
 ## B. Package-update diagnostics
 
 - [x] **F022** Detect actionable held APT upgrades. After the APT package stage (using refreshed lists when `apt-get update` succeeds), Forge checks only explicitly held packages with a newer APT candidate (`apt-mark showhold`, `apt-cache policy`, `dpkg --compare-versions`); reports affected package, installed and candidate versions, and count. No noise for holds without available upgrades, no unhold or impact on update/recovery exit status. On package update failures findings provide diagnosis; on Community Scripts updater failures they are context only, not proof of causation. If LXC package updates are disabled but the app updater is active, cached candidate versions are checked before the app stage. Automated regression tests cover both flows, empty/non-outdated holds, diagnostic failures and warnings.

@@ -8,7 +8,9 @@ Read-only Community Scripts inspection and application metadata are independent 
 | `metadata.py` | Parse launcher and official definition text without executing it. |
 | `definitions.sh` | Fetch canonical definitions, apply rename fallback, reuse the private run cache and resolve repository URLs. |
 | `versions.sh` | Observe installed native package/binary versions and release markers. |
-| `releases.py` | Interpret reviewed release/update checks and obtain remote release evidence. |
+| `mechanisms.py` | Identify literal release guards, the primary installed marker, unsupported mechanisms and transitional APT evidence requirements. Pure definition interpretation. |
+| `legacy.py` | Existing reviewed application-specific definitions and APT requirements, retained only until replaced. |
+| `releases.py` | Observe installed and available releases from shared mechanism evidence; run the existing read-only transitional adapters. |
 | `availability.sh` | Guarded application availability, report evidence or installed-version-only inspection. |
 | `resources.sh` | Guarded extraction of application resource defaults, evaluating only the existing declaration block inside the guest. |
 
@@ -19,6 +21,16 @@ The LXC resource planner sources only launcher inspection. Application availabil
 One read-only inspection of the installed launcher supplies both application availability and Community Scripts resource discovery within preflight. The bounded record distinguishes absence, unreadable or malformed official launchers, unrelated launchers, executability and additional updaters. Resource detection still checks readable non-executable official launchers; additional updaters keep availability indeterminate. The identified application (even if its version is unknown) is carried in the locked plan for result collection. An unrelated executable launcher is recorded as such; it is not parsed a second time. No public command or persistent cache is introduced.
 
 The three official-definition consumers (availability, resource defaults and changelog metadata) share one canonical download per candidate name within the same Forge execution. The CLI owns a private temporary directory under `/run/proxmox-forge/<run_id>/community-scripts/` (directories 0700, files 0600). Successful downloads and negative results are reused; only HTTP 404 permits the existing rename fallback. A network failure remains indeterminate for availability and blocks unknown resource requirements, rather than silently retrying with a different script. GitHub release API requests remain separate. Only the application header may be evaluated, inside its guest, for resource discovery as before; the full cached definition is never sourced or executed by Forge. The official updater continues to retrieve its own script independently.
+
+## Mechanism identification
+
+Availability (preflight and check reports) and fresh installed-version observations interpret the same canonical definition through `mechanisms.identify`. Its evidence identifies literal release guards (marker, repository, pin and prefix), the unambiguous primary marker, the installed-marker fallback where applicable, unsupported update mechanisms, and any matching transitional reviewed adapter. A marker or repository declaration is not by itself proof of installation; the corresponding guest evidence is still required.
+
+When only the application condition is enabled, the existing guarded APT probe runs only if the matching reviewed definition requires it. If package availability is already known, reuse that observation. Missing or changed reviewed definitions retain indeterminate availability rather than triggering a refresh based solely on the launcher name. The pure classifier never executes a definition and performs no network or guest operations.
+
+A literal `uv tool install` or `uv tool upgrade` is currently identified as an unhandled mechanism: a current GitHub release guard cannot establish that the entire updater is current, and an ambiguous dependency marker cannot establish the primary app version. A confirmed pending component remains pending. Older definitions without release guards retain the canonical marker convention only if no unsupported mechanism was recognized. This is intentionally bounded static inspection, not a complete shell analyser or a Python package update detector.
+
+The existing native and reviewed application-specific adapters are transitional. DET02–DET05 will replace them with installation/update-mechanism probes; DET06 removes the remaining specific adapters. Do not extend the legacy dispatch or body snapshots. See the [detection roadmap](../../FEATURE_CHECKLIST.md#application-detection-roadmap-approved-2026-12-28).
 
 ## Installed version sources
 

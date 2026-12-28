@@ -4,6 +4,10 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 
 ## [Unreleased]
 
+### Changed
+
+- Share application mechanism identification across installed-release observations, availability and guarded APT prerequisite selection (DET01). Isolate reviewed application-specific definitions for phased replacement; treat an unhandled literal uv tool update as incomplete evidence instead of concluding the application is current from a release guard alone.
+
 ### Fixed
 
 - Limit scheduled update results, totals, email and history to the explicitly authorized host and LXCs, retaining authorized skips and failures. Manual reports and update selection are unchanged.
