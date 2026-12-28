@@ -317,7 +317,7 @@ class PackageProbeTests(unittest.TestCase):
                                 capture_output=True, text=True)
         return result.returncode, calls.read_text()
 
-    def test_application_only_refresh_is_selected_by_verified_definition(self):
+    def test_application_only_refresh_reuses_shared_legacy_requirements(self):
         script = "update_script() {\n" + legacy.REVIEWED_BODIES["debian"] + "\n}\n"
         # Preserve the mock used for APT's real package probes; allow the
         # reviewed adapter's own guest test and optional marker read.
@@ -326,14 +326,16 @@ class PackageProbeTests(unittest.TestCase):
             'case "$*" in\n',
             'case "$*" in\n  *"test -d /var") exit 0;;\n'))
         curl = self.root / "curl"
-        curl.write_text('#!/bin/bash\nprintf "%s\\n200\\n" "$TEST_DEFINITION"\n')
+        curl.write_text('#!/bin/bash\n[[ -n "$TEST_DEFINITION" ]] || exit 22\n'
+                        'printf "%s\\n200\\n" "$TEST_DEFINITION"\n')
         curl.chmod(0o755)
         current = "0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded."
         for definition, package_status, expected_status, refreshes in (
                 (script, "unchecked", 1, 1),
                 (script, "1", 1, 0),
                 (script.replace("header_info", "header_info\nunknown_migration"),
-                 "unchecked", 2, 0)):
+                 "unchecked", 2, 1),
+                ("", "unchecked", 2, 1)):
             with self.subTest(package_status=package_status, expected=expected_status):
                 calls = self.root / "calls"
                 calls.unlink(missing_ok=True)
@@ -582,16 +584,19 @@ class ReviewedUpdaterTests(unittest.TestCase):
     def script(self, slug, function="update_script"):
         return function + "() {\n" + legacy.REVIEWED_BODIES[slug] + "\n}\n"
 
-    def test_apt_requirement_uses_the_same_reviewed_definition_as_inspection(self):
+    def test_apt_requirement_preserves_legacy_index_evidence_independent_of_review(self):
         for slug, required in legacy.LEGACY_APT_REQUIRED.items():
             script = self.script(slug)
-            for identity, definition, expected in (
-                    (slug, script, required),
-                    (slug, script.replace("header_info", "header_info\nunknown_migration"), False),
-                    ("unrelated-app", script, False)):
-                with self.subTest(slug=identity, expected=expected):
+            for identity, definition, expected, matches in (
+                    (slug, script, required, True),
+                    (slug, script.replace("header_info", "header_info\nunknown_migration"),
+                     required, False),
+                    (slug, "", required, False),
+                    ("unrelated-app", script, False, False)):
+                with self.subTest(slug=identity, expected=expected, matches=matches):
                     evidence = mechanisms.identify(identity, definition)
                     self.assertEqual(evidence.requires_apt, expected)
+                    self.assertEqual(evidence.legacy_matches, matches)
                     result = subprocess.run(
                         ["python3", str(ROOT / "lib/applications/releases.py"),
                          "--requires-apt", identity],

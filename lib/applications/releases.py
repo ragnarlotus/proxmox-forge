@@ -323,7 +323,9 @@ def main():
         if not re.fullmatch(r"[a-z0-9_-]+", slug):
             return UNKNOWN
         script = sys.stdin.read(1048578)
-        if not script.strip() or len(script) > 1048577:
+        # Legacy package probes must retain APT index evidence even when
+        # fetching the definition failed. Empty input carries no release proof.
+        if len(script) > 1048577:
             return UNKNOWN
         return PENDING if identify(slug, script).requires_apt else CURRENT
     if len(sys.argv) == 4 and sys.argv[1] == "--installed-version":

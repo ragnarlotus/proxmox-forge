@@ -178,8 +178,9 @@ def function_body(script, name):
                      if line.strip() and not line.lstrip().startswith("#"))
 
 
-# Temporary availability adapter requirements. A matching reviewed body is
-# still required; an application name alone cannot authorize an APT refresh.
+# Temporary APT prerequisites of existing availability adapters. Preserve
+# index evidence even when the reviewed definition is unavailable or changed;
+# only an exact reviewed body can establish legacy availability.
 LEGACY_APT_REQUIRED = {
     "debian": True,
     "audiobookshelf": True,

@@ -115,4 +115,4 @@ def identify(slug, script):
     legacy = slug if slug in LEGACY_APT_REQUIRED else None
     matches = legacy is not None and function_body(script, "update_script") == REVIEWED_BODIES[legacy]
     return DefinitionEvidence(tuple(checks), primary, installed, unsupported,
-                              legacy, matches, matches and LEGACY_APT_REQUIRED[legacy])
+                              legacy, matches, legacy is not None and LEGACY_APT_REQUIRED[legacy])
