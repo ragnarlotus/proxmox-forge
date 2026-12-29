@@ -13,13 +13,15 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFLIGHT = ROOT / "lib/preflight"
-sys.path.insert(0, str(ROOT / "lib/applications"))
-import legacy
-import mechanisms
+# Resolve sibling application imports only while loading this test module.
+with patch.object(sys, "path", [str(ROOT / "lib/applications"), *sys.path]):
+    import legacy
+    import mechanisms
 
-spec = importlib.util.spec_from_file_location("releases", ROOT / "lib/applications/releases.py")
-releases = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(releases)
+    spec = importlib.util.spec_from_file_location(
+        "forge_application_releases", ROOT / "lib/applications/releases.py")
+    releases = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(releases)
 
 
 class AvailabilityTests(unittest.TestCase):

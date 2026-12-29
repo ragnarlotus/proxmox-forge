@@ -1,4 +1,5 @@
 """Generic APT identity, installed versions and strict advisory candidates."""
+import importlib.util
 from pathlib import Path
 import subprocess
 import sys
@@ -6,9 +7,15 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "lib/applications"))
-import mechanisms
-import releases
+# Keep the application releases module separate from lib/lxc/os/releases.py
+# when unittest discovers both domains in the same process.
+with patch.object(sys, "path", [str(ROOT / "lib/applications"), *sys.path]):
+    import mechanisms
+
+    spec = importlib.util.spec_from_file_location(
+        "forge_application_releases", ROOT / "lib/applications/releases.py")
+    releases = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(releases)
 
 
 def body(*lines):
