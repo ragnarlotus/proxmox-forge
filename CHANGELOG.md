@@ -6,6 +6,7 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 
 ### Changed
 
+- Discover Git release-based application updates from literal updater and checkout evidence (DET03), replacing the WireGuard/WGDashboard-specific adapter. Verify exact release tag commits and reject conflicting Community Scripts marker identities; unverified delegated maintenance remains indeterminate.
 - Identify APT application packages and candidates from verified updater and installed-package evidence (DET02), without Plex, Audiobookshelf or Debian-specific detectors. Reuse strict APT indexes and simulate the applicable package operation; unsupported maintenance/migration logic remains indeterminate.
 - Share application mechanism identification across installed-release observations, availability and guarded APT prerequisite selection (DET01). Isolate reviewed application-specific definitions for phased replacement; treat an unhandled literal uv tool update as incomplete evidence instead of concluding the application is current from a release guard alone.
 

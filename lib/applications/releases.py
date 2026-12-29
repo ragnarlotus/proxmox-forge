@@ -10,8 +10,8 @@ import sys
 from urllib.parse import quote
 
 import apt_packages
-from legacy import REVIEWED_BODIES, function_body
-from mechanisms import VERSION, identify
+import git_releases
+from mechanisms import VERSION, ambiguous_markers, identify
 
 PENDING, CURRENT, UNKNOWN = 0, 1, 2
 
@@ -96,38 +96,6 @@ def guest(vmid, *args, timeout=30):
     return command(["pct", "exec", vmid, "--", *args], timeout).strip()
 
 
-def package_state(vmid, status, package=None, candidate=None):
-    # The coordinator has already refreshed and simulated APT when enabled.
-    # No second refresh for the common current case. For an application-only
-    # condition, inspect the actual application package rather than treating
-    # unrelated OS upgrades as application updates.
-    if status == CURRENT:
-        return CURRENT
-    if status == UNKNOWN:
-        return UNKNOWN
-    if status != PENDING:
-        return UNKNOWN
-    if not package:
-        # Generic OS launcher: no independently identifiable application.
-        return UNKNOWN
-    # Remaining mixed legacy adapters use the same simulation boundary.
-    output, summary = apt_packages.simulate(vmid, ("install", "--only-upgrade", "--", package), guest)
-    if summary is None:
-        return UNKNOWN
-    pending = any(summary) or re.search(r"^(Inst|Remv|Conf) ", output, re.M)
-    if pending and candidate is not None:
-        # Use the same package-specific simulation, not an extra policy or
-        # upstream query. Only an unambiguous upgrade of the app itself
-        # establishes its candidate; dependency-only changes do not.
-        versions = re.findall(r"^Inst " + re.escape(package)
-                              + r"(?::[a-z0-9-]+)? \[[^\]\n]+\] \(([^ \n)]+)", output, re.M)
-        if len(versions) == 1 and re.fullmatch(r"v?[0-9][A-Za-z0-9._+~:-]{0,127}", versions[0]):
-            candidate["version"] = versions[0]
-        elif summary[0] == 0:
-            return UNKNOWN
-    return PENDING if pending else CURRENT
-
-
 def pihole_state(vmid, observation=None, candidate=None):
     # Pi-hole's own updatechecker refreshes version metadata only. Do not run
     # pihole -up --check-only: its update script can install dependencies first.
@@ -170,50 +138,7 @@ def combine(states):
     return UNKNOWN if UNKNOWN in states else CURRENT
 
 
-def wireguard_state(vmid, script, status, observation=None, candidate=None):
-    if observation is not None:
-        observation.update(kind="probe", version="-")
-    if function_body(script, "update_deb_based") != REVIEWED_BODIES["wireguard_deb"]:
-        return UNKNOWN
-    layout = guest(vmid, "sh", "-c",
-                   'test -d /etc/wireguard && command -v apt-get >/dev/null && '
-                   'if ! command -v git >/dev/null; then echo dependency; '
-                   'elif [ -d /etc/wgdashboard ]; then echo dashboard; else echo packages; fi')
-    if layout == "dependency":
-        return UNKNOWN if candidate is not None else PENDING
-    if layout == "packages":
-        return package_state(vmid, status, "wireguard", candidate)
-    if layout != "dashboard":
-        return UNKNOWN
-    # WGDashboard's updater pulls the GitHub latest release tag. Inspect its
-    # installed update function, not just the official Community Scripts wrapper.
-    updater = guest(vmid, "cat", "/etc/wgdashboard/src/wgd.sh")
-    if function_body(updater, "update_wgd") != REVIEWED_BODIES["wgdashboard"]:
-        return UNKNOWN
-    tag = latest("WGDashboard/WGDashboard", "")
-    head = guest(vmid, "git", "-C", "/etc/wgdashboard", "rev-parse", "HEAD")
-    refs = guest(vmid, "git", "ls-remote", "--exit-code",
-                 "https://github.com/WGDashboard/WGDashboard.git",
-                 "refs/tags/" + tag, "refs/tags/" + tag + "^{}", timeout=45)
-    values = {}
-    for line in refs.splitlines():
-        sha, sep, name = line.partition("\t")
-        if not sep or not re.fullmatch(r"[0-9a-f]{40}", sha) or name in values:
-            return UNKNOWN
-        values[name] = sha
-    target = values.get("refs/tags/" + tag + "^{}", values.get("refs/tags/" + tag))
-    if not target or not re.fullmatch(r"[0-9a-f]{40}", head):
-        return UNKNOWN
-    # Do not alter the checkout or local patches. A nonmatching commit needs
-    # the existing protected update; exact tag commit confirms current.
-    if head != target:
-        return PENDING
-    if observation is not None:
-        observation.update(kind="probe", version=tag)
-    return package_state(vmid, status, "wireguard", {} if candidate is not None else None)
-
-
-def inspect_reviewed(vmid, evidence, script, package_status, observation=None, candidate=None):
+def inspect_reviewed(vmid, evidence, observation=None, candidate=None):
     slug = evidence.legacy_adapter
     if slug is None:
         return None
@@ -221,18 +146,19 @@ def inspect_reviewed(vmid, evidence, script, package_status, observation=None, c
         return UNKNOWN
     if slug == "pihole":
         return pihole_state(vmid, observation, candidate)
-    if slug == "wireguard":
-        return wireguard_state(vmid, script, package_status, observation, candidate)
     return UNKNOWN
 
 
 def inspect(vmid, slug, package_status=None, observation=None, *, script, candidate=None):
     evidence = identify(slug, script)
-    reviewed = inspect_reviewed(vmid, evidence, script, package_status, observation, candidate)
+    reviewed = inspect_reviewed(vmid, evidence, observation, candidate)
     if reviewed is not None:
         return reviewed
     checks, unknown = evidence.release_guards, evidence.unsupported
     if not checks:
+        if evidence.git.detected:
+            result = git_releases.observe(vmid, evidence.git, observation, candidate, guest, latest)
+            return UNKNOWN if unknown and result == CURRENT else result
         if evidence.apt.detected:
             result = apt_packages.observe(vmid, evidence.apt, package_status, observation,
                                           candidate, guest)
@@ -243,7 +169,10 @@ def inspect(vmid, slug, package_status=None, observation=None, *, script, candid
         # Never substitute a guessed canonical marker for ambiguous checks.
         observation.update(kind="marker", version="-")
     pending = False
+    ambiguous = ambiguous_markers(checks)
     for app, repo, pin, prefix in checks:
+        if app in ambiguous:
+            continue
         try:
             if observation is not None and app == primary:
                 observation.update(kind="marker", version="-")
@@ -268,17 +197,22 @@ def inspect(vmid, slug, package_status=None, observation=None, *, script, candid
                 return PENDING
         except (ValueError, OSError, subprocess.SubprocessError):
             unknown = True
+    if evidence.git.detected:
+        # A mixed marker/Git updater has no independent primary Git identity.
+        # Report verified pending work, but never overwrite marker evidence.
+        try:
+            pending = pending or git_releases.observe(vmid, evidence.git, None, None, guest, latest) == PENDING
+        except (ValueError, OSError, subprocess.SubprocessError):
+            unknown = True
     return PENDING if pending else UNKNOWN if unknown else CURRENT
 
 
 def installed_version(vmid, slug, script):
     """Observe the same installed-version source without checking releases."""
     evidence = identify(slug, script)
-    if evidence.legacy_adapter == "wireguard":
-        # Reuse the reviewed Git-commit verification when the release tag
-        # is not present locally. A remote tag by itself proves nothing.
+    if evidence.legacy_adapter is None and evidence.git.detected and not evidence.release_guards:
         observed = {}
-        inspect_reviewed(vmid, evidence, script, CURRENT, observed)
+        git_releases.observe(vmid, evidence.git, observed, None, guest, latest, version_only=True)
         version = observed.get("version", "")
     elif evidence.legacy_adapter is None and evidence.apt.detected and not evidence.release_guards:
         _, version, _ = apt_packages.installed_version(vmid, evidence.apt, guest)

@@ -549,21 +549,6 @@ class ReleaseProbeTests(unittest.TestCase):
             self.assertEqual(releases.inspect("111", "app", script=script), releases.PENDING)
             self.assertEqual(marker.call_count, 1)
 
-    def test_report_candidate_comes_from_exact_simulated_application_package(self):
-        report = ("Inst example-package [2.1] (2.2 repo [amd64])\n"
-                  "1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.")
-        candidate = {}
-        with patch.object(releases, "guest", return_value=report) as guest:
-            self.assertEqual(releases.package_state("111", releases.PENDING, "example-package", candidate),
-                             releases.PENDING)
-            self.assertEqual(candidate, {"version": "2.2"})
-            self.assertEqual(guest.call_count, 1)
-        candidate = {}
-        with patch.object(releases, "guest", return_value=report.replace("example-package", "other")):
-            self.assertEqual(releases.package_state("111", releases.PENDING, "example-package", candidate),
-                             releases.PENDING)
-            self.assertEqual(candidate, {})
-
     def test_generic_marker_identity_is_shared_and_unambiguous(self):
         for slug, script, expected in (
                 ("sample", 'if check_for_gh_release "sample-binary" "org/sample"; then', "sample-binary"),
@@ -648,16 +633,6 @@ class ReviewedUpdaterTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0 if expected else 1, result.stderr)
                     self.assertEqual(result.stdout, "")
 
-    def test_targeted_package_check_when_only_application_condition_enabled(self):
-        current = "0 upgraded, 0 newly installed, 0 to remove and 1 not upgraded."
-        pending = "1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded."
-        for output, expected in ((current, releases.CURRENT), (pending, releases.PENDING),
-                                 ("invalid", releases.UNKNOWN)):
-            with patch.object(releases, "guest", return_value=output) as guest:
-                self.assertEqual(releases.package_state("111", releases.PENDING, "example-package"), expected)
-                self.assertIn("--only-upgrade", guest.call_args.args)
-        self.assertEqual(releases.package_state("111", releases.PENDING), releases.UNKNOWN)
-
     def test_pihole_requires_all_three_fresh_stable_components(self):
         lines = []
         for component in ("CORE", "WEB", "FTL"):
@@ -674,32 +649,6 @@ class ReviewedUpdaterTests(unittest.TestCase):
                 self.assertEqual(observed, {"kind": "probe", "version": "v6.6"})
                 self.assertIn("updatechecker", guest.call_args.args[-1])
                 self.assertNotIn("-up", guest.call_args.args[-1])
-
-    def test_wireguard_dashboard_version_check_is_read_only(self):
-        script = self.script("wireguard") + self.script("wireguard_deb", "update_deb_based")
-        wgd = self.script("wgdashboard", "update_wgd")
-        commit = "a" * 40
-        for head, expected in ((commit, releases.CURRENT), ("b" * 40, releases.PENDING)):
-            with patch.object(releases, "guest", side_effect=[
-                    "dashboard", wgd, head, commit + "\trefs/tags/v4.3.0"]) as guest, \
-                    patch.object(releases, "latest", return_value="v4.3.0"):
-                observed = {}
-                self.assertEqual(releases.wireguard_state("111", script, releases.CURRENT, observed), expected)
-                self.assertEqual(observed, {"kind": "probe",
-                                           "version": "v4.3.0" if head == commit else "-"})
-                self.assertIn("ls-remote", guest.call_args.args)
-            with patch.object(releases, "guest", side_effect=[
-                    "dashboard", wgd, head, commit + "\trefs/tags/v4.3.0"]), \
-                    patch.object(releases, "latest", return_value="v4.3.0"):
-                if head == commit:
-                    self.assertEqual(releases.installed_version("111", "wireguard", script), "v4.3.0")
-                else:
-                    with self.assertRaises(ValueError):
-                        releases.installed_version("111", "wireguard", script)
-        with patch.object(releases, "guest", side_effect=["dashboard", "unknown updater"]), \
-                patch.object(releases, "latest") as latest:
-            self.assertEqual(releases.wireguard_state("111", script, releases.CURRENT), releases.UNKNOWN)
-            latest.assert_not_called()
 
 
 if __name__ == "__main__":
