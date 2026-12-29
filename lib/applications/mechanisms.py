@@ -5,12 +5,14 @@ Pure read-only interpretation shared by availability and installed-version
 observations. Literal release guards are evidence, not commands to execute.
 Legacy reviewed adapters are transitional and must not grow.
 """
+from collections import Counter
 from dataclasses import dataclass
 from typing import NamedTuple
 import re
 import shlex
 
 from apt_packages import AptEvidence, identify_apt
+import git_releases
 from legacy import LEGACY_APT_REQUIRED, REVIEWED_BODIES, function_body
 
 
@@ -19,7 +21,8 @@ APP = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}\Z")
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
 GUARD = re.compile(r"\s*(?:if|elif)\s+check_for_gh_release\s+(.+);\s*then\s*(?:#.*)?$")
 # Other release-check APIs are not equivalent to GitHub's designated latest.
-OTHER = re.compile(r"\b(?:check_for_release|check_for_(?:gh_tag|gitlab_release|codeberg_release|gh_branch|gitlab_tag|codeberg_tag)|git\s+pull)\b")
+OTHER = re.compile(r"\b(?:check_for_release|check_for_(?:gh_tag|gitlab_release|codeberg_release|gh_branch|gitlab_tag|codeberg_tag))\b")
+GIT_PULL = re.compile(r"\bgit\s+(?:-C\s+\S+\s+)?pull\b")
 # A standalone uv tool update is a different mechanism, not a GitHub
 # release guard. Its candidate is not yet resolved by Forge. Recognize
 # literal commands only; this is not a general shell interpreter.
@@ -50,11 +53,12 @@ def literal_pin(token, preceding, all_lines):
     return values[0]
 
 
-def release_checks(script):
+def release_checks(script, *, recognized_git=False):
     lines = [line for line in script.splitlines()
              if line.strip() and not line.lstrip().startswith("#")]
     checks = []
-    unknown = any(OTHER.search(line) or UV_TOOL_UPDATE.search(line)
+    unknown = any(OTHER.search(line) or (not recognized_git and GIT_PULL.search(line))
+                  or UV_TOOL_UPDATE.search(line)
                   or "GH_INCLUDE_PRERELEASE" in line for line in lines)
     for index, line in enumerate(lines):
         if "check_for_gh_release" not in line:
@@ -77,6 +81,11 @@ def release_checks(script):
     return list(dict.fromkeys(checks)), unknown
 
 
+def ambiguous_markers(checks):
+    counts = Counter(guard.marker for guard in checks)
+    return {marker for marker, count in counts.items() if count > 1}
+
+
 def primary_marker(slug, checks, unknown):
     """Select a uniquely identified application marker, not a dependency."""
     exact = [check for check in checks if check.marker == slug]
@@ -91,6 +100,7 @@ def primary_marker(slug, checks, unknown):
 class DefinitionEvidence:
     release_guards: tuple[ReleaseGuard, ...]
     apt: AptEvidence
+    git: git_releases.GitEvidence
     primary_marker: str | None
     installed_marker: str | None
     unsupported: bool
@@ -107,17 +117,24 @@ def identify(slug, script):
     guards, but not when an unhandled mechanism makes that identity unsafe.
     """
     legacy = slug if slug in LEGACY_APT_REQUIRED else None
-    checks, unsupported = release_checks(script)
-    apt = identify_apt(slug, function_body(script, "update_script"), checks)
+    body = function_body(script, "update_script")
+    git = git_releases.identify(script, body)
+    recognized_git = git.complete and sum(len(GIT_PULL.findall(line)) for line in script.splitlines()
+                                         if not line.lstrip().startswith("#")) == 1
+    checks, unsupported = release_checks(script, recognized_git=recognized_git)
+    apt = identify_apt(slug, body, checks)
+    debian = git_releases.debian_body(script, body)
+    debian_apt = identify_apt(slug, debian, checks)
+    unsupported = unsupported or (git.detected and not git.complete) or bool(ambiguous_markers(checks))
     unsupported = unsupported or (legacy is None and apt.detected and bool(checks))
     primary = primary_marker(slug, checks, unsupported)
     installed = primary
-    if (legacy is not None or not apt.detected) and not checks and not unsupported and not any(
+    if (legacy is not None or not apt.detected) and not git.detected and not checks and not unsupported and not any(
             "check_for_gh_release" in line for line in script.splitlines()
             if not line.lstrip().startswith("#")):
         installed = slug
 
-    matches = legacy is not None and function_body(script, "update_script") == REVIEWED_BODIES[legacy]
-    return DefinitionEvidence(tuple(checks), apt, primary, installed, unsupported,
+    matches = legacy is not None and body == REVIEWED_BODIES[legacy]
+    return DefinitionEvidence(tuple(checks), apt, git, primary, installed, unsupported,
                               legacy, matches, LEGACY_APT_REQUIRED[legacy]
-                              if legacy is not None else apt.detected)
+                              if legacy is not None else apt.detected or debian_apt.detected)
