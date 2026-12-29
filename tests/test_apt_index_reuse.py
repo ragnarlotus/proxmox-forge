@@ -166,9 +166,21 @@ esac
             self.assertEqual(self.updates(), ["update"])
 
     def test_application_only_probe_propagates_refresh_even_if_release_is_unknown(self):
+        # A literal APT mechanism exists, but an extra migration keeps the
+        # availability decision unknown; retain the strict index evidence.
+        self.command("curl", """#!/bin/bash
+cat <<'EOF'
+update_script() {
+  apt_update_safe
+  $STD apt upgrade -y
+  unknown_migration
+}
+200
+EOF
+""")
         result = self.invoke(self.root / "lib/preflight/update-availability.sh", "111",
                              "false", "true", "false", str(self.root / "hooks"),
-                             "official true false debian")
+                             "official true false example-os")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertRegex(result.stdout.strip(), r"^unknown apt_index=[0-9a-f]{64}:[0-9a-f]{64}$")
         token = result.stdout.strip().split("=", 1)[1]

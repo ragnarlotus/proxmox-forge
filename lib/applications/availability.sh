@@ -30,9 +30,9 @@ if [[ "$mode" == version-only ]]; then
   exit 0
 fi
 # Inspect the canonical definition as data and resolve APT prerequisites in
-# the shared mechanism classifier. During the legacy transition, preserve
-# package index evidence even if availability is unknown (missing definition
-# or changed reviewed body). Keep APT under the inherited Forge lock.
+# the shared mechanism classifier. Generic APT discovery requires actual
+# updater evidence; only the remaining legacy adapters retain their prior
+# requirements when definitions are unavailable. Keep APT under the lock.
 apt_metadata="" observation="" definition=""
 rc=2
 definition_available=false

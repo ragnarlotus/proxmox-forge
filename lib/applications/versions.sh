@@ -5,11 +5,9 @@
 # Transitional native adapters retained for DET02–DET06. Do not extend
 # this slug-specific dispatch; new probes must identify installation mechanisms.
 forge_app_probe() {
-  local vmid="$1" slug="$2" output state version
+  local vmid="$1" slug="$2" output version
   [[ "$vmid" =~ ^[0-9]+$ ]] || return 1
   case "$slug" in
-    plex)             output="$(pct exec "$vmid" -- dpkg-query -W '-f=${db:Status-Abbrev}\t${Version}\n' plexmediaserver </dev/null 200>&- 2>/dev/null)" || return 1 ;;
-    audiobookshelf)   output="$(pct exec "$vmid" -- dpkg-query -W '-f=${db:Status-Abbrev}\t${Version}\n' audiobookshelf </dev/null 200>&- 2>/dev/null)" || return 1 ;;
     caddy)            output="$(pct exec "$vmid" -- caddy version </dev/null 200>&- 2>/dev/null)" || return 1 ;;
     pihole)           output="$(pct exec "$vmid" -- /usr/local/bin/pihole -v </dev/null 200>&- 2>/dev/null)" || return 1 ;;
     vaultwarden)      output="$(pct exec "$vmid" -- /opt/vaultwarden/bin/vaultwarden --version </dev/null 200>&- 2>/dev/null)" ||
@@ -19,12 +17,6 @@ forge_app_probe() {
     *) return 2 ;;
   esac
   case "$slug" in
-    plex|audiobookshelf)
-      [[ "$output" == *$'\t'* && "$output" != *$'\n'* ]] || return 1
-      state="${output%%$'\t'*}"
-      version="${output#*$'\t'}"
-      [[ "$state" == ii* ]] || return 1
-      ;;
     caddy)
       [[ "$output" =~ ^(v[0-9][A-Za-z0-9._+~-]*)([[:space:]]|$) ]] || return 1
       version="${BASH_REMATCH[1]}"
