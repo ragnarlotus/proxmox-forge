@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 import apt_packages
 import git_releases
+import python_packages
 from mechanisms import VERSION, ambiguous_markers, identify
 
 PENDING, CURRENT, UNKNOWN = 0, 1, 2
@@ -149,26 +150,52 @@ def inspect_reviewed(vmid, evidence, observation=None, candidate=None):
     return UNKNOWN
 
 
+def primary_python(evidence):
+    # A primary marker or another verified application identity takes
+    # precedence. Python dependencies must not overwrite those versions.
+    return (evidence.python.primary is not None and evidence.primary_marker is None
+            and not evidence.git.detected and not evidence.apt.package)
+
+
 def inspect(vmid, slug, package_status=None, observation=None, *, script, candidate=None):
     evidence = identify(slug, script)
     reviewed = inspect_reviewed(vmid, evidence, observation, candidate)
     if reviewed is not None:
         return reviewed
     checks, unknown = evidence.release_guards, evidence.unsupported
+    python_primary = primary_python(evidence)
+    python_pending = False
+    if evidence.python.detected and (python_primary or not checks):
+        # Observe Python even if an independent release guard is current or
+        # pending. Preserve the authoritative installed-version observation.
+        python_observation = observation if python_primary or not (
+            checks or evidence.git.detected or evidence.apt.detected) else None
+        python_pending = python_packages.observe(
+            vmid, evidence.python, python_observation,
+            candidate if python_primary else None, guest) == PENDING
+    if python_pending and candidate is None and python_primary:
+        return PENDING
     if not checks:
-        if evidence.git.detected:
-            result = git_releases.observe(vmid, evidence.git, observation, candidate, guest, latest)
-            return UNKNOWN if unknown and result == CURRENT else result
-        if evidence.apt.detected:
-            result = apt_packages.observe(vmid, evidence.apt, package_status, observation,
-                                          candidate, guest)
-            return UNKNOWN if unknown and result == CURRENT else result
-        return UNKNOWN
+        if python_pending and (python_primary or not (evidence.git.detected or evidence.apt.detected)):
+            return PENDING
+        try:
+            if evidence.git.detected:
+                result = git_releases.observe(vmid, evidence.git, observation, candidate, guest, latest)
+            elif evidence.apt.detected:
+                result = apt_packages.observe(vmid, evidence.apt, package_status, observation,
+                                              candidate, guest)
+            else:
+                return UNKNOWN
+        except (ValueError, OSError, subprocess.SubprocessError):
+            if python_pending:
+                return PENDING
+            raise
+        return PENDING if python_pending else UNKNOWN if unknown and result == CURRENT else result
     primary = evidence.primary_marker
-    if observation is not None and primary is None:
+    if observation is not None and primary is None and not python_primary:
         # Never substitute a guessed canonical marker for ambiguous checks.
         observation.update(kind="marker", version="-")
-    pending = False
+    pending = python_pending
     ambiguous = ambiguous_markers(checks)
     for app, repo, pin, prefix in checks:
         if app in ambiguous:
@@ -197,6 +224,8 @@ def inspect(vmid, slug, package_status=None, observation=None, *, script, candid
                 return PENDING
         except (ValueError, OSError, subprocess.SubprocessError):
             unknown = True
+    if evidence.python.detected and not python_primary and not pending:
+        pending = python_packages.observe(vmid, evidence.python, None, None, guest) == PENDING
     if evidence.git.detected:
         # A mixed marker/Git updater has no independent primary Git identity.
         # Report verified pending work, but never overwrite marker evidence.
@@ -210,7 +239,11 @@ def inspect(vmid, slug, package_status=None, observation=None, *, script, candid
 def installed_version(vmid, slug, script):
     """Observe the same installed-version source without checking releases."""
     evidence = identify(slug, script)
-    if evidence.legacy_adapter is None and evidence.git.detected and not evidence.release_guards:
+    if evidence.legacy_adapter is None and primary_python(evidence):
+        observed = {}
+        python_packages.observe(vmid, evidence.python, observed, None, guest, version_only=True)
+        version = observed.get("version", "")
+    elif evidence.legacy_adapter is None and evidence.git.detected and not evidence.release_guards:
         observed = {}
         git_releases.observe(vmid, evidence.git, observed, None, guest, latest, version_only=True)
         version = observed.get("version", "")

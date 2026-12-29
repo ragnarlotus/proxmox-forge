@@ -13,6 +13,7 @@ import shlex
 
 from apt_packages import AptEvidence, identify_apt
 import git_releases
+import python_packages
 from legacy import LEGACY_APT_REQUIRED, REVIEWED_BODIES, function_body
 
 
@@ -23,9 +24,8 @@ GUARD = re.compile(r"\s*(?:if|elif)\s+check_for_gh_release\s+(.+);\s*then\s*(?:#
 # Other release-check APIs are not equivalent to GitHub's designated latest.
 OTHER = re.compile(r"\b(?:check_for_release|check_for_(?:gh_tag|gitlab_release|codeberg_release|gh_branch|gitlab_tag|codeberg_tag))\b")
 GIT_PULL = re.compile(r"\bgit\s+(?:-C\s+\S+\s+)?pull\b")
-# A standalone uv tool update is a different mechanism, not a GitHub
-# release guard. Its candidate is not yet resolved by Forge. Recognize
-# literal commands only; this is not a general shell interpreter.
+# A uv tool operation outside the supported canonical Python update
+# subset remains indeterminate, rather than a release-guard no-op.
 UV_TOOL_UPDATE = re.compile(r"(?:^|[\s/\'\"])uv[\'\"]?\s+tool\s+(?:install|upgrade)\b")
 
 
@@ -101,6 +101,7 @@ class DefinitionEvidence:
     release_guards: tuple[ReleaseGuard, ...]
     apt: AptEvidence
     git: git_releases.GitEvidence
+    python: python_packages.PythonEvidence
     primary_marker: str | None
     installed_marker: str | None
     unsupported: bool
@@ -122,10 +123,11 @@ def identify(slug, script):
     recognized_git = git.complete and sum(len(GIT_PULL.findall(line)) for line in script.splitlines()
                                          if not line.lstrip().startswith("#")) == 1
     checks, unsupported = release_checks(script, recognized_git=recognized_git)
+    python = python_packages.identify(slug, script, body, has_release_guards=bool(checks))
     apt = identify_apt(slug, body, checks)
     debian = git_releases.debian_body(script, body)
     debian_apt = identify_apt(slug, debian, checks)
-    unsupported = unsupported or (git.detected and not git.complete) or bool(ambiguous_markers(checks))
+    unsupported = unsupported or python.detected or (git.detected and not git.complete) or bool(ambiguous_markers(checks))
     unsupported = unsupported or (legacy is None and apt.detected and bool(checks))
     primary = primary_marker(slug, checks, unsupported)
     installed = primary
@@ -135,6 +137,6 @@ def identify(slug, script):
         installed = slug
 
     matches = legacy is not None and body == REVIEWED_BODIES[legacy]
-    return DefinitionEvidence(tuple(checks), apt, git, primary, installed, unsupported,
+    return DefinitionEvidence(tuple(checks), apt, git, python, primary, installed, unsupported,
                               legacy, matches, LEGACY_APT_REQUIRED[legacy]
                               if legacy is not None else apt.detected or debian_apt.detected)
