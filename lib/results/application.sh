@@ -6,8 +6,10 @@
 source "$(dirname -- "${BASH_SOURCE[0]}")/../applications/launcher.sh" || return 1
 source "$(dirname -- "${BASH_SOURCE[0]}")/../applications/definitions.sh" || return 1
 source "$(dirname -- "${BASH_SOURCE[0]}")/../applications/versions.sh" || return 1
+source "$(dirname -- "${BASH_SOURCE[0]}")/../applications/detectors.sh" || return 1
 
 FORGE_APP_SLUG=""
+FORGE_APP_LOCAL_DIR=""
 FORGE_APP_REPOSITORY="-"
 FORGE_APP_BEFORE="-"
 FORGE_APP_AFTER="-"
@@ -25,12 +27,35 @@ forge_app_log_versions() {
 }
 
 forge_app_begin() {
-  local vmid="$1" updater="$2" planned_slug="${3:-}" planned_version="${4:--}" slug version
+  local vmid="$1" updater="$2" planned_slug="${3:-}" planned_version="${4:--}" hooks_dir="${5:-}" slug version
+  local local_dir=""
   FORGE_APP_SLUG=""
+  FORGE_APP_LOCAL_DIR=""
   FORGE_APP_REPOSITORY="-"
   FORGE_APP_BEFORE="-"
   FORGE_APP_AFTER="-"
   FORGE_APP_FINISHED=false
+  # Explicit local identity is independent of the installed updater. Never
+  # mix the base distribution's version or changelog with a custom app.
+  if [[ "$hooks_dir" == /* ]]; then
+    if [[ "$planned_slug" == @local ]]; then
+      local_dir="$hooks_dir/$vmid/detection"
+    else
+      local_dir="$(forge_app_local_dir "$vmid" "$hooks_dir")" || local_dir=""
+    fi
+  fi
+  if [[ -n "$local_dir" ]]; then
+    FORGE_APP_LOCAL_DIR="$local_dir"
+    if [[ "$planned_slug" == @local ]] && forge_app_detector_version "$planned_version"; then
+      FORGE_APP_BEFORE="$planned_version"
+    else
+      version="$(forge_app_detector_installed "$vmid" "$local_dir")" || version=-
+      FORGE_APP_BEFORE="$version"
+    fi
+    return 0
+  fi
+  # A local observation cannot be interpreted as a Community Scripts slug.
+  [[ "$planned_slug" != @local ]] || return 0
   # The guarded run plan already checked the guest identity and state. Reuse
   # its observation only for the supported updater, never an unrelated path.
   if [[ "$updater" == /usr/bin/update && "$planned_slug" == "-" && "$planned_version" == "-" ]]; then
@@ -55,7 +80,10 @@ forge_app_begin() {
 forge_app_observe() {
   local vmid="$1" log_file="${2:-}" allow_log_fallback="${3:-false}" version observed old new
   FORGE_APP_AFTER="-"
-  if [[ -n "$FORGE_APP_SLUG" ]]; then
+  if [[ -n "$FORGE_APP_LOCAL_DIR" ]]; then
+    version="$(forge_app_detector_installed "$vmid" "$FORGE_APP_LOCAL_DIR")" || version=-
+    FORGE_APP_AFTER="$version"
+  elif [[ -n "$FORGE_APP_SLUG" ]]; then
     version="$(forge_app_read_version "$vmid" "$FORGE_APP_SLUG")" || version=""
     if [[ -n "$version" ]]; then
       FORGE_APP_AFTER="$version"
@@ -86,6 +114,14 @@ forge_app_observe() {
 # 0 changed, 1 unchanged, 2 unobservable. Do not consume or publish the final
 # result: later hooks may fail and roll the guest back.
 forge_app_builtin_changed() (
+  # The post-update policy observes the built-in updater, not the custom
+  # application reported in the final table. A custom version never proves
+  # (or disproves) a separate built-in application change.
+  if [[ -n "$FORGE_APP_LOCAL_DIR" ]]; then
+    FORGE_APP_LOCAL_DIR=""
+    FORGE_APP_SLUG="${4:-}"
+    [[ "$FORGE_APP_SLUG" =~ ^[a-z0-9_-]+$ && "$FORGE_APP_SLUG" != - ]] || return 2
+  fi
   FORGE_APP_BEFORE="$2"
   forge_app_observe "$1" "$3" true
   [[ "$FORGE_APP_BEFORE" != "-" && "$FORGE_APP_AFTER" != "-" ]] || return 2

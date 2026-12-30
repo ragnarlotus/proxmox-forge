@@ -3,7 +3,7 @@
 # Report mode also retains a verified application candidate when available.
 set -u
 [[ -r "${FORGE_RUNTIME_GUARD:-}" ]] && bash "$FORGE_RUNTIME_GUARD" || exit 2
-[[ $# -ge 1 && $# -le 4 && "$1" =~ ^[1-9][0-9]*$ ]] || exit 2
+[[ $# -ge 1 && $# -le 5 && "$1" =~ ^[1-9][0-9]*$ ]] || exit 2
 vmid="$1"
 package_status="${2:-unchecked}"
 mode="${3:-availability}"
@@ -12,6 +12,12 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 source "$script_dir/launcher.sh" || exit 2
 source "$script_dir/definitions.sh" || exit 2
 source "$script_dir/versions.sh" || exit 2
+local_dir="${5:-}"
+if [[ -n "$local_dir" ]]; then
+  source "$script_dir/detectors.sh" || exit 2
+  forge_app_local_observation "$vmid" "$local_dir" "$mode"
+  exit $?
+fi
 launcher="${4:-}"
 if [[ -z "$launcher" ]]; then
   launcher="$(forge_app_inspect_launcher "$vmid")" || exit 2

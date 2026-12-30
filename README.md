@@ -13,7 +13,7 @@ Forge is a command-line tool that checks for available updates and safely update
 - **Target selection:** update the host, individual containers or all eligible targets. Explicitly selected stopped containers may be started temporarily and are returned to their original state.
 - **Backup and recovery:** create host configuration backups and LXC recovery archives using existing Proxmox backup jobs. Eligible LXC failures can trigger automatic restoration.
 - **Safety and verification:** check resources and capacity before updates, prevent concurrent Forge executions, verify guest health and report restart requirements.
-- **Custom update hooks:** run your own scripts inside each LXC before built-in updates, in a separate update phase (even when no built-in update is needed), or after a verified built-in change. Use them to maintain applications not covered by Community Scripts. See [LXC hooks](hooks.d/README.md).
+- **Custom update hooks:** run your own scripts inside each LXC before built-in updates, in a separate update phase (even when no built-in update is needed), or after a verified built-in change. Use them to maintain applications not covered by Community Scripts, with optional read-only version detectors. See [LXC hooks](hooks.d/README.md).
 - **Functional health checks:** verify individual applications and services after updates with optional per-LXC checks. See [functional health checks](health.d/README.md).
 - **Reporting:** view live progress, actual package and application version changes, results, errors and retained execution history.
 - **Automation:** optionally schedule unattended updates or daily checks, with email notifications via existing Proxmox mail routing.

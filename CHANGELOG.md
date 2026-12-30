@@ -4,6 +4,10 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 
 ## [Unreleased]
 
+### Added
+
+- Optional per-LXC read-only application version detectors (DET04A): local installed and compatible-candidate scripts take priority over a base Community Scripts launcher, share version evidence between advisory checks, preflight and final/recovered results, and preserve the unconditional update-hook policy.
+
 ### Changed
 
 - Discover Python distribution versions and advisory candidates from literal pip/uv update targets and verified guest environments (DET04). Reuse installed metadata, query package-manager outdated evidence without installing or upgrading, and retain unknown for unresolved constraints, sources or maintenance.

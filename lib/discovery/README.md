@@ -2,7 +2,7 @@
 
 Shared sourced helpers observe selected, running targets. The runtime owner
 validates configuration and selection, holds the global lock, and owns the
-guest lifecycle. These helpers do not install updates, run hooks, authorize
+guest lifecycle. These helpers do not install updates, run update hooks, authorize
 resources/migrations, create backups or change guest configuration. APT and
 reviewed application metadata refreshes may update local metadata.
 
@@ -33,7 +33,10 @@ another enabled condition. The returned space-delimited observation contains:
 - Optional `app_slug`, `app_version` (or `-` when unknown), and
   `app_candidate` only with verified primary-release evidence and a pending
   application result. Other components can be pending without a primary
-  candidate version. No unverified URL or version is invented.
+  candidate version. The reserved `@local` identity represents local
+  read-only detectors rather than the guest's Community Scripts slug.
+  Enabled local detection is independent of the built-in application-stage
+  flag; it never runs the update hook. No unverified URL or version is invented.
 
 The separate [OS discovery](../lxc/os/README.md) helper `forge_os_discover`
 observes installed identity and advisory Debian stable availability once per

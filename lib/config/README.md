@@ -89,10 +89,10 @@ The table below lists all supported keys and their shipped defaults. Local overr
 | `UPDATE_LXC_APPLICATION` | `true` | Boolean: `true` or `false` | Run the detected Community Scripts application updater. |
 | `UPDATE_LXC_IF_PACKAGES_UPDATE` | `true` | Boolean: `true` or `false` | Let pending package changes trigger the entire LXC workflow (default true). |
 | `UPDATE_LXC_IF_APPLICATION_UPDATE` | `true` | Boolean: `true` or `false` | Let pending application releases trigger the entire LXC workflow (default true). |
-| `RUN_HOOKS` | `true` | Boolean: `true` or `false` | Run local `hooks.d/<VMID>/<phase>/*.sh` hooks. |
+| `RUN_HOOKS` | `true` | Boolean: `true` or `false` | Enable local update hooks and [read-only application detectors](../../hooks.d/README.md#custom-application-version-detection). |
 | `LXC_UPDATE_TEMP_CORES` | `0` | Integer 0–8192 | Temporarily raise an LXC's configured core limit to this minimum during its update; `0` disables this adjustment. |
 | `LXC_UPDATE_TEMP_MEMORY_MB` | `0` | Integer 0–1048576 | Temporarily raise an LXC's configured RAM limit to this minimum in MiB; `0` disables this adjustment. |
-| `HOOKS_DIR` | `"/opt/proxmox-forge/hooks.d"` | Absolute path | Absolute directory containing per-target hook phases. |
+| `HOOKS_DIR` | `"/opt/proxmox-forge/hooks.d"` | Absolute path | Absolute directory containing per-target hook phases and detection scripts. |
 | `CREATE_BACKUP_BEFORE_HOST_UPDATE` | `true` | Boolean: `true` or `false` | Create and validate a host configuration backup before host package changes. |
 | `HOST_BACKUP_EXTRA_PATHS` | `""` | Empty string or comma-separated absolute paths | Optional paths appended to the fixed host-backup path set. Example: `/opt/custom,/srv/config`. |
 | `CREATE_BACKUP_BEFORE_LXC_UPDATE` | `true` | Boolean: `true` or `false` | Must be `true` for LXC updates; create a same-run Proxmox recovery backup before mutation. |

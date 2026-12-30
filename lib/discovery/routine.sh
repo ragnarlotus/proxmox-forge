@@ -5,6 +5,7 @@
 forge_discovery_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || return 2
 forge_discovery_lib="${forge_discovery_dir%/*}"
 source "$forge_discovery_lib/lxc/scripts/script-files.sh" || return 2
+source "$forge_discovery_lib/applications/detectors.sh" || return 2
 
 # Unconditional hooks require an update transaction but their presence alone
 # is not evidence that an update is available. Post-update hooks are conditional.
@@ -53,12 +54,14 @@ forge_discover_packages() {
 }
 
 forge_discover_application() {
-  local vmid="$1" mode="$2" launcher="$3" output rc
+  local vmid="$1" mode="$2" launcher="$3" local_dir="${4:-}" output rc
+  local -a arguments=("$vmid" "$forge_package_status" "$mode" "$launcher")
+  [[ -z "$local_dir" ]] || arguments+=("$local_dir")
   forge_application_status=2
   forge_application_version=""
   forge_application_candidate=""
   output="$(bash "$forge_discovery_lib/applications/availability.sh" \
-    "$vmid" "$forge_package_status" "$mode" "$launcher")"
+    "${arguments[@]}")"
   rc=$?
   case "$rc" in 0|1|2) forge_application_status="$rc" ;; esac
   # Application-only package checks may have refreshed APT themselves.
@@ -70,8 +73,15 @@ forge_discover_application() {
     forge_application_candidate="${BASH_REMATCH[2]}"
     output="${BASH_REMATCH[1]% }"
   fi
-  if [[ "$output" =~ ^app_slug=[a-z0-9_-]+\ app_version=v?[0-9][A-Za-z0-9._+~:-]{0,127}$ ]] ||
-     [[ "$mode" == report && "$output" =~ ^app_slug=[a-z0-9_-]+\ app_version=-$ ]]; then
+  if [[ -n "$local_dir" ]]; then
+    if [[ "$output" =~ ^app_slug=@local\ app_version=(-|v?[0-9][A-Za-z0-9._+~:-]{0,127})$ ]]; then
+      forge_application_version="$output"
+    else
+      forge_application_status=2
+      forge_application_candidate=""
+    fi
+  elif [[ "$output" =~ ^app_slug=[a-z0-9_-]+\ app_version=v?[0-9][A-Za-z0-9._+~:-]{0,127}$ ]] ||
+       [[ "$mode" == report && "$output" =~ ^app_slug=[a-z0-9_-]+\ app_version=-$ ]]; then
     forge_application_version="$output"
   else
     forge_application_candidate=""
@@ -84,7 +94,7 @@ forge_discover_application() {
 # The owner handles selection/lifecycle and OS release discovery separately.
 forge_discover_routine_report() {
   local target="$1" packages="$2" application="$3" hooks="$4" hooks_dir="$5" launcher="${6:-}"
-  local flag hook_status=disabled package_status=disabled application_status=disabled
+  local flag hook_status=disabled package_status=disabled application_status=disabled local_dir=""
   [[ "$target" == host || "$target" =~ ^[1-9][0-9]*$ ]] || return 2
   for flag in "$packages" "$application" "$hooks"; do
     [[ "$flag" == true || "$flag" == false ]] || return 2
@@ -96,6 +106,7 @@ forge_discover_routine_report() {
   forge_package_counts="" forge_apt_index=""
   forge_application_version="" forge_application_candidate=""
   if [[ "$hooks" == true ]]; then
+    local_dir="$(forge_app_local_dir "$target" "$hooks_dir")" || local_dir=""
     forge_discover_hooks "$target" "$hooks_dir"
     case $? in
       0) hook_status=required ;;
@@ -111,8 +122,8 @@ forge_discover_routine_report() {
       *) package_status=unknown ;;
     esac
   fi
-  if [[ "$application" == true ]]; then
-    forge_discover_application "$target" report "$launcher"
+  if [[ "$application" == true || -n "$local_dir" ]]; then
+    forge_discover_application "$target" report "$launcher" "$local_dir"
     case "$forge_application_status" in
       0) application_status=pending ;;
       1) application_status=current ;;

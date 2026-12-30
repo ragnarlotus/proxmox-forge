@@ -42,6 +42,22 @@ class CheckReportTests(TestCase):
         with self.assertRaises(ValueError):
             parse_records([GUEST, GUEST])
 
+    def test_local_identity_and_candidate_are_validated(self):
+        base = GUEST.replace("application_status=current", "application_status=pending")
+        local = base + " app_slug=@local app_version=1.0 app_candidate=2.0"
+        text, status = report.render(parse_records([local]))
+        self.assertEqual(status, 0)
+        self.assertIn("1.0 → 2.0", text)
+        self.assertNotIn("@local", text)
+        for invalid in (
+            local.replace("app_candidate=2.0", "app_candidate=v1.0"),
+            local.replace(" app_candidate=2.0", ""),
+            local.replace("hook_status=none", "hook_status=disabled"),
+            GUEST + " app_slug=@local app_version=-",
+        ):
+            with self.subTest(line=invalid), self.assertRaises(ValueError):
+                parse_records([invalid])
+
     def test_maintenance_and_unknown_are_not_confirmed_updates(self):
         rows = parse_records([GUEST])
         text, status = report.render(rows)

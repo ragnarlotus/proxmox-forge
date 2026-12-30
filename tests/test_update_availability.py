@@ -41,6 +41,7 @@ class AvailabilityTests(unittest.TestCase):
         apt.mkdir()
         applications = self.root / "applications"
         applications.mkdir()
+        (applications / "detectors.sh").symlink_to(ROOT / "lib/applications/detectors.sh")
         (self.root / "lxc/scripts").mkdir(parents=True)
         (self.root / "lxc/scripts/script-files.sh").symlink_to(ROOT / "lib/lxc/scripts/script-files.sh")
         (self.preflight / "update-availability.sh").symlink_to(

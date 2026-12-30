@@ -112,7 +112,10 @@ printf 'type=lxc vmid=%s name=guest%s state=running template=false\n' "$id" "$id
         write("lib/lxc/targets/list-targets.sh", "exit 99")
         write("lib/backup/lxc/conflicts.sh", r'''printf 'conflicts:%s\n' "$*" >> "$TEST_CALLS"''')
         write("lib/preflight/update-availability.sh", r'''
-if [[ "${TEST_NO_UPDATES:-}" == "$1" ]]; then
+if [[ "${TEST_LOCAL_DETECTION:-}" == true ]]; then
+  if [[ "$1" == 100 ]]; then printf 'current app_slug=@local app_version=1.2.3\n'
+  else printf 'hooks app_slug=@local app_version=2.3.4\n'; fi
+elif [[ "${TEST_NO_UPDATES:-}" == "$1" ]]; then
   printf 'current app_slug=caddy app_version=v2.11.6\n'
 else
   printf 'pending%s\n' "${TEST_APT_INDEX:+ apt_index=$TEST_APT_INDEX}"
@@ -335,6 +338,19 @@ fi
         self.assertIn("decision:111:ready", self.events())
         self.assertIn("version:100:caddy:v2.11.6", self.events())
         self.assertNotIn("probe:100", self.events())
+
+    def test_local_identity_and_version_survive_persistent_handoff(self):
+        self.config(persistent=True)
+        result = self.invoke("update", "all", answers="", TEST_LOCAL_DETECTION="true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("app_slug=@local app_version=1.2.3 decision=skip", self.lock.read_text())
+        self.assertIn("app_slug=@local app_version=2.3.4 decision=ready", self.lock.read_text())
+        handoff = self.handoff.read_text().strip()
+        result = self.invoke("update", "all", FORGE_PERSISTENT_INNER="1",
+                             FORGE_RESOURCE_HANDOFF=handoff, TEST_WORKER_SCOPE="true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("version:100:@local:1.2.3", self.events())
+        self.assertIn("version:111:@local:2.3.4", self.events())
 
     def test_verified_index_evidence_survives_persistent_handoff(self):
         self.config(persistent=True)
