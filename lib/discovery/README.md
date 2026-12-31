@@ -36,7 +36,7 @@ another enabled condition. The returned space-delimited observation contains:
   candidate version. The reserved `@local` identity represents local
   read-only detectors rather than the guest's Community Scripts slug.
   Enabled local detection is independent of the built-in application-stage
-  flag; it never runs the update hook. No unverified URL or version is invented.
+  flag; it never runs the update hook. For Community Scripts, the [versioned detector library](../applications/detectors/README.md) fills missing generic evidence using the verified slug without changing these fields. No unverified URL or version is invented.
 
 The separate [OS discovery](../lxc/os/README.md) helper `forge_os_discover`
 observes installed identity and advisory Debian stable availability once per

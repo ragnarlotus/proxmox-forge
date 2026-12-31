@@ -14,7 +14,6 @@ source "$script_dir/definitions.sh" || exit 2
 source "$script_dir/versions.sh" || exit 2
 local_dir="${5:-}"
 if [[ -n "$local_dir" ]]; then
-  source "$script_dir/detectors.sh" || exit 2
   forge_app_local_observation "$vmid" "$local_dir" "$mode"
   exit $?
 fi
@@ -45,14 +44,18 @@ definition_available=false
 if definition="$(forge_app_definition "$slug" 2>/dev/null)"; then
   definition_available=true
 fi
-if [[ "$package_status" == unchecked ]] &&
-   python3 "$script_dir/releases.py" --requires-apt "$slug" 200>&- <<< "$definition"; then
-  apt_metadata="$(bash "$script_dir/../apt/availability.sh" "$vmid")"
-  case $? in
-    0) package_status=0 ;;
-    1) package_status=1 ;;
-    *) package_status=2 ;;
-  esac
+apt_requirement_rc=unchecked
+if [[ "$package_status" == unchecked ]]; then
+  python3 "$script_dir/releases.py" --requires-apt "$slug" 200>&- <<< "$definition"
+  apt_requirement_rc=$?
+  if [[ "$apt_requirement_rc" == 0 ]]; then
+    apt_metadata="$(bash "$script_dir/../apt/availability.sh" "$vmid")"
+    case $? in
+      0) package_status=0 ;;
+      1) package_status=1 ;;
+      *) package_status=2 ;;
+    esac
+  fi
 fi
 if [[ "$definition_available" == true ]]; then
   release_args=()
@@ -70,13 +73,43 @@ if [[ "$observation" =~ ^(probe|marker)\ (-|v?[0-9][A-Za-z0-9._+~:-]{0,127})$ ]]
   kind="${BASH_REMATCH[1]}"
   observed="${BASH_REMATCH[2]}"
 fi
-metadata=""
-if version="$(forge_app_read_version "$vmid" "$slug" "$kind" "$observed" "$definition")"; then
-  metadata="app_slug=$slug app_version=$version"
-elif [[ "$mode" == report ]]; then
-  metadata="app_slug=$slug app_version=-"
+# Installed and candidate evidence are independent: retain a valid generic
+# installed version even if only the available detector is needed.
+version="$(forge_app_read_version "$vmid" "$slug" "$kind" "$observed" "$definition")" || version=-
+# A generic pending component may lack a primary candidate in report mode.
+# Fill that gap without overriding any already established pending work.
+if [[ "$rc" == 2 || ( "$mode" == report && "$rc" == 0 && -z "$candidate" ) ]]; then
+  if directory="$(forge_app_community_dir "$slug")"; then
+    fallback_rc=0
+    fallback_candidate="$(forge_app_detector_available "$vmid" "$directory" "$version")" || fallback_rc=$?
+    case "$fallback_rc" in
+      0) rc=0; candidate="$fallback_candidate" ;;
+      1)
+        # Current is authoritative only for a reviewed complete updater.
+        # Do not erase pending work or incomplete definition evidence.
+        if [[ "$rc" == 2 && "$definition_available" == true ]]; then
+          if [[ "$package_status" == 1 ]]; then
+            rc=1
+          else
+            # Preserve unresolved application APT prerequisites, but do
+            # not conflate independent package and application evidence.
+            if [[ "$apt_requirement_rc" == unchecked ]]; then
+              python3 "$script_dir/releases.py" --requires-apt "$slug" 200>&- <<< "$definition"
+              apt_requirement_rc=$?
+            fi
+            [[ "$apt_requirement_rc" != 1 ]] || rc=1
+          fi
+        fi
+        ;;
+    esac
+  fi
 fi
-if [[ "$mode" == report && "$rc" == 0 && -n "$candidate" ]]; then
+metadata=""
+if [[ "$version" != - || "$mode" == report ]]; then
+  metadata="app_slug=$slug app_version=$version"
+fi
+if [[ "$mode" == report && "$rc" == 0 && -n "$candidate" &&
+      "${candidate#v}" != "${version#v}" ]]; then
   metadata+=" app_candidate=$candidate"
 fi
 if [[ "$apt_metadata" =~ ^apt_index=[0-9a-f]{64}:[0-9a-f]{64}$ ]]; then
