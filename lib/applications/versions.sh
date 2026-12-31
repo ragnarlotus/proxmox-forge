@@ -1,6 +1,8 @@
 #!/bin/bash
-# Read installed versions from native guest probes or verified release markers.
+# Read installed versions from mechanism evidence, native probes or the fallback library.
 # Read-only library sourced by guarded Forge components.
+
+source "$(dirname -- "${BASH_SOURCE[0]}")/detectors.sh" || return 1
 
 # Transitional native adapters retained for DET02–DET06. Do not extend
 # this slug-specific dispatch; new probes must identify installation mechanisms.
@@ -56,7 +58,7 @@ forge_app_marker_version() {
 # Prefer native installed-version evidence. Reuse an observed marker or probe
 # even when it is unknown; do not repeat guest or release checks in preflight.
 # Resolve other marker names from the shared, read-only official definition.
-forge_app_read_version() {
+forge_app_read_generic_version() {
   local vmid="$1" slug="$2" kind="${3:-}" version="${4:-}" definition="${5:-}" rc parser
   if [[ "$kind" == probe ]]; then
     [[ "$version" =~ ^v?[0-9][A-Za-z0-9._+~:-]{0,127}$ ]] || return 1
@@ -83,4 +85,17 @@ forge_app_read_version() {
     return $?
   fi
   forge_app_marker_version "$vmid" "$slug"
+}
+
+# All installed-version consumers (including final/recovered results) use
+# the same precedence. A library script only fills missing valid evidence.
+forge_app_read_version() {
+  local vmid="$1" slug="$2" version directory
+  if version="$(forge_app_read_generic_version "$@")" &&
+     forge_app_detector_version "$version"; then
+    printf '%s\n' "$version"
+    return 0
+  fi
+  directory="$(forge_app_community_dir "$slug")" || return 1
+  forge_app_detector_installed "$vmid" "$directory"
 }

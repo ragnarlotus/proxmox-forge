@@ -7,8 +7,9 @@ Read-only local and Community Scripts inspection and application metadata are in
 | `launcher.sh` | Inspect the guest launcher once, validate its identity and parse metadata. |
 | `metadata.py` | Parse launcher and official definition text without executing it. |
 | `definitions.sh` | Fetch canonical definitions, apply rename fallback, reuse the private run cache and resolve repository URLs. |
-| `versions.sh` | Observe installed native package/binary versions and release markers. |
-| `detectors.sh` | Locate local version detectors and validate the shared, bounded guest-script contract. |
+| `versions.sh` | Observe installed versions from mechanism evidence, native probes and the versioned fallback library. |
+| `detectors.sh` | Locate local and versioned fallback detectors and validate the shared, bounded guest-script contract. |
+| [`detectors/`](detectors/README.md) | Contributable Community Scripts detectors, keyed by verified launcher slug. |
 | `mechanisms.py` | Identify literal release guards, APT, Git and Python mechanisms, the primary installed marker, unsupported mechanisms and transitional evidence requirements. Pure definition interpretation. |
 | `apt_packages.py` | Identify literal APT update mechanisms and verified installed application packages; observe advisory candidates using the shared refreshed indexes and read-only simulation. |
 | `git_releases.py` | Identify literal release-target Git operations and guarded local updater delegation; verify installed checkout and remote tag commits with read-only operations. |
@@ -34,7 +35,7 @@ When only the application condition is enabled, the existing guarded APT probe u
 
 Standalone Python package operations are separate from release guards: a current GitHub release guard cannot establish that the entire updater is current, and an ambiguous dependency marker cannot establish the primary app version. A confirmed pending component remains pending. Older definitions without release guards retain the canonical marker convention only if no unsupported mechanism was recognized. This is intentionally bounded static inspection, not a complete shell analyser.
 
-The existing native and reviewed application-specific adapters are transitional. DET02–DET05 replace them with installation/update-mechanism probes; DET04A adds explicit administrator-defined detection, DET04B will add a repository-backed fallback library, and DET06 removes the remaining hardcoded dispatch by migrating only detectors still needed. Do not extend the legacy dispatch or body snapshots. See the [detection roadmap](../../FEATURE_CHECKLIST.md#application-detection-roadmap-approved-2026-12-28).
+The existing native and reviewed application-specific adapters are transitional. DET02–DET05 replace them with installation/update-mechanism probes; DET04A adds explicit administrator-defined detection, DET04B adds a repository-backed fallback library, and DET06 removes the remaining hardcoded dispatch by migrating only detectors still needed. Do not extend the legacy dispatch or body snapshots. See the [detection roadmap](../../FEATURE_CHECKLIST.md#application-detection-roadmap-approved-2026-12-28).
 
 ## Local application detection (DET04A)
 
@@ -55,6 +56,20 @@ built-in observation is retained where post-update hooks require it.
 See the [local detector contract](../../hooks.d/README.md#custom-application-version-detection)
 for script paths, output, exit statuses, timeouts and policy.
 
+## Community Scripts fallback library (DET04B)
+
+The versioned [detector library](detectors/README.md) uses the same guest
+execution and validation contract as local detectors. It is selected by
+the verified Community Scripts launcher slug, never the hostname. It
+does not override explicit local identity, known generic installed
+versions or established generic candidates. The installed fallback is
+shared by preflight, check and fresh final results. The available
+fallback can fill unknown availability or a missing primary candidate in
+a pending report. A current claim cannot cancel confirmed pending work,
+an unavailable canonical definition or unresolved application APT prerequisites.
+No additional updater execution, configuration or result model is
+introduced. DET06 will migrate only the remaining necessary specific
+detectors into the library.
 
 ## Generic APT applications (DET02)
 

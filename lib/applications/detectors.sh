@@ -1,6 +1,6 @@
 #!/bin/bash
-# Locate local application detectors and validate their bounded, read-only
-# guest observations. Shared execution contract for future detector libraries.
+# Locate local and versioned Community Scripts detectors and validate
+# their shared, bounded, read-only guest observations.
 
 forge_app_detector_file() {
   local directory="$1" name="$2" path
@@ -16,6 +16,20 @@ forge_app_local_dir() {
   local vmid="$1" hooks_dir="$2" directory
   [[ "$vmid" =~ ^[1-9][0-9]*$ && "$hooks_dir" == /* ]] || return 1
   directory="$hooks_dir/$vmid/detection"
+  forge_app_detector_file "$directory" installed ||
+    forge_app_detector_file "$directory" available || return 1
+  printf '%s\n' "$directory"
+}
+
+# Only an already verified Community Scripts launcher slug may select a
+# versioned detector. Never resolve a guest hostname or path supplied by it.
+forge_app_community_dir() {
+  local slug="$1" root directory
+  [[ "$slug" =~ ^[a-z0-9_-]+$ && "$slug" != - ]] || return 1
+  root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || return 1
+  root="$root/detectors"
+  [[ -d "$root" && ! -L "$root" ]] || return 1
+  directory="$root/$slug"
   forge_app_detector_file "$directory" installed ||
     forge_app_detector_file "$directory" available || return 1
   printf '%s\n' "$directory"

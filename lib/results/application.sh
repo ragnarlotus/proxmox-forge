@@ -6,7 +6,6 @@
 source "$(dirname -- "${BASH_SOURCE[0]}")/../applications/launcher.sh" || return 1
 source "$(dirname -- "${BASH_SOURCE[0]}")/../applications/definitions.sh" || return 1
 source "$(dirname -- "${BASH_SOURCE[0]}")/../applications/versions.sh" || return 1
-source "$(dirname -- "${BASH_SOURCE[0]}")/../applications/detectors.sh" || return 1
 
 FORGE_APP_SLUG=""
 FORGE_APP_LOCAL_DIR=""
