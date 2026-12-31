@@ -55,12 +55,21 @@ def parse(line):
         require(not counts)
     app = APP & row.keys()
     if app:
-        require(app == APP and re.fullmatch(r"[a-z0-9_-]+", row["app_slug"]))
+        require(app == APP and (row["app_slug"] == "@local" or
+                                re.fullmatch(r"[a-z0-9_-]+", row["app_slug"])))
+        if row["app_slug"] == "@local":
+            require(not host and row["hook_status"] != "disabled")
         require(row["app_version"] == "-" or VERSION.fullmatch(row["app_version"]))
         require(row["application_status"] != "disabled")
     if "app_candidate" in row:
         require(app == APP and row["application_status"] == "pending" and
                 VERSION.fullmatch(row["app_candidate"]))
+    if row.get("app_slug") == "@local":
+        if row["application_status"] == "current":
+            require(row["app_version"] != "-")
+        elif row["application_status"] == "pending":
+            require("app_candidate" in row and
+                    row["app_version"].removeprefix("v") != row["app_candidate"].removeprefix("v"))
     if host:
         require(row["package_status"] != "disabled" and row["application_status"] == "disabled"
                 and row["hook_status"] == "disabled" and row["os_status"] == "disabled"

@@ -22,7 +22,7 @@ NAMES = {"100": "current", "101": "seafile", "102": "offline",
          "103": "excluded", "104": "template", "105": "later"}
 
 FAKE = r'''#!/usr/bin/env python3
-import json, os, sys, time
+import json, os, sys, time, subprocess
 from pathlib import Path
 
 root = Path(os.environ["CHECK_FIXTURE"])
@@ -117,6 +117,9 @@ elif kind == "pct":
             if command[0] == "apt-get":
                 apt(vmid, command[1:])
             sys.exit(98)
+        elif command[:7] == ["timeout", "-k", "2", "30", "bash", "-s", "--"]:
+            sys.exit(subprocess.run(["bash", "-s", "--", *command[7:]],
+                                    input=sys.stdin.buffer.read()).returncode)
         elif command[:2] == ["sh", "-c"] and "head -c 8192" in command[2]:
             if vmid == "101":
                 print("present true false")
@@ -232,6 +235,34 @@ class CheckCliTests(unittest.TestCase):
                              for call in self.calls()), 1)
         self.assertEqual(sum(call[0] == "curl" and call[-1].endswith("/ct/trek.sh")
                              for call in self.calls()), 1)
+        self.assert_clean()
+
+    def test_custom_detector_reports_pending_without_community_launcher_or_update(self):
+        directory = self.hooks / "100/detection"
+        directory.mkdir(parents=True)
+        (directory / "installed.sh").write_text("echo 1.2.3\n")
+        (directory / "available.sh").write_text(
+            '[[ "$1" == 1.2.3 ]] || exit 2; echo 1.2.4\n')
+        update = self.hooks / "100/update"
+        update.mkdir()
+        (update / "update.sh").write_text("exit 99\n")
+        with self.config.open("a") as fp:
+            fp.write("UPDATE_LXC_APPLICATION=false\n")
+        result = self.invoke("lxc", "check", "100")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("1.2.3 → 1.2.4", result.stdout)
+        self.assertEqual(self.refreshed(), ["100"])
+        detectors = [call for call in self.guest_execs()
+                     if call[4:11] == ["timeout", "-k", "2", "30", "bash", "-s", "--"]]
+        self.assertEqual([call[11:] for call in detectors], [[], ["1.2.3"]])
+        self.assertFalse(any("head -c 8192" in " ".join(call) for call in self.calls()))
+        self.assert_clean()
+        with self.config.open("a") as fp:
+            fp.write("RUN_HOOKS=false\n")
+        result = self.invoke("lxc", "check", "100")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("No updates available.", result.stdout)
+        self.assertFalse(any("bash" in call and "-s" in call for call in self.guest_execs()))
         self.assert_clean()
 
     def test_explicit_and_automatic_stopped_targets_restore_original_state(self):

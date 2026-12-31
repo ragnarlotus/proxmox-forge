@@ -119,6 +119,12 @@ Pre-update and update hooks run even if both built-in update stages are disabled
 
 A failed hook stops later stages and follows the existing recovery policy. Pre-update or update hooks justify a backup independently; post-update hooks alone do not. Target-specific files are not tracked in Git. See [the hooks guide](../../hooks.d/README.md).
 
+Optional [local application detectors](../../hooks.d/README.md#custom-application-version-detection)
+are read-only and separate from these phases. They report the custom
+application's versions in check/preflight and final results without
+altering update-hook eligibility, backup or rollback policy.
+
+
 ## Health check
 
 The current generic post-update LXC health check verifies that:

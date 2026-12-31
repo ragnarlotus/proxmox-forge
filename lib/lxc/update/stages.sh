@@ -25,9 +25,11 @@ check_update_requirements() {
   [[ -n "$package_manager" ]] || finish_failed requirements 1
   [[ -n "$application_updater" ]] || finish_failed requirements 1
 
-  # Read current version only from a positively identified Community Scripts
-  # updater, with app-specific evidence from installed package/binary metadata.
-  forge_app_begin "$vmid" "$application_updater" "$preflight_app_slug" "$preflight_app_version"
+  # Capture the explicitly configured local app or verified Community Scripts
+  # version before any protected mutation, reusing valid preflight evidence.
+  local detector_hooks_dir=""
+  [[ "${CONFIG[RUN_HOOKS]}" != true ]] || detector_hooks_dir="${CONFIG[HOOKS_DIR]}"
+  forge_app_begin "$vmid" "$application_updater" "$preflight_app_slug" "$preflight_app_version" "$detector_hooks_dir"
 }
 
 run_hook_phase() {
@@ -80,6 +82,7 @@ plan_update_stages() {
 }
 
 execute_update_stages() {
+  local builtin_app_slug=""
   # Capture immediately before the first stage that can change packages.
   # Backup and resource preparation have finished, so their external effects
   # cannot be mistaken for changes made by the built-in update stages.
@@ -106,7 +109,11 @@ execute_update_stages() {
       builtin_unknown=true
     fi
     if [[ "$application_update_planned" == true ]]; then
-      if [[ "${hook_planned[pre-update]}" == true ]]; then
+      if [[ -n "${FORGE_APP_LOCAL_DIR:-}" ]]; then
+        # The reported custom app is not the built-in updater. Keep the
+        # latter's verified identity and own before-state for post-update.
+        read -r builtin_app_slug builtin_app_before <<< "$(forge_app_begin "$vmid" "$application_updater"; printf '%s %s\n' "${FORGE_APP_SLUG:--}" "$FORGE_APP_BEFORE")"
+      elif [[ "${hook_planned[pre-update]}" == true ]]; then
         builtin_app_before="$(forge_app_begin "$vmid" "$application_updater"; printf '%s\n' "$FORGE_APP_BEFORE")"
       else
         builtin_app_before="$FORGE_APP_BEFORE"
@@ -181,7 +188,7 @@ execute_update_stages() {
       esac
     fi
     if [[ "$application_update_planned" == true ]]; then
-      forge_app_builtin_changed "$vmid" "$builtin_app_before" "$log_file"
+      forge_app_builtin_changed "$vmid" "$builtin_app_before" "$log_file" "${builtin_app_slug:-}"
       case $? in
         0) builtin_changed=true ;;
         1) ;;
