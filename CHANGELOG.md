@@ -11,6 +11,7 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 
 ### Changed
 
+- Discover Node.js application versions and advisory npm candidates from literal global registry targets and verified installed metadata (DET05). Read source-project manifests without executing builds; preserve release-marker precedence and do not infer application updates from project dependency upgrades.
 - Discover Python distribution versions and advisory candidates from literal pip/uv update targets and verified guest environments (DET04). Reuse installed metadata, query package-manager outdated evidence without installing or upgrading, and retain unknown for unresolved constraints, sources or maintenance.
 - Discover Git release-based application updates from literal updater and checkout evidence (DET03), replacing the WireGuard/WGDashboard-specific adapter. Verify exact release tag commits and reject conflicting Community Scripts marker identities; unverified delegated maintenance remains indeterminate.
 - Identify APT application packages and candidates from verified updater and installed-package evidence (DET02), without Plex, Audiobookshelf or Debian-specific detectors. Reuse strict APT indexes and simulate the applicable package operation; unsupported maintenance/migration logic remains indeterminate.

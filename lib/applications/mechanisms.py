@@ -13,6 +13,7 @@ import shlex
 
 from apt_packages import AptEvidence, identify_apt
 import git_releases
+import node_packages
 import python_packages
 from legacy import LEGACY_APT_REQUIRED, REVIEWED_BODIES, function_body
 
@@ -102,6 +103,7 @@ class DefinitionEvidence:
     apt: AptEvidence
     git: git_releases.GitEvidence
     python: python_packages.PythonEvidence
+    node: node_packages.NodeEvidence
     primary_marker: str | None
     installed_marker: str | None
     unsupported: bool
@@ -124,10 +126,12 @@ def identify(slug, script):
                                          if not line.lstrip().startswith("#")) == 1
     checks, unsupported = release_checks(script, recognized_git=recognized_git)
     python = python_packages.identify(slug, script, body, has_release_guards=bool(checks))
+    node = node_packages.identify(slug, script, body)
     apt = identify_apt(slug, body, checks)
     debian = git_releases.debian_body(script, body)
     debian_apt = identify_apt(slug, debian, checks)
-    unsupported = unsupported or python.detected or (git.detected and not git.complete) or bool(ambiguous_markers(checks))
+    unsupported = (unsupported or python.detected or node.detected or
+                   (git.detected and not git.complete) or bool(ambiguous_markers(checks)))
     unsupported = unsupported or (legacy is None and apt.detected and bool(checks))
     primary = primary_marker(slug, checks, unsupported)
     installed = primary
@@ -137,6 +141,6 @@ def identify(slug, script):
         installed = slug
 
     matches = legacy is not None and body == REVIEWED_BODIES[legacy]
-    return DefinitionEvidence(tuple(checks), apt, git, python, primary, installed, unsupported,
+    return DefinitionEvidence(tuple(checks), apt, git, python, node, primary, installed, unsupported,
                               legacy, matches, LEGACY_APT_REQUIRED[legacy]
                               if legacy is not None else apt.detected or debian_apt.detected)
