@@ -44,11 +44,8 @@ definition_available=false
 if definition="$(forge_app_definition "$slug" 2>/dev/null)"; then
   definition_available=true
 fi
-apt_requirement_rc=unchecked
 if [[ "$package_status" == unchecked ]]; then
-  python3 "$script_dir/releases.py" --requires-apt "$slug" 200>&- <<< "$definition"
-  apt_requirement_rc=$?
-  if [[ "$apt_requirement_rc" == 0 ]]; then
+  if python3 "$script_dir/releases.py" --requires-apt "$slug" 200>&- <<< "$definition"; then
     apt_metadata="$(bash "$script_dir/../apt/availability.sh" "$vmid")"
     case $? in
       0) package_status=0 ;;
@@ -85,23 +82,11 @@ if [[ "$rc" == 2 || ( "$mode" == report && "$rc" == 0 && -z "$candidate" ) ]]; t
     case "$fallback_rc" in
       0) rc=0; candidate="$fallback_candidate" ;;
       1)
-        # Matching detector versions settle the advisory comparison even
-        # when independent updater or APT prerequisites are unresolved.
-        # Never use that report decision to relax the protected gate.
+        # Detector equality is evidence about the application's version,
+        # not proof that the built-in updater has no work. Only the generic
+        # preflight probe can establish a protected no-op.
         if [[ "$rc" == 2 && "$mode" == report ]]; then
           rc=1
-        elif [[ "$rc" == 2 && "$definition_available" == true ]]; then
-          if [[ "$package_status" == 1 ]]; then
-            rc=1
-          else
-            # Preserve unresolved application APT prerequisites, but do
-            # not conflate independent package and application evidence.
-            if [[ "$apt_requirement_rc" == unchecked ]]; then
-              python3 "$script_dir/releases.py" --requires-apt "$slug" 200>&- <<< "$definition"
-              apt_requirement_rc=$?
-            fi
-            [[ "$apt_requirement_rc" != 1 ]] || rc=1
-          fi
         fi
         ;;
     esac

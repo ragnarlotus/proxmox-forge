@@ -110,14 +110,16 @@ printf '%s\\n' "$RELEASE"
         self.assert_unknown(self.detect("pihole", replacements=paths, VERSION="v6.6-2-gabcdef"))
 
     @unittest.skipUnless(shutil.which("jq") and shutil.which("dpkg"), "Pi-hole uses jq and Debian version comparison")
-    def test_pihole_available_only_newer_verified_core(self):
+    def test_pihole_available_compares_verified_core(self):
         paths = self.pihole_guest()
         def release(tag, **extra):
             return json.dumps({"tag_name": tag, "draft": False, "prerelease": False, **extra})
         def observe(data, **env):
             return self.detect("pihole", "available", "v6.6", replacements=paths, RELEASE=data, **env)
         self.assert_version(observe(release("v6.10")), "v6.10")
-        for data in (release("v6.6"), release("v6.5"), release("v7.0", prerelease=True),
+        current = observe(release("v6.6"))
+        self.assertEqual((current.returncode, current.stdout), (1, "v6.6\n"))
+        for data in (release("v6.5"), release("v7.0", prerelease=True),
                      release("v7.0", draft=True), release("v7.0-beta"), "invalid json"):
             self.assert_unknown(observe(data))
         self.assert_unknown(observe(release("v7.0"), BRANCH="development"))

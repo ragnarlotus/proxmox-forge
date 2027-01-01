@@ -191,26 +191,35 @@ fi
         self.assertEqual(result.stdout.strip(), "pending app_slug=sample app_version=1.0")
         self.assertEqual(self.detector_args(), [])
 
-    def test_current_requires_matching_version_and_complete_evidence(self):
+    def test_matching_fallback_is_current_for_report_not_protected_gate(self):
         self.script("available", 'printf "%s\\n" "$1"; exit 1\n')
         result = self.gate()
-        self.assertEqual(result.stdout.strip(), "current app_slug=sample app_version=1.0")
+        self.assertEqual(result.stdout.strip(), "unknown app_slug=sample app_version=1.0")
+        result = self.probe()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.strip(), "app_slug=sample app_version=1.0")
         result = self.probe(TEST_OFFLINE="1")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertEqual(self.gate(TEST_OFFLINE="1").stdout.strip(),
                          "unknown app_slug=sample app_version=1.0")
         apt_definition = "function update_script() {\n  apt-get update\n  apt-get upgrade -y\n}\n"
-        for package in ("2", "0"):
-            # Independent package evidence does not hide a verified app no-op.
+        for package in ("1", "2", "0"):
+            # Independent package evidence does not hide verified version equality.
             result = self.probe(package=package)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             # The report can confirm equal application versions even when
-            # APT evidence is unknown or pending; preflight must not skip.
+            # APT evidence is current, unknown or pending; preflight must not skip.
             definition = apt_definition + self.env["TEST_DEFINITION"]
             result = self.probe(package=package, TEST_DEFINITION=definition)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-            gate = self.probe("availability", package=package, TEST_DEFINITION=definition)
-            self.assertEqual(gate.returncode, 2, gate.stdout + gate.stderr)
+            for actual_definition in (definition, self.env["TEST_DEFINITION"]):
+                gate = self.probe("availability", package=package, TEST_DEFINITION=actual_definition)
+                self.assertEqual(gate.returncode, 2, gate.stdout + gate.stderr)
+        # A known generic no-op remains valid without consulting the fallback.
+        gate = self.probe("availability", package="1", TEST_DEFINITION=PRIMARY,
+                          TEST_MARKER_SAMPLE="1.0", TEST_REMOTE_SAMPLE="1.0")
+        self.assertEqual(gate.returncode, 1, gate.stdout + gate.stderr)
+        self.assertEqual(self.detector_args(), [])
         for body in ('printf "2.0\\n"; exit 1\n', 'exit 1\n',
                      'printf "v1.0\\n"\n', 'printf "2.0\\nextra\\n"\n',
                      'printf "2.0\\n"; exit 124\n'):

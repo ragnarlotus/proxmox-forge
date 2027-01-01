@@ -66,11 +66,15 @@ does not override explicit local identity, known generic installed
 versions or established generic candidates. The installed fallback is
 shared by preflight, check and fresh final results. The available
 fallback can fill unknown availability or a missing primary candidate in
-a pending report. A matching fallback release settles the advisory version comparison
-even when canonical definition or APT prerequisite evidence is unavailable.
-It cannot cancel confirmed pending work or relax the original protected
-preflight prerequisites. No additional updater execution, configuration
-or result model is introduced.
+a pending report. A matching fallback release settles the advisory version
+comparison even when canonical definition or APT prerequisite evidence
+is unavailable.
+The fallback compares application versions only; it cannot cancel
+confirmed pending work or convert an indeterminate protected preflight
+into a confirmed updater no-op. The generic preflight probe retains that
+decision. The local detector contract and update-hook policy are
+unchanged. No additional updater execution, configuration or result model
+is introduced.
 
 ## Generic APT applications (DET02)
 
