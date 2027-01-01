@@ -11,6 +11,7 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 
 ### Changed
 
+- Remove remaining hardcoded application probes and reviewed updater snapshots (DET06). Move necessary Caddy, Vaultwarden, Immich and Pi-hole evidence to the isolated fallback library, preserve generic Docmost discovery, and avoid Pi-hole cache-writing version checks. Core-only evidence cannot establish a complete Pi-hole no-op.
 - Discover Node.js application versions and advisory npm candidates from literal global registry targets and verified installed metadata (DET05). Read source-project manifests without executing builds; preserve release-marker precedence and do not infer application updates from project dependency upgrades.
 - Discover Python distribution versions and advisory candidates from literal pip/uv update targets and verified guest environments (DET04). Reuse installed metadata, query package-manager outdated evidence without installing or upgrading, and retain unknown for unresolved constraints, sources or maintenance.
 - Discover Git release-based application updates from literal updater and checkout evidence (DET03), replacing the WireGuard/WGDashboard-specific adapter. Verify exact release tag commits and reject conflicting Community Scripts marker identities; unverified delegated maintenance remains indeterminate.

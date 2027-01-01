@@ -3,7 +3,6 @@
 
 Pure read-only interpretation shared by availability and installed-version
 observations. Literal release guards are evidence, not commands to execute.
-Legacy reviewed adapters are transitional and must not grow.
 """
 from collections import Counter
 from dataclasses import dataclass
@@ -15,7 +14,7 @@ from apt_packages import AptEvidence, identify_apt
 import git_releases
 import node_packages
 import python_packages
-from legacy import LEGACY_APT_REQUIRED, REVIEWED_BODIES, function_body
+from definition_shell import function_body
 
 
 VERSION = re.compile(r"v?[0-9][A-Za-z0-9._+~-]{0,127}\Z")
@@ -107,19 +106,15 @@ class DefinitionEvidence:
     primary_marker: str | None
     installed_marker: str | None
     unsupported: bool
-    legacy_adapter: str | None
-    legacy_matches: bool
     requires_apt: bool
 
 
 def identify(slug, script):
     """Describe only the mechanisms supported by the supplied definition.
 
-    A legacy adapter with a changed body remains unknown for availability.
     Preserve the old marker convention for definitions without release
     guards, but not when an unhandled mechanism makes that identity unsafe.
     """
-    legacy = slug if slug in LEGACY_APT_REQUIRED else None
     body = function_body(script, "update_script")
     git = git_releases.identify(script, body)
     recognized_git = git.complete and sum(len(GIT_PULL.findall(line)) for line in script.splitlines()
@@ -132,15 +127,13 @@ def identify(slug, script):
     debian_apt = identify_apt(slug, debian, checks)
     unsupported = (unsupported or python.detected or node.detected or
                    (git.detected and not git.complete) or bool(ambiguous_markers(checks)))
-    unsupported = unsupported or (legacy is None and apt.detected and bool(checks))
+    unsupported = unsupported or (apt.detected and bool(checks))
     primary = primary_marker(slug, checks, unsupported)
     installed = primary
-    if (legacy is not None or not apt.detected) and not git.detected and not checks and not unsupported and not any(
+    if not apt.detected and not git.detected and not checks and not unsupported and not any(
             "check_for_gh_release" in line for line in script.splitlines()
             if not line.lstrip().startswith("#")):
         installed = slug
 
-    matches = legacy is not None and body == REVIEWED_BODIES[legacy]
     return DefinitionEvidence(tuple(checks), apt, git, python, node, primary, installed, unsupported,
-                              legacy, matches, LEGACY_APT_REQUIRED[legacy]
-                              if legacy is not None else apt.detected or debian_apt.detected)
+                              apt.detected or debian_apt.detected)

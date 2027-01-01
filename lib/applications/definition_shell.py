@@ -38,3 +38,12 @@ def code_lines(body):
                 return []
             lines.append(line)
     return [] if delimiter is not None or continuation else lines
+
+
+def function_body(script, name):
+    matches = re.findall(r"^(?:function )?" + re.escape(name) +
+                         r"\(\) \{\n(.*?)^\}", script, re.M | re.S)
+    if len(matches) != 1:
+        return None
+    return "\n".join(line.strip() for line in matches[0].splitlines()
+                     if line.strip() and not line.lstrip().startswith("#"))

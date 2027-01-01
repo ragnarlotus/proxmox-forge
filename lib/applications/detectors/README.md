@@ -27,7 +27,7 @@ Discovery precedence:
 
 1. Enabled explicit local detectors select the administrator's application
    identity completely; the library is not consulted for that identity.
-2. Verified generic and transitional built-in evidence is preferred.
+2. Verified generic evidence is preferred.
    `installed.sh` fills only a missing installed version, including during
    fresh final or recovered-state observation.
 3. `available.sh` receives the best verified installed version (or `-`).
@@ -54,3 +54,21 @@ configuration, update metadata on disk, install dependencies, or commit
 host-local paths, credentials or VMIDs. Prefer an existing generic
 mechanism when one suffices. New or changed library scripts ship through
 the ordinary Forge PR, review and self-update workflow.
+
+
+## Included fallbacks
+
+| Community Scripts slug | Installed evidence | Available evidence |
+| --- | --- | --- |
+| `caddy` | Version reported by the installed Caddy executable, if the delegated updater does not identify a package. | Generic discovery only. |
+| `vaultwarden` | Main version from the supported executable paths; reject conflicting installations. | Generic discovery only. |
+| `immich` | Installed application manifest in the older source layout; reject an explicitly pending deployment. | Generic discovery only. |
+| `pihole` | Exact stable version tag of the official Core checkout. | A newer stable Core release for the verified default branch. |
+
+Pi-hole's version command can refresh its on-disk cache, so neither
+detector calls it or its update checker. A matching Core release alone
+cannot rule out Web, FTL or maintenance updates. In that case availability
+remains indeterminate; the protected updater is not skipped. Web/FTL-only
+updates do not yield a misleading Core candidate. Docmost is covered by
+generic release-marker and source-project manifest detection and does not
+need a separate detector.

@@ -67,9 +67,6 @@ class ApplicationVersionTests(unittest.TestCase):
             '    print(value)\n'
             'elif kind=="dpkg-query":\n'
             '    print(os.environ.get("APP_TEST_OUTPUT","ii \t1.0"))\n'
-            'elif kind in ("caddy","/usr/local/bin/pihole","node") or '
-            '(kind in ("/opt/vaultwarden/bin/vaultwarden","/usr/bin/vaultwarden")):\n'
-            '    print(os.environ.get("APP_TEST_OUTPUT",""))\n'
             'else:\n'
             '    sys.exit(91)\n', encoding="utf-8",
         )
@@ -102,11 +99,10 @@ class ApplicationVersionTests(unittest.TestCase):
         )
 
     def test_preflight_observation_avoids_duplicate_installed_probes(self):
-        # Unexpected reads make the helper fail visibly. A native probe is
-        # already the preferred evidence, while a generic release marker is
-        # sufficient when there is no native version adapter.
+        # Unexpected reads make the helper fail visibly. A verified generic
+        # observation takes precedence over the library.
         native = self.run_bash(
-            'forge_app_probe() { echo unexpected >&2; return 1; }; '
+            'forge_app_detector_installed() { echo unexpected >&2; return 1; }; '
             'forge_app_marker_version() { echo unexpected >&2; return 1; }; '
             'forge_app_read_version 101 pihole probe v6.6')
         self.assertEqual(native.returncode, 0, native.stderr)
@@ -124,19 +120,20 @@ class ApplicationVersionTests(unittest.TestCase):
         self.assertNotEqual(missing.returncode, 0)
         self.assertEqual(missing.stderr, "")
         preferred = self.run_bash(
-            'forge_app_read_version 101 caddy marker v1.0',
-            APP_TEST_OUTPUT="v2.0")
-        self.assertEqual(preferred.stdout.strip(), "v2.0")
+            'forge_app_detector_installed() { echo unexpected >&2; return 1; }; '
+            'forge_app_read_version 101 caddy marker v1.0')
+        self.assertEqual(preferred.stdout.strip(), "v1.0")
+        self.assertEqual(preferred.stderr, "")
 
     def test_planned_version_replaces_initial_probe_but_not_final_observation(self):
         result = self.run_bash(
             'forge_app_detect_slug() { echo unexpected >&2; return 1; }; '
-            'forge_app_begin 101 /usr/bin/update caddy v1.2.3; '
+            'forge_app_begin 101 /usr/bin/update trek v1.2.3; '
             'forge_app_finalize 101; '
             'printf "%s|%s|%s\\n" "$FORGE_APP_SLUG" "$FORGE_APP_BEFORE" "$FORGE_APP_AFTER"',
-            APP_TEST_OUTPUT="v1.2.4")
+            APP_TEST_MARKER_VERSION="v1.2.4")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "caddy|v1.2.3|v1.2.4")
+        self.assertEqual(result.stdout.strip(), "trek|v1.2.3|v1.2.4")
         self.assertEqual(result.stderr, "")
         unrelated = self.run_bash(
             'forge_app_begin 101 /usr/local/bin/other caddy v1.2.3; '
@@ -148,11 +145,12 @@ class ApplicationVersionTests(unittest.TestCase):
         for version, expected in (("v1.2.3", 1), ("v1.2.4", 0), ("", 2)):
             with self.subTest(version=version):
                 result = self.run_bash(
-                    'FORGE_APP_SLUG=caddy; FORGE_APP_BEFORE=v1.2.3; '
+                    'forge_app_definition() { return 1; }; '
+                    'FORGE_APP_SLUG=trek; FORGE_APP_BEFORE=v1.2.3; '
                     'forge_app_builtin_changed 101 v1.2.3 ""; rc=$?; '
                     '[[ "$FORGE_APP_FINISHED" == false && "$FORGE_APP_AFTER" == "-" && '
                     '"$FORGE_APP_BEFORE" == v1.2.3 ]] || exit 99; exit "$rc"',
-                    APP_TEST_OUTPUT=version, APP_TEST_CURL_CALLS=str(log))
+                    APP_TEST_MARKER_VERSION=version, APP_TEST_CURL_CALLS=str(log))
                 self.assertEqual(result.returncode, expected, result.stderr)
                 self.assertFalse(log.exists())
 
@@ -333,100 +331,47 @@ class ApplicationVersionTests(unittest.TestCase):
             APP_TEST_CURL_CALLS=str(calls),
         )
         unchanged = self.run_bash(
+            'forge_app_read_version() { printf "%s\\n" "$APP_TEST_OUTPUT"; }; '
             'forge_app_begin 101 /usr/bin/update; forge_app_finalize 101 '
             '"" true; printf "%s|%s\n" "$FORGE_APP_BEFORE" "$FORGE_APP_REPOSITORY"',
-            APP_TEST_OUTPUT="Core version is v6.4.3", **base,
+            APP_TEST_OUTPUT="v6.4.3", **base,
         )
         self.assertEqual(unchanged.stdout.strip(), "v6.4.3|-")
         self.assertFalse(calls.exists())
 
         before_only = self.run_bash(
+            'forge_app_read_version() { printf "%s\\n" "$APP_TEST_OUTPUT"; }; '
             'forge_app_begin 101 /usr/bin/update; '
             'printf "%s|%s\n" "$FORGE_APP_BEFORE" "$FORGE_APP_REPOSITORY"',
-            APP_TEST_OUTPUT="Core version is v6.4.3", **base,
+            APP_TEST_OUTPUT="v6.4.3", **base,
         )
         self.assertEqual(before_only.stdout.strip(), "v6.4.3|-")
         self.assertFalse(calls.exists())
 
         changed = self.run_bash(
+            'forge_app_read_version() { printf "%s\\n" "$APP_TEST_OUTPUT"; }; '
             'forge_app_begin 101 /usr/bin/update; '
             'APP_TEST_OUTPUT="$APP_TEST_AFTER"; export APP_TEST_OUTPUT; '
             'forge_app_finalize 101 "" true; '
             'printf "%s|%s\n" "$FORGE_APP_AFTER" "$FORGE_APP_REPOSITORY"',
-            APP_TEST_OUTPUT="Core version is v6.4.3",
-            APP_TEST_AFTER="Core version is v6.5.0", **base,
+            APP_TEST_OUTPUT="v6.4.3",
+            APP_TEST_AFTER="v6.5.0", **base,
         )
         self.assertEqual(changed.returncode, 0, changed.stderr)
         self.assertEqual(changed.stdout.strip(), "v6.5.0|https://pi-hole.net/")
         self.assertEqual(len(calls.read_text().splitlines()), 1)
 
         failed = self.run_bash(
+            'forge_app_read_version() { printf "%s\\n" "$APP_TEST_OUTPUT"; }; '
             'forge_app_begin 101 /usr/bin/update; '
             'APP_TEST_OUTPUT="$APP_TEST_AFTER"; export APP_TEST_OUTPUT; '
             'forge_app_finalize 101; '
             'printf "%s|%s\n" "$FORGE_APP_AFTER" "$FORGE_APP_REPOSITORY"',
-            APP_TEST_OUTPUT="Core version is v6.4.3",
-            APP_TEST_AFTER="Core version is v6.5.0", **base,
+            APP_TEST_OUTPUT="v6.4.3",
+            APP_TEST_AFTER="v6.5.0", **base,
         )
         self.assertEqual(failed.stdout.strip(), "v6.5.0|-")
         self.assertEqual(len(calls.read_text().splitlines()), 1)
-
-    def test_supported_app_probes(self):
-        for slug, output, expected in [
-            ("caddy", "v2.11.4 h1:sum", "v2.11.4"),
-            ("pihole", "Core version is v6.4.3 (Latest: v6.4.3)\n"
-                       "Web version is v6.6 (Latest: v6.6)\n"
-                       "FTL version is v6.7.1 (Latest: v6.7.1)", "v6.4.3"),
-            ("vaultwarden", "vaultwarden 1.35.0", "1.35.0"),
-            ("vaultwarden", "Vaultwarden 1.37.4\nWeb-Vault Version file missing", "1.37.4"),
-            ("docmost", "0.26.2", "0.26.2"),
-            ("immich", "v3.3.0", "v3.3.0"),
-        ]:
-            with self.subTest(slug=slug):
-                r = self.run_bash(f"forge_app_probe 101 {slug}",
-                                  APP_TEST_OUTPUT=output)
-                self.assertEqual(r.returncode, 0, r.stderr)
-                self.assertEqual(r.stdout.strip(), expected)
-
-    def test_unknown_or_unparseable_probes_do_not_invent_versions(self):
-        for slug, value in [
-            ("otherapp", "1.2.3"), ("caddy", "caddy unknown"),
-            ("vaultwarden", "noise"), ("immich", "not a version"),
-            ("pihole", "FTL version is v6.2"),
-            ("vaultwarden", "Web-Vault Version file missing"),
-            ("vaultwarden", "Vaultwarden not-installed\nWeb-Vault Version file missing"),
-            ("vaultwarden", "Vaultwarden 1.37.4 invalid text"),
-        ]:
-            with self.subTest(slug=slug, output=value):
-                r = self.run_bash(f"forge_app_probe 101 {slug}", APP_TEST_OUTPUT=value)
-                self.assertNotEqual(r.returncode, 0)
-
-    def test_live_pihole_and_vaultwarden_outputs_have_verified_versions(self):
-        # The two actual outputs reported by CT 101 and CT 107 in October 2026.
-        for slug, raw, expected in [
-            (
-                "pihole",
-                "Core version is v6.4.3 (Latest: v6.4.3)\n"
-                "Web version is v6.6 (Latest: v6.6)\n"
-                "FTL version is v6.7.1 (Latest: v6.7.1)",
-                "v6.4.3",
-            ),
-            (
-                "vaultwarden",
-                "Vaultwarden 1.37.4\nWeb-Vault Version file missing",
-                "1.37.4",
-            ),
-        ]:
-            with self.subTest(slug=slug):
-                result = self.run_bash(
-                    f'forge_app_begin 101 /usr/bin/update; '
-                    'forge_app_finalize 101; '
-                    'printf "%s|%s\\n" "$FORGE_APP_BEFORE" "$FORGE_APP_AFTER"',
-                    APP_TEST_LAUNCHER=generated_launcher(slug),
-                    APP_TEST_OUTPUT=raw,
-                )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(result.stdout.strip(), f"{expected}|{expected}")
 
     def test_before_after_updated_unchanged_and_rollback(self):
         for before, after in [("ii \texample-server\t2.2.0", "ii \texample-server\t2.2.1"),
@@ -568,8 +513,8 @@ class ApplicationVersionTests(unittest.TestCase):
         handoff = self.base / "repo-record"
         result = self.run_bash(
             'forge_app_begin 101 /usr/bin/update; forge_app_finalize 101',
-            APP_TEST_LAUNCHER=generated_launcher("pihole"),
-            APP_TEST_OUTPUT="Core version is v6.4.3",
+            APP_TEST_LAUNCHER=generated_launcher("trek"),
+            APP_TEST_MARKER_VERSION="v6.4.3",
             FORGE_RESULTS_AGGREGATE="bulk",
             FORGE_APP_RESULT_FILE=str(handoff),
         )

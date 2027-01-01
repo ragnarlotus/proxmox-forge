@@ -98,59 +98,6 @@ def guest(vmid, *args, timeout=30):
     return command(["pct", "exec", vmid, "--", *args], timeout).strip()
 
 
-def pihole_state(vmid, observation=None, candidate=None):
-    # Pi-hole's own updatechecker refreshes version metadata only. Do not run
-    # pihole -up --check-only: its update script can install dependencies first.
-    # Require a fresh cache with all three stable branches and version pairs.
-    output = guest(vmid, "sh", "-c",
-                   'before=$(stat -c "%i:%y" /etc/pihole/versions 2>/dev/null || :); '
-                   '/usr/local/bin/pihole updatechecker >&2 && '
-                   'after=$(stat -c "%i:%y" /etc/pihole/versions) && '
-                   '[ "$before" != "$after" ] && cat /etc/pihole/versions',
-                   timeout=120)
-    fields = {}
-    for line in output.splitlines():
-        if "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        if key in fields:
-            return UNKNOWN
-        fields[key] = value
-    if observation is not None and VERSION.fullmatch(fields.get("CORE_VERSION", "")):
-        observation.update(kind="probe", version=fields["CORE_VERSION"])
-    states = []
-    for component in ("CORE", "WEB", "FTL"):
-        if fields.get(component + "_BRANCH") != "master":
-            states.append(UNKNOWN)
-            continue
-        local = fields.get(component + "_VERSION", "")
-        remote = fields.get("GITHUB_" + component + "_VERSION", "")
-        if not VERSION.fullmatch(local) or not VERSION.fullmatch(remote):
-            states.append(UNKNOWN)
-        else:
-            states.append(CURRENT if clean(local) == clean(remote) else PENDING)
-            if component == "CORE" and candidate is not None and clean(local) != clean(remote):
-                candidate["version"] = remote
-    return combine(states)
-
-
-def combine(states):
-    if PENDING in states:
-        return PENDING
-    return UNKNOWN if UNKNOWN in states else CURRENT
-
-
-def inspect_reviewed(vmid, evidence, observation=None, candidate=None):
-    slug = evidence.legacy_adapter
-    if slug is None:
-        return None
-    if not evidence.legacy_matches:
-        return UNKNOWN
-    if slug == "pihole":
-        return pihole_state(vmid, observation, candidate)
-    return UNKNOWN
-
-
 def primary_python(evidence):
     # A primary marker or another verified application identity takes
     # precedence. Python dependencies must not overwrite those versions.
@@ -167,9 +114,6 @@ def primary_node(evidence):
 
 def inspect(vmid, slug, package_status=None, observation=None, *, script, candidate=None):
     evidence = identify(slug, script)
-    reviewed = inspect_reviewed(vmid, evidence, observation, candidate)
-    if reviewed is not None:
-        return reviewed
     checks, unknown = evidence.release_guards, evidence.unsupported
     python_primary = primary_python(evidence)
     node_primary = primary_node(evidence)
@@ -278,19 +222,19 @@ def inspect(vmid, slug, package_status=None, observation=None, *, script, candid
 def installed_version(vmid, slug, script):
     """Observe the same installed-version source without checking releases."""
     evidence = identify(slug, script)
-    if evidence.legacy_adapter is None and primary_python(evidence):
+    if primary_python(evidence):
         observed = {}
         python_packages.observe(vmid, evidence.python, observed, None, guest, version_only=True)
         version = observed.get("version", "")
-    elif evidence.legacy_adapter is None and primary_node(evidence):
+    elif primary_node(evidence):
         observed = {}
         node_packages.observe(vmid, evidence.node, observed, None, guest, version_only=True)
         version = observed.get("version", "")
-    elif evidence.legacy_adapter is None and evidence.git.detected and not evidence.release_guards:
+    elif evidence.git.detected and not evidence.release_guards:
         observed = {}
         git_releases.observe(vmid, evidence.git, observed, None, guest, latest, version_only=True)
         version = observed.get("version", "")
-    elif evidence.legacy_adapter is None and evidence.apt.detected and not evidence.release_guards:
+    elif evidence.apt.detected and not evidence.release_guards:
         _, version, _ = apt_packages.installed_version(vmid, evidence.apt, guest)
     else:
         name = evidence.installed_marker
@@ -312,8 +256,7 @@ def main():
         if not re.fullmatch(r"[a-z0-9_-]+", slug):
             return UNKNOWN
         script = sys.stdin.read(1048578)
-        # Empty input carries no generic release or APT proof. Only the
-        # remaining mixed legacy adapters retain their prior prerequisites.
+        # Empty input carries no generic release or APT proof.
         if len(script) > 1048577:
             return UNKNOWN
         return PENDING if identify(slug, script).requires_apt else CURRENT
