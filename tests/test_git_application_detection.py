@@ -180,12 +180,39 @@ class GitMechanismTests(unittest.TestCase):
                 latest.assert_not_called()
                 self.assertFalse(any("ls-remote" in call.args for call in guest.call_args_list))
 
-    def test_origin_mismatch_and_failed_remote_are_not_current(self):
-        for origin in ("https://github.com/org/other.git", "ext::untrusted", "https://github.com/org/project.git\nextra"):
-            with patch.object(releases, "guest", side_effect=lambda vmid, *args, **kw: responses(args, origin=origin)) as guest:
-                with self.assertRaises(ValueError):
-                    releases.inspect("111", "sample", script=DIRECT)
-                self.assertFalse(any("ls-remote" in call.args for call in guest.call_args_list))
+    def test_report_matching_untagged_head_with_different_origin(self):
+        for origin in ("https://github.com/old-owner/project.git",
+                       "https://github.com/org/other.git", "ext::untrusted", ""):
+            with self.subTest(origin=origin):
+                state, observed, candidate, guest, _ = self.observe(
+                    DELEGATED, report=True, head=NEW, tags="", origin=origin)
+                self.assertEqual((state, observed["version"], candidate),
+                                 (releases.CURRENT, "v2.0", {}))
+                self.assertFalse(any("get-url" in call.args for call in guest.call_args_list))
+                remote, = [call for call in guest.call_args_list if "ls-remote" in call.args]
+                self.assertIn("https://github.com/org/project.git", remote.args)
+                state, observed, candidate, _, _ = self.observe(
+                    DELEGATED, head=NEW, tags="", origin=origin)
+                self.assertEqual((state, observed["version"], candidate),
+                                 (releases.UNKNOWN, "v2.0", {}))
+
+    def test_different_origin_requires_remote_commit_evidence(self):
+        origin = "https://github.com/old-owner/project.git"
+        state, observed, candidate, _, _ = self.observe(
+            DELEGATED, report=True, head=OLD, tags="v1.0", origin=origin)
+        self.assertEqual((state, observed["version"], candidate),
+                         (releases.PENDING, "v1.0", {"version": "v2.0"}))
+        for tags in ("", "v1.0", "v2.0"):
+            state, observed, candidate, _, _ = self.observe(
+                DELEGATED, report=True, head="d" * 40, tags=tags, origin=origin)
+            self.assertEqual((state, observed["version"], candidate),
+                             (releases.UNKNOWN, "-", {}))
+        with patch.object(releases, "guest", side_effect=lambda vmid, *args, **kw: responses(args, origin=origin)), \
+                patch.object(releases, "latest") as latest:
+            self.assertEqual(releases.installed_version("111", "independent-name", DELEGATED), "v1.0")
+            latest.assert_not_called()
+
+    def test_failed_or_ambiguous_remote_references_are_not_current(self):
         target = git_releases.GitTarget("/opt/example", "org/project", "v2.0")
         for bad in (f"{NEW}\trefs/tags/v2.0^{{}}", f"{NEW}\trefs/tags/v2.0\n{OLD}\trefs/tags/v2.0",
                     f"{NEW}\trefs/tags/v2.0\n{NEW}\trefs/heads/v2.0", "invalid"):
