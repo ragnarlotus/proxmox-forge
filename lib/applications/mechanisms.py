@@ -54,12 +54,13 @@ def literal_pin(token, preceding, all_lines):
 
 
 def release_checks(script, *, recognized_git=False):
+    """Return literal guards, unresolved release selectors and other update operations."""
     lines = [line for line in script.splitlines()
              if line.strip() and not line.lstrip().startswith("#")]
     checks = []
-    unknown = any(OTHER.search(line) or (not recognized_git and GIT_PULL.search(line))
-                  or UV_TOOL_UPDATE.search(line)
-                  or "GH_INCLUDE_PRERELEASE" in line for line in lines)
+    unknown = any(OTHER.search(line) or "GH_INCLUDE_PRERELEASE" in line for line in lines)
+    other = any((not recognized_git and GIT_PULL.search(line)) or UV_TOOL_UPDATE.search(line)
+                for line in lines)
     for index, line in enumerate(lines):
         if "check_for_gh_release" not in line:
             continue
@@ -78,7 +79,7 @@ def release_checks(script, *, recognized_git=False):
             checks.append(ReleaseGuard(args[0].lower().replace(" ", ""), args[1], pin, prefix))
         except ValueError:
             unknown = True
-    return list(dict.fromkeys(checks)), unknown
+    return list(dict.fromkeys(checks)), unknown, other
 
 
 def ambiguous_markers(checks):
@@ -106,6 +107,7 @@ class DefinitionEvidence:
     primary_marker: str | None
     installed_marker: str | None
     unsupported: bool
+    release_unsupported: bool
     requires_apt: bool
 
 
@@ -119,14 +121,15 @@ def identify(slug, script):
     git = git_releases.identify(script, body)
     recognized_git = git.complete and sum(len(GIT_PULL.findall(line)) for line in script.splitlines()
                                          if not line.lstrip().startswith("#")) == 1
-    checks, unsupported = release_checks(script, recognized_git=recognized_git)
+    checks, release_unsupported, other = release_checks(script, recognized_git=recognized_git)
     python = python_packages.identify(slug, script, body, has_release_guards=bool(checks))
     node = node_packages.identify(slug, script, body)
     apt = identify_apt(slug, body, checks)
     debian = git_releases.debian_body(script, body)
     debian_apt = identify_apt(slug, debian, checks)
-    unsupported = (unsupported or python.detected or node.detected or
-                   (git.detected and not git.complete) or bool(ambiguous_markers(checks)))
+    release_unsupported = release_unsupported or bool(ambiguous_markers(checks))
+    unsupported = (release_unsupported or other or python.detected or node.detected or
+                   (git.detected and not git.complete))
     unsupported = unsupported or (apt.detected and bool(checks))
     primary = primary_marker(slug, checks, unsupported)
     installed = primary
@@ -136,4 +139,4 @@ def identify(slug, script):
         installed = slug
 
     return DefinitionEvidence(tuple(checks), apt, git, python, node, primary, installed, unsupported,
-                              apt.detected or debian_apt.detected)
+                              release_unsupported, apt.detected or debian_apt.detected)

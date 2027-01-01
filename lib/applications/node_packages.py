@@ -243,14 +243,14 @@ def project_version(vmid, evidence, guest):
     return matches[0] if len(matches) == 1 else ""
 
 
-def observe(vmid, evidence, observation, candidate, guest, *, version_only=False):
+def observe(vmid, evidence, observation, candidate, guest, *, version_only=False, report=False):
     if observation is not None:
         observation.update(kind="probe", version="-")
     groups = {}
     for target in evidence.targets:
         if not version_only or target == evidence.primary:
             groups.setdefault(target.executable, []).append(target)
-    pending = False
+    pending = current = False
     for executable, targets in groups.items():
         try:
             data = query(vmid, executable, tuple(t.package for t in targets), "ls", guest)
@@ -267,14 +267,23 @@ def observe(vmid, evidence, observation, candidate, guest, *, version_only=False
             if set(outdated) - eligible.keys():
                 continue
             for name, row in outdated.items():
-                current = eligible[name]
-                if (not isinstance(row, dict) or row.get("current") != current["version"]
-                        or row.get("location") != current["path"] or row.get("wanted") != row.get("latest")
-                        or not newer(current["version"], row.get("wanted"))):
+                installed = eligible[name]
+                if (not isinstance(row, dict) or row.get("current") != installed["version"]
+                        or row.get("location") != installed["path"] or row.get("wanted") != row.get("latest")
+                        or not newer(installed["version"], row.get("wanted"))):
                     continue
                 pending = True
                 if candidate is not None and evidence.primary in targets and name == evidence.primary.package:
                     candidate["version"] = row["wanted"]
+            primary = evidence.primary
+            if (report and not pending and primary in targets and
+                    primary.package in eligible and primary.package not in outdated):
+                response = guest(vmid, "sh", "-c", NPM_QUERY, "_", executable, "view",
+                                 "--json", "--", primary.package + "@latest", "version", timeout=55)
+                if len(response) <= 1024:
+                    latest_version = json.loads(response)
+                    current = (version_token(latest_version) and
+                               latest_version == eligible[primary.package]["version"])
             if pending and candidate is None:
                 break
         except (ValueError, OSError, subprocess.SubprocessError, RecursionError):
@@ -285,4 +294,4 @@ def observe(vmid, evidence, observation, candidate, guest, *, version_only=False
             observation["version"] = version
     # Even a current registry target does not prove that the entire updater
     # (dependencies, reinstalls, migrations, setup_nodejs) has no work.
-    return PENDING if pending else UNKNOWN
+    return PENDING if pending else CURRENT if report and current else UNKNOWN

@@ -129,6 +129,9 @@ Checks refresh APT metadata, simulate package operations and inspect
 application/release availability without installing or removing anything.
 They respect `UPDATE_LXC_PACKAGES`, `UPDATE_LXC_APPLICATION` and `RUN_HOOKS`;
 the preflight skip conditions do not suppress independent discovery.
+A verified matching application release is current for this report, even
+if the updater can still perform other maintenance. A missing or
+unverified release comparison remains unknown.
 Only targets with confirmed package upgrades, application updates or an
 adjacent Debian release candidate enter the table. Candidate counts are
 not installed-package results. A release candidate requires separate

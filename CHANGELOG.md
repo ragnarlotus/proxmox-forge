@@ -20,6 +20,7 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 
 ### Fixed
 
+- Distinguish advisory application-version equality from the protected updater no-op decision (DET07). Compare verified Git, release-marker/source manifest and package versions without treating independent maintenance as an unknown release; retain warnings when version evidence is genuinely missing and retain the original protected preflight policy.
 - Limit scheduled update results, totals, email and history to the explicitly authorized host and LXCs, retaining authorized skips and failures. Manual reports and update selection are unchanged.
 
 ## [1.2.0] - 2026-12-21

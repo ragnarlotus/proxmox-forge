@@ -144,6 +144,31 @@ else:
                 self.assertEqual(self.detector_args(), [])
                 self.assertEqual(self.calls(), [["marker", "sample"]])
 
+    def test_report_and_gate_share_verified_versions_without_sharing_noop_policy(self):
+        definition = """function update_script() {
+NODE_VERSION="24" setup_nodejs
+if check_for_gh_release "sample" "org/sample"; then
+  cd /opt/sample
+  npm ci
+fi
+}
+"""
+        env = dict(TEST_DEFINITION=definition, TEST_MARKER_SAMPLE="1.0",
+                   TEST_REMOTE_SAMPLE="v1.0")
+        # No fallback or extra fetch should be needed.
+        self.script("available", "exit 2")
+        result = self.invoke("-uc", 'source "$1"; shift; forge_discover_routine_report "$@"',
+                             "_", self.lib / "discovery/routine.sh", "111", "false", "true",
+                             "false", self.hooks, "official true false sample", **env)
+        self.assertIn("application_status=current", result.stdout)
+        self.assertIn("app_version=1.0", result.stdout)
+        self.assertEqual(self.detector_args(), [])
+        gate = self.gate(**env)
+        self.assertEqual(gate.stdout.strip(), "unknown app_slug=sample app_version=1.0")
+        # Failures to query the actual available version remain unknown.
+        report = self.probe(**{**env, "TEST_REMOTE_SAMPLE": ""})
+        self.assertEqual(report.returncode, 2, report.stdout + report.stderr)
+
     def test_available_fallback_receives_valid_generic_version(self):
         (self.detectors / "installed.sh").unlink()
         result = self.probe(TEST_DEFINITION=PRIMARY, TEST_MARKER_SAMPLE="1.0")
@@ -171,17 +196,21 @@ else:
         result = self.gate()
         self.assertEqual(result.stdout.strip(), "current app_slug=sample app_version=1.0")
         result = self.probe(TEST_OFFLINE="1")
-        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(self.gate(TEST_OFFLINE="1").stdout.strip(),
+                         "unknown app_slug=sample app_version=1.0")
         apt_definition = "function update_script() {\n  apt-get update\n  apt-get upgrade -y\n}\n"
         for package in ("2", "0"):
             # Independent package evidence does not hide a verified app no-op.
             result = self.probe(package=package)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-            # If the updater requires APT, however, unresolved package work
-            # cannot be cancelled by a matching application release.
-            result = self.probe(package=package, TEST_DEFINITION=apt_definition +
-                                self.env["TEST_DEFINITION"])
-            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            # The report can confirm equal application versions even when
+            # APT evidence is unknown or pending; preflight must not skip.
+            definition = apt_definition + self.env["TEST_DEFINITION"]
+            result = self.probe(package=package, TEST_DEFINITION=definition)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            gate = self.probe("availability", package=package, TEST_DEFINITION=definition)
+            self.assertEqual(gate.returncode, 2, gate.stdout + gate.stderr)
         for body in ('printf "2.0\\n"; exit 1\n', 'exit 1\n',
                      'printf "v1.0\\n"\n', 'printf "2.0\\nextra\\n"\n',
                      'printf "2.0\\n"; exit 124\n'):

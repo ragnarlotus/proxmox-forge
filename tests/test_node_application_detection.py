@@ -50,11 +50,11 @@ RELEASE_PROJECT = body('if check_for_gh_release "sample" "org/sample"; then',
 
 
 class NodeApplicationDetectionTests(unittest.TestCase):
-    def inspect(self, script, responses, slug="sample"):
+    def inspect(self, script, responses, slug="sample", *, report=False):
         observed, candidate = {}, {}
         with patch.object(releases, "guest", side_effect=responses) as guest:
             result = releases.inspect("111", slug, observation=observed, script=script,
-                                      candidate=candidate)
+                                      candidate=candidate, report=report)
         return result, observed, candidate, guest.call_args_list
 
     def test_literal_global_npm_operations_and_real_exit_one_contract(self):
@@ -107,6 +107,45 @@ class NodeApplicationDetectionTests(unittest.TestCase):
                 self.assertEqual(result, releases.UNKNOWN)
                 self.assertEqual(observed, {"kind": "probe", "version": "1.2.3"})
                 self.assertEqual(candidate, {})
+
+    def test_report_requires_explicit_registry_equality_not_empty_outdated(self):
+        for response, expected in ((json.dumps("1.2.3"), releases.CURRENT),
+                                   (json.dumps("2.0.0"), releases.UNKNOWN),
+                                   ("[]", releases.UNKNOWN), ("null", releases.UNKNOWN),
+                                   (subprocess.CalledProcessError(1, ["npm", "view"]), releases.UNKNOWN)):
+            result, observed, candidate, calls = self.inspect(
+                NPM, [listing(installed()), "{}", response], report=True)
+            self.assertEqual((result, observed["version"], candidate),
+                             (expected, "1.2.3", {}))
+            self.assertEqual(calls[-1].args[-5:], ("view", "--json", "--", "sample@latest", "version"))
+        result, _, _, calls = self.inspect(NPM, [listing(installed()), "{}"])
+        self.assertEqual(result, releases.UNKNOWN)
+        self.assertEqual(len(calls), 2)
+
+    def test_report_compares_source_version_even_if_marker_is_missing(self):
+        script = body('NODE_VERSION="24" setup_nodejs',
+                      'if check_for_gh_release "sample" "org/sample"; then',
+                      "cd /opt/sample", "npm ci", "fi")
+        self.assertTrue(mechanisms.identify("sample", script).unsupported)
+        for marker, remote, expected in (("1.2.3", "v1.2.3", releases.CURRENT),
+                                        (ValueError("missing"), "v1.2.3", releases.CURRENT),
+                                        (ValueError("missing"), "v2.0.0", releases.PENDING),
+                                        ("pending", "v1.2.3", releases.UNKNOWN),
+                                        ("1.2.3", ValueError("offline"), releases.UNKNOWN)):
+            manifest = json.dumps({"name": "sample", "version": "1.2.3"})
+            responses = [manifest] if isinstance(marker, ValueError) else []
+            with patch.object(releases, "marker", side_effect=[marker]), \
+                    patch.object(releases, "latest", side_effect=[remote]) as latest:
+                result, observed, candidate, calls = self.inspect(script, responses, report=True)
+                self.assertEqual(result, expected)
+                self.assertEqual(observed["version"], "-" if marker == "pending" else "1.2.3")
+                self.assertEqual(candidate, {"version": "v2.0.0"} if expected == releases.PENDING else {})
+                self.assertEqual(len(calls), len(responses))
+                self.assertEqual(latest.call_count, 0 if marker == "pending" else 1)
+        with patch.object(releases, "marker", return_value="1.2.3"), \
+                patch.object(releases, "latest", return_value="v1.2.3"):
+            result, _, _, _ = self.inspect(script, [])
+            self.assertEqual(result, releases.UNKNOWN)
 
     def test_installed_identity_and_registry_origin_are_verified(self):
         for row in (installed(name="other"), installed(invalid=True),

@@ -1,6 +1,6 @@
 #!/bin/bash
-# 0 pending, 1 confirmed no application release, 2 unknown.
-# Report mode also retains a verified application candidate when available.
+# 0 pending, 1 current, 2 unknown. Availability mode requires a confirmed
+# updater no-op for 1; report mode concerns verified application versions.
 set -u
 [[ -r "${FORGE_RUNTIME_GUARD:-}" ]] && bash "$FORGE_RUNTIME_GUARD" || exit 2
 [[ $# -ge 1 && $# -le 5 && "$1" =~ ^[1-9][0-9]*$ ]] || exit 2
@@ -85,9 +85,12 @@ if [[ "$rc" == 2 || ( "$mode" == report && "$rc" == 0 && -z "$candidate" ) ]]; t
     case "$fallback_rc" in
       0) rc=0; candidate="$fallback_candidate" ;;
       1)
-        # Current is authoritative only for a reviewed complete updater.
-        # Do not erase pending work or incomplete definition evidence.
-        if [[ "$rc" == 2 && "$definition_available" == true ]]; then
+        # Matching detector versions settle the advisory comparison even
+        # when independent updater or APT prerequisites are unresolved.
+        # Never use that report decision to relax the protected gate.
+        if [[ "$rc" == 2 && "$mode" == report ]]; then
+          rc=1
+        elif [[ "$rc" == 2 && "$definition_available" == true ]]; then
           if [[ "$package_status" == 1 ]]; then
             rc=1
           else

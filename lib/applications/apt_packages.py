@@ -161,7 +161,19 @@ def simulate(vmid, arguments, guest):
     return output, tuple(map(int, summaries[0])) if len(summaries) == 1 else None
 
 
-def observe(vmid, evidence, status, observation, candidate, guest):
+def cache_current(vmid, name, installed, guest):
+    # A successful no-change simulation can also mean a kept-back package.
+    # Require explicit equality of the installed and candidate versions.
+    output = guest(vmid, "env", "LC_ALL=C", "apt-cache", "policy", "--", name)
+    lines = output.splitlines()
+    if not lines or lines[0] != name + ":":
+        return UNKNOWN
+    local = re.findall(r"^  Installed: (\S+)$", output, re.M)
+    remote = re.findall(r"^  Candidate: (\S+)$", output, re.M)
+    return CURRENT if local == [installed] and remote == [installed] else UNKNOWN
+
+
+def observe(vmid, evidence, status, observation, candidate, guest, *, report=False):
     if observation is not None and evidence.package:
         observation.update(kind="probe", version="-")
     if evidence.package:
@@ -169,7 +181,7 @@ def observe(vmid, evidence, status, observation, candidate, guest):
         if observation is not None:
             observation.update(kind="probe", version=installed)
         if held:
-            return UNKNOWN
+            return cache_current(vmid, name, installed, guest) if report and status in (PENDING, CURRENT) else UNKNOWN
     else:
         if not evidence.complete:
             return UNKNOWN
@@ -182,6 +194,8 @@ def observe(vmid, evidence, status, observation, candidate, guest):
     if status not in (PENDING, CURRENT):
         return UNKNOWN
     if status == CURRENT and not evidence.targeted:
+        if report:
+            return cache_current(vmid, name, installed, guest)
         return CURRENT if evidence.complete else UNKNOWN
 
     # Use the actual updater operation rather than claiming that a
@@ -220,9 +234,11 @@ def observe(vmid, evidence, status, observation, candidate, guest):
         return PENDING
     # A global dry-run may contain unrelated upgrades. They do not prove
     # application availability. A targeted dependency-only change is unknown.
-    if evidence.targeted and (any(summary) or re.search(r"^(Inst|Remv|Conf) ", output, re.M)):
+    if not report and evidence.targeted and (any(summary) or re.search(r"^(Inst|Remv|Conf) ", output, re.M)):
         return UNKNOWN
     if re.search(r"^(?:Remv|Conf) " + re.escape(evidence.package) + r"(?::[a-z0-9-]+)?(?: |$)",
                  output, re.M):
         return UNKNOWN
+    if report:
+        return cache_current(vmid, name, installed, guest)
     return CURRENT if evidence.complete else UNKNOWN

@@ -36,13 +36,16 @@ Discovery precedence:
    A valid generic candidate is never replaced. A confirmed generic no-op
    is not rechecked.
 
-A library detector may report current only when it can corroborate the
-installed version and establish that the **whole built-in updater** has
-no work (including other components or maintenance, where applicable).
+For the existing shared detector contract, a current claim requires a
+corroborated installed version and evidence that the whole built-in
+updater has no work (including other components or maintenance, where
+applicable). The report can accept a verified matching detector version
+independently of canonical definition availability or APT prerequisites;
+the protected gate still requires its original prerequisite evidence.
 If it can only compare one release, and other work cannot be excluded,
 return 2 rather than claiming current. A matching version does not erase
-confirmed pending work, an unavailable canonical definition or unresolved
-application APT prerequisites. Additional/unverified launchers are not eligible for
+confirmed pending work. For preflight it does not erase an unavailable
+canonical definition or unresolved application APT prerequisites. Additional/unverified launchers are not eligible for
 library availability. A failure, unsupported installation or ambiguous
 version remains unknown. No detector authorizes or performs an update.
 
