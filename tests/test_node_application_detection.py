@@ -50,12 +50,10 @@ RELEASE_PROJECT = body('if check_for_gh_release "sample" "org/sample"; then',
 
 
 class NodeApplicationDetectionTests(unittest.TestCase):
-    def inspect(self, script, responses, slug="sample", *, report=False):
-        observed, candidate = {}, {}
+    def inspect(self, script, responses, slug="sample"):
         with patch.object(releases, "guest", side_effect=responses) as guest:
-            result = releases.inspect("111", slug, observation=observed, script=script,
-                                      candidate=candidate, report=report)
-        return result, observed, candidate, guest.call_args_list
+            result = releases.inspect("111", slug, script=script)
+        return result.status, result.installed, result.candidate, guest.call_args_list
 
     def test_literal_global_npm_operations_and_real_exit_one_contract(self):
         for command in ("npm install -g sample@latest --force",
@@ -67,7 +65,7 @@ class NodeApplicationDetectionTests(unittest.TestCase):
                 result, observed, candidate, calls = self.inspect(
                     body(command), [listing(installed(name)), exit_one(outdated(name))])
                 self.assertEqual((result, observed, candidate), (
-                    releases.PENDING, {"kind": "probe", "version": "1.2.3"}, {"version": "2.0.0"}))
+                    releases.PENDING, "1.2.3", "2.0.0"))
                 self.assertEqual(len(calls), 2)
                 for call, operation in zip(calls, ("ls", "outdated")):
                     args = call.args
@@ -85,12 +83,12 @@ class NodeApplicationDetectionTests(unittest.TestCase):
         script = body("npm install -g sample@latest helper@latest")
         result, observed, candidate, calls = self.inspect(
             script, [listing(installed(), installed("helper", "3.0.0"), installed("extra")),
-                     exit_one(outdated("helper", "3.0.0", "4.0.0"))])
+                     exit_one(outdated("helper", "3.0.0", "4.0.0")), json.dumps("1.2.3")])
         self.assertEqual(result, releases.PENDING)
-        self.assertEqual(observed, {"kind": "probe", "version": "1.2.3"})
-        self.assertEqual(candidate, {})
-        self.assertEqual(len(calls), 2)
-        self.assertEqual(calls[-1].args[-3:], ("--", "sample", "helper"))
+        self.assertEqual(observed, "1.2.3")
+        self.assertEqual(candidate, "-")
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[1].args[-3:], ("--", "sample", "helper"))
 
     def test_failure_empty_current_downgrade_and_prerelease_stay_indeterminate(self):
         for response in ("{}", exit_one({"error": {"code": "E404"}}),
@@ -103,26 +101,26 @@ class NodeApplicationDetectionTests(unittest.TestCase):
                          exit_one(outdated("other")), "{broken",
                          subprocess.TimeoutExpired("npm", 55)):
             with self.subTest(response=response):
-                result, observed, candidate, _ = self.inspect(NPM, [listing(installed()), response])
+                result, observed, candidate, _ = self.inspect(NPM, [listing(installed()), response, "null"])
                 self.assertEqual(result, releases.UNKNOWN)
-                self.assertEqual(observed, {"kind": "probe", "version": "1.2.3"})
-                self.assertEqual(candidate, {})
+                self.assertEqual(observed, "1.2.3")
+                self.assertEqual(candidate, "-")
 
-    def test_report_requires_explicit_registry_equality_not_empty_outdated(self):
+    def test_requires_explicit_registry_equality_not_empty_outdated(self):
         for response, expected in ((json.dumps("1.2.3"), releases.CURRENT),
                                    (json.dumps("2.0.0"), releases.UNKNOWN),
                                    ("[]", releases.UNKNOWN), ("null", releases.UNKNOWN),
                                    (subprocess.CalledProcessError(1, ["npm", "view"]), releases.UNKNOWN)):
             result, observed, candidate, calls = self.inspect(
-                NPM, [listing(installed()), "{}", response], report=True)
-            self.assertEqual((result, observed["version"], candidate),
-                             (expected, "1.2.3", {}))
+                NPM, [listing(installed()), "{}", response])
+            self.assertEqual((result, observed, candidate),
+                             (expected, "1.2.3", "-"))
             self.assertEqual(calls[-1].args[-5:], ("view", "--json", "--", "sample@latest", "version"))
-        result, _, _, calls = self.inspect(NPM, [listing(installed()), "{}"])
+        result, _, _, calls = self.inspect(NPM, [listing(installed()), "{}", "null"])
         self.assertEqual(result, releases.UNKNOWN)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)
 
-    def test_report_compares_source_version_even_if_marker_is_missing(self):
+    def test_compares_source_version_even_if_marker_is_missing(self):
         script = body('NODE_VERSION="24" setup_nodejs',
                       'if check_for_gh_release "sample" "org/sample"; then',
                       "cd /opt/sample", "npm ci", "fi")
@@ -136,28 +134,28 @@ class NodeApplicationDetectionTests(unittest.TestCase):
             responses = [manifest] if isinstance(marker, ValueError) else []
             with patch.object(releases, "marker", side_effect=[marker]), \
                     patch.object(releases, "latest", side_effect=[remote]) as latest:
-                result, observed, candidate, calls = self.inspect(script, responses, report=True)
+                result, observed, candidate, calls = self.inspect(script, responses)
                 self.assertEqual(result, expected)
-                self.assertEqual(observed["version"], "-" if marker == "pending" else "1.2.3")
-                self.assertEqual(candidate, {"version": "v2.0.0"} if expected == releases.PENDING else {})
+                self.assertEqual(observed, "-" if marker == "pending" else "1.2.3")
+                self.assertEqual(candidate, "v2.0.0" if expected == releases.PENDING else "-")
                 self.assertEqual(len(calls), len(responses))
                 self.assertEqual(latest.call_count, 0 if marker == "pending" else 1)
         with patch.object(releases, "marker", return_value="1.2.3"), \
                 patch.object(releases, "latest", return_value="v1.2.3"):
             result, _, _, _ = self.inspect(script, [])
-            self.assertEqual(result, releases.UNKNOWN)
+            self.assertEqual(result, releases.CURRENT)
 
     def test_installed_identity_and_registry_origin_are_verified(self):
         for row in (installed(name="other"), installed(invalid=True),
                     installed(path="/wrong/path"), installed(version="garbage")):
             result, observed, candidate, calls = self.inspect(NPM, [listing(row)])
             self.assertEqual((result, observed, candidate), (
-                releases.UNKNOWN, {"kind": "probe", "version": "-"}, {}))
+                releases.UNKNOWN, "-", "-"))
             self.assertEqual(len(calls), 1)
         for row in (installed(resolved="file:../../../src"), installed(resolved="git+https://example.test/x")):
             result, observed, candidate, calls = self.inspect(NPM, [listing(row)])
             self.assertEqual((result, observed, candidate), (
-                releases.UNKNOWN, {"kind": "probe", "version": "1.2.3"}, {}))
+                releases.UNKNOWN, "1.2.3", "-"))
             self.assertEqual(len(calls), 1)
 
     def test_unsupported_npm_paths_pins_sources_and_shell_context(self):
@@ -178,7 +176,7 @@ class NodeApplicationDetectionTests(unittest.TestCase):
                 self.assertFalse(mechanisms.identify("sample", script).node.targets)
                 result, observed, candidate, calls = self.inspect(script, [])
                 self.assertEqual(result, releases.UNKNOWN)
-                self.assertEqual(candidate, {})
+                self.assertEqual(candidate, "-")
                 self.assertEqual(calls, [])
 
     def test_primary_release_and_independent_npm_component(self):
@@ -188,12 +186,12 @@ class NodeApplicationDetectionTests(unittest.TestCase):
             result, observed, candidate, calls = self.inspect(
                 script, [listing(installed("helper")), exit_one(outdated("helper"))])
         self.assertEqual((result, observed, candidate), (
-            releases.PENDING, {"kind": "marker", "version": "1.2.3"}, {}))
+            releases.PENDING, "1.2.3", "-"))
         self.assertEqual(len(calls), 2)
         with patch.object(releases, "marker", return_value="1.2.3"), \
                 patch.object(releases, "latest", return_value="v1.2.3"):
-            result, _, _, calls = self.inspect(script, [listing(installed("helper")), "{}"])
-            self.assertEqual(result, releases.UNKNOWN)
+            result, _, _, calls = self.inspect(script, [listing(installed("helper")), "{}", "null"])
+            self.assertEqual(result, releases.CURRENT)
             self.assertEqual(len(calls), 2)
 
     def test_source_project_reads_own_manifest_not_registry_dependencies(self):
@@ -201,18 +199,18 @@ class NodeApplicationDetectionTests(unittest.TestCase):
         for script in (PROJECT, body("cd /opt/sample", "npm ci"), body("cd /opt/sample", "yarn install")):
             result, observed, candidate, calls = self.inspect(script, [manifest])
             self.assertEqual((result, observed, candidate), (
-                releases.UNKNOWN, {"kind": "probe", "version": "1.2.3"}, {}))
+                releases.UNKNOWN, "1.2.3", "-"))
             self.assertEqual(len(calls), 1)
             self.assertEqual(calls[0].args, ("111", "head", "-c", "262145", "--", "/opt/sample/package.json"))
         for manifest in ('{"name":"dependency","version":"2.0.0"}',
                          '{"name":"sample","version":"bad"}',
                          '{"name":"sample","version":"1.0.0","version":"2.0.0"}'):
             _, observed, candidate, _ = self.inspect(PROJECT, [manifest])
-            self.assertEqual(observed, {"kind": "probe", "version": "-"})
-            self.assertEqual(candidate, {})
+            self.assertEqual(observed, "-")
+            self.assertEqual(candidate, "-")
         ambiguous = PROJECT.replace("\n}\n", "\ncd /opt/other\nnpm ci\n}\n")
         _, observed, _, _ = self.inspect(ambiguous, [json.dumps({"name":"sample","version":"1.0.0"})] * 2)
-        self.assertEqual(observed, {"kind": "probe", "version": "-"})
+        self.assertEqual(observed, "-")
 
     def test_release_guard_manifest_only_fallback_and_no_pending_marker_override(self):
         manifest = json.dumps({"name": "sample", "version": "1.2.3"})
@@ -220,19 +218,20 @@ class NodeApplicationDetectionTests(unittest.TestCase):
                 patch.object(releases, "latest", return_value="2.0.0"):
             result, observed, candidate, calls = self.inspect(RELEASE_PROJECT, [])
             self.assertEqual((result, observed, candidate), (
-                releases.PENDING, {"kind": "marker", "version": "1.2.3"}, {"version": "2.0.0"}))
+                releases.PENDING, "1.2.3", "2.0.0"))
             self.assertEqual(calls, [])
-        with patch.object(releases, "marker", side_effect=ValueError("missing")):
+        with patch.object(releases, "marker", side_effect=ValueError("missing")), \
+                patch.object(releases, "latest", side_effect=ValueError("offline")):
             result, observed, candidate, calls = self.inspect(RELEASE_PROJECT, [manifest])
             self.assertEqual((result, observed, candidate), (
-                releases.UNKNOWN, {"kind": "probe", "version": "1.2.3"}, {}))
+                releases.UNKNOWN, "1.2.3", "-"))
             with patch.object(releases, "guest", return_value=manifest) as guest:
                 self.assertEqual(releases.installed_version("111", "sample", RELEASE_PROJECT), "1.2.3")
                 self.assertEqual(guest.call_count, 1)
         with patch.object(releases, "marker", return_value="pending"):
             result, observed, candidate, calls = self.inspect(RELEASE_PROJECT, [])
             self.assertEqual((result, observed, candidate), (
-                releases.UNKNOWN, {"kind": "marker", "version": "-"}, {}))
+                releases.UNKNOWN, "-", "-"))
             self.assertEqual(calls, [])
             with self.assertRaises(ValueError):
                 releases.installed_version("111", "sample", RELEASE_PROJECT)
@@ -255,7 +254,7 @@ class NodeApplicationDetectionTests(unittest.TestCase):
                          "latest_filetype": "wheel"}]),
             listing(installed()), exit_one(outdated())])
         self.assertEqual((result, observed, candidate), (
-            releases.PENDING, {"kind": "probe", "version": "-"}, {}))
+            releases.PENDING, "-", "-"))
         self.assertEqual(len(calls), 4)
 
     def test_version_only_never_queries_registry(self):
@@ -265,13 +264,13 @@ class NodeApplicationDetectionTests(unittest.TestCase):
             self.assertIn("ls", guest.call_args.args)
             self.assertNotIn("outdated", guest.call_args.args)
 
-    def test_cli_report_preserves_existing_observation_contract(self):
-        with patch.object(sys, "argv", ["releases.py", "--report", "111", "sample"]), \
+    def test_cli_availability_preserves_existing_observation_contract(self):
+        with patch.object(sys, "argv", ["releases.py", "111", "sample"]), \
                 patch.object(sys, "stdin", io.StringIO(NPM)), \
                 patch.object(releases, "guest", side_effect=[listing(installed()), exit_one(outdated())]), \
                 contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(releases.main(), releases.PENDING)
-        self.assertEqual(output.getvalue(), "probe 1.2.3\ncandidate 2.0.0\n")
+        self.assertEqual(output.getvalue(), "probe 1.2.3\navailable 2.0.0\n")
 
 
 if __name__ == "__main__":

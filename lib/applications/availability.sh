@@ -1,13 +1,13 @@
 #!/bin/bash
-# 0 pending, 1 current, 2 unknown. Availability mode requires a confirmed
-# updater no-op for 1; report mode concerns verified application versions.
+# Shared application version observation: 0 pending, 1 current, 2 unknown.
+# The installed-only query does not compare available releases.
 set -u
 [[ -r "${FORGE_RUNTIME_GUARD:-}" ]] && bash "$FORGE_RUNTIME_GUARD" || exit 2
 [[ $# -ge 1 && $# -le 5 && "$1" =~ ^[1-9][0-9]*$ ]] || exit 2
 vmid="$1"
 package_status="${2:-unchecked}"
 mode="${3:-availability}"
-[[ "$package_status" =~ ^(0|1|2|unchecked)$ && "$mode" =~ ^(availability|version-only|report)$ ]] || exit 2
+[[ "$package_status" =~ ^(0|1|2|unchecked)$ && "$mode" =~ ^(availability|version-only)$ ]] || exit 2
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 source "$script_dir/launcher.sh" || exit 2
 source "$script_dir/definitions.sh" || exit 2
@@ -52,18 +52,17 @@ if [[ "$package_status" == unchecked ]]; then
       1) package_status=1 ;;
       *) package_status=2 ;;
     esac
+    apt_metadata="${apt_metadata%%$'\n'*}"
   fi
 fi
 if [[ "$definition_available" == true ]]; then
-  release_args=()
-  [[ "$mode" != report ]] || release_args+=(--report)
-  observation="$(python3 "$script_dir/releases.py" "${release_args[@]}" "$vmid" "$slug" "$package_status" 200>&- <<< "$definition")"
+  observation="$(python3 "$script_dir/releases.py" "$vmid" "$slug" "$package_status" 200>&- <<< "$definition")"
   rc=$?
 fi
-kind="" observed="" candidate=""
-if [[ "$mode" == report && "$observation" =~ (^|$'\n')candidate\ (v?[0-9][A-Za-z0-9._+~:-]{0,127})$ ]]; then
-  candidate="${BASH_REMATCH[2]}"
-  observation="${observation%candidate *}"
+kind="" observed="" available=""
+if [[ "$observation" =~ (^|$'\n')available\ (v?[0-9][A-Za-z0-9._+~:-]{0,127})$ ]]; then
+  available="${BASH_REMATCH[2]}"
+  observation="${observation%available *}"
   observation="${observation%$'\n'}"
 fi
 if [[ "$observation" =~ ^(probe|marker)\ (-|v?[0-9][A-Za-z0-9._+~:-]{0,127})$ ]]; then
@@ -73,32 +72,26 @@ fi
 # Installed and candidate evidence are independent: retain a valid generic
 # installed version even if only the available detector is needed.
 version="$(forge_app_read_version "$vmid" "$slug" "$kind" "$observed" "$definition")" || version=-
-# A generic pending component may lack a primary candidate in report mode.
-# Fill that gap without overriding any already established pending work.
-if [[ "$rc" == 2 || ( "$mode" == report && "$rc" == 0 && -z "$candidate" ) ]]; then
+# Only fill unresolved primary availability; a verified equal application
+# version must not be overridden by a fallback when a component is pending.
+if [[ "$rc" == 2 || ( "$rc" == 0 && -z "$available" ) ]]; then
   if directory="$(forge_app_community_dir "$slug")"; then
     fallback_rc=0
     fallback_candidate="$(forge_app_detector_available "$vmid" "$directory" "$version")" || fallback_rc=$?
     case "$fallback_rc" in
-      0) rc=0; candidate="$fallback_candidate" ;;
+      0) rc=0; available="$fallback_candidate" ;;
       1)
-        # Detector equality is evidence about the application's version,
-        # not proof that the built-in updater has no work. Only the generic
-        # preflight probe can establish a protected no-op.
-        if [[ "$rc" == 2 && "$mode" == report ]]; then
-          rc=1
-        fi
+        # Equality fills unresolved version evidence, never erasing
+        # independently verified pending component updates.
+        [[ "$rc" != 2 ]] || rc=1
         ;;
     esac
   fi
 fi
-metadata=""
-if [[ "$version" != - || "$mode" == report ]]; then
-  metadata="app_slug=$slug app_version=$version"
-fi
-if [[ "$mode" == report && "$rc" == 0 && -n "$candidate" &&
-      "${candidate#v}" != "${version#v}" ]]; then
-  metadata+=" app_candidate=$candidate"
+metadata="app_slug=$slug app_version=$version"
+if [[ "$rc" == 0 && -n "$available" &&
+      "${available#v}" != "${version#v}" ]]; then
+  metadata+=" app_candidate=$available"
 fi
 if [[ "$apt_metadata" =~ ^apt_index=[0-9a-f]{64}:[0-9a-f]{64}$ ]]; then
   metadata+="${metadata:+ }$apt_metadata"

@@ -11,17 +11,16 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 
 ### Changed
 
-- Remove remaining hardcoded application probes and reviewed updater snapshots (DET06). Move necessary Caddy, Vaultwarden, Immich and Pi-hole evidence to the isolated fallback library, preserve generic Docmost discovery, and avoid Pi-hole cache-writing version checks. Core-only evidence cannot establish a complete Pi-hole no-op.
+- Remove remaining hardcoded application probes and reviewed updater snapshots (DET06). Move necessary Caddy, Vaultwarden, Immich and Pi-hole evidence to the isolated fallback library, preserve generic Docmost discovery, and avoid Pi-hole cache-writing version checks. The isolated Pi-hole fallback compares verified Core versions.
 - Discover Node.js application versions and advisory npm candidates from literal global registry targets and verified installed metadata (DET05). Read source-project manifests without executing builds; preserve release-marker precedence and do not infer application updates from project dependency upgrades.
-- Discover Python distribution versions and advisory candidates from literal pip/uv update targets and verified guest environments (DET04). Reuse installed metadata, query package-manager outdated evidence without installing or upgrading, and retain unknown for unresolved constraints, sources or maintenance.
-- Discover Git release-based application updates from literal updater and checkout evidence (DET03), replacing the WireGuard/WGDashboard-specific adapter. Verify exact release tag commits and reject conflicting Community Scripts marker identities; unverified delegated maintenance remains indeterminate.
+- Discover Python distribution versions and advisory candidates from literal pip/uv update targets and verified guest environments (DET04). Reuse installed metadata, query package-manager outdated evidence without installing or upgrading, and retain unknown for unresolved constraints or sources.
+- Discover Git release-based application updates from literal updater and checkout evidence (DET03), replacing the WireGuard/WGDashboard-specific adapter. Verify exact release tag commits and reject conflicting Community Scripts marker identities; unresolved Git release evidence remains indeterminate.
 - Identify APT application packages and candidates from verified updater and installed-package evidence (DET02), without Plex, Audiobookshelf or Debian-specific detectors. Reuse strict APT indexes and simulate the applicable package operation; unsupported maintenance/migration logic remains indeterminate.
 - Share application mechanism identification across installed-release observations, availability and guarded APT prerequisite selection (DET01). Isolate reviewed application-specific definitions for phased replacement; treat an unhandled literal uv tool update as incomplete evidence instead of concluding the application is current from a release guard alone.
 
 ### Fixed
 
-- Report matching Pi-hole Core releases as current through the shared library version contract (DET07), without allowing matching fallback versions to establish a protected updater no-op.
-- Distinguish advisory application-version equality from the protected updater no-op decision (DET07). Compare verified Git, release-marker/source manifest and package versions without treating independent maintenance as an unknown release; retain warnings when version evidence is genuinely missing and retain the original protected preflight policy.
+- Unify application version observations across check and preflight (DET07): all mechanisms and local/versioned detectors share installed, available and comparison evidence; verified equality is current for both, including Pi-hole Core. Keep unknown evidence on the protected update path and independent package maintenance and required hooks in preflight policy. Preserve verified primary equality when separate components are pending.
 - Verify Git release versions against the updater repository's exact tag commits without requiring identical local origin URLs (DET07), preserving discovery after repository transfers or renames.
 - Limit scheduled update results, totals, email and history to the explicitly authorized host and LXCs, retaining authorized skips and failures. Manual reports and update selection are unchanged.
 

@@ -8,6 +8,8 @@ import subprocess
 
 from definition_shell import function_body
 
+from observation import PENDING, CURRENT, UNKNOWN, VersionObservation
+
 PATH = r"/[A-Za-z0-9_./+\-]+"
 REPO = r"[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_-][A-Za-z0-9_.-]*"
 URL = r"https://github\.com/(" + REPO + r")"
@@ -23,7 +25,6 @@ SELECTOR = re.compile(r'(' + IDENT + r')=\$\((?:\$' + IDENT
                       + r'|python3?) -c "([^"\n]+)"\)')
 DELEGATE = re.compile(r"(?:\$STD )?\./([A-Za-z0-9_.-]+\.sh) update(?: -[yY])?")
 UPDATE_ENTRY = re.compile(r'(?:if|elif) \[ "\$1" = "update" \]; then')
-PENDING, CURRENT, UNKNOWN = 0, 1, 2
 
 
 @dataclass(frozen=True)
@@ -49,7 +50,6 @@ class GitEvidence:
     delegate: Delegate | None
     debian_dispatch: bool
     detected: bool
-    complete: bool
 
 
 def absolute(path):
@@ -194,19 +194,10 @@ def identify(script, body):
     target = target_from(selected)
     delegate = delegate_from(selected)
     if target and delegate:
-        return GitEvidence(None, None, debian is not None, True, False)
+        return GitEvidence(None, None, debian is not None, True)
     detected = bool(target or delegate or (selected and re.search(
         r"\bgit\s+(?:-C\s+\S+\s+)?pull\b|\./\S+\.sh\s+update\b", selected)))
-    # Only a plain literal pull with a fixed checkout and tag can establish
-    # a no-op. Delegation, variables, OS dispatch and extra operations retain
-    # the protected update workflow, even when a release matches HEAD.
-    complete = bool(target and target.tag and not debian and selected
-                    and all(PULL.fullmatch(line)
-                            or (line.startswith("cd ") and absolute(line[3:]))
-                            or line in ("header_info", "check_container_storage", "check_container_resources")
-                            or (line == "exit" and i == len(selected.splitlines()) - 1)
-                            for i, line in enumerate(selected.splitlines())))
-    return GitEvidence(target, delegate, debian is not None, detected, complete)
+    return GitEvidence(target, delegate, debian is not None, detected)
 
 
 def resolve(vmid, evidence, guest):
@@ -287,43 +278,35 @@ def remote_commit(vmid, target, tag, guest, *, unqualified=False):
     return values.get(ref + "^{}", values[ref])
 
 
-def observe(vmid, evidence, observation, candidate, guest, latest, *, version_only=False, report=False):
-    if observation is not None:
-        observation.update(kind="probe", version="-")
-    target = resolve(vmid, evidence, guest)
-    if not target:
-        return UNKNOWN
-    head, tags = read_checkout(vmid, target, guest)
-    installed = None
-    verified = {}
-    if len(tags) == 1:
-        try:
-            verified[tags[0]] = remote_commit(vmid, target, tags[0], guest, unqualified=target.unqualified)
-            if verified[tags[0]] == head:
-                installed = tags[0]
-        except (ValueError, OSError, subprocess.SubprocessError):
-            pass  # Failure to verify a local tag is not an installed version.
-    if installed and observation is not None:
-        observation["version"] = installed
-    if installed and version_only:
-        return UNKNOWN
-    tag = target.tag or latest(target.repository, "")
-    commit = verified.get(tag) or remote_commit(vmid, target, tag, guest, unqualified=target.unqualified)
-    if head == commit:
-        if observation is not None:
-            observation["version"] = tag
-        # Git equality alone does not establish that the surrounding
-        # updater (dependencies, migrations, restarts) is a no-op.
-        return CURRENT if report or evidence.complete else UNKNOWN
-    if installed:
-        if candidate is not None and installed != tag:
-            candidate["version"] = tag
-        return PENDING
-    # A different untagged HEAD could be ahead or divergent. Only locally
-    # available ancestry evidence proves it is behind the selected release.
-    # Never fetch objects merely to establish advisory availability.
+def observe(vmid, evidence, guest, latest, *, installed_only=False):
+    """Corroborate local HEAD against the updater's selected release refs."""
+    installed = "-"
     try:
+        target = resolve(vmid, evidence, guest)
+        if not target:
+            return VersionObservation()
+        head, tags = read_checkout(vmid, target, guest)
+        verified = {}
+        if len(tags) == 1:
+            try:
+                verified[tags[0]] = remote_commit(vmid, target, tags[0], guest, unqualified=target.unqualified)
+                if verified[tags[0]] == head:
+                    installed = tags[0]
+            except (ValueError, OSError, subprocess.SubprocessError):
+                pass  # Failure to verify a local tag is not an installed version.
+        if installed != "-" and installed_only:
+            return VersionObservation(installed=installed)
+        tag = target.tag or latest(target.repository, "")
+        commit = verified.get(tag) or remote_commit(vmid, target, tag, guest, unqualified=target.unqualified)
+        if head == commit:
+            return VersionObservation(CURRENT, tag, tag)
+        if installed != "-":
+            return VersionObservation(PENDING, installed, tag)
+        if installed_only:
+            return VersionObservation()
+        # A different untagged HEAD could be ahead or divergent. Only locally
+        # available ancestry evidence proves it is behind the selected release.
         local_git(vmid, target, guest, "merge-base", "--is-ancestor", head, commit)
-    except (OSError, subprocess.SubprocessError):
-        return UNKNOWN
-    return PENDING
+        return VersionObservation(PENDING)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return VersionObservation(installed=installed)

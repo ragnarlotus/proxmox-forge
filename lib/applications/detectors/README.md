@@ -31,20 +31,18 @@ Discovery precedence:
    `installed.sh` fills only a missing installed version, including during
    fresh final or recovered-state observation.
 3. `available.sh` receives the best verified installed version (or `-`).
-   It may supply a compatible candidate when availability is indeterminate,
-   or when a report confirms pending work but lacks a primary candidate.
-   A valid generic candidate is never replaced. A confirmed generic no-op
-   is not rechecked.
+   It fills an indeterminate primary comparison, including when a
+   component has a confirmed update but the primary version is unresolved.
+   A verified generic comparison or candidate is never replaced.
 
 The available detector compares only its verified application version
 with the selected compatible release. Return 0 and the newer candidate,
 1 and the matching installed version when current, or 2 when the
 comparison cannot be established. Do not account for unrelated updater
-operations in this contract. The report can accept a verified matching
-version independently of canonical definition availability or APT
-prerequisites. A matching version does not erase confirmed pending work,
-and never converts an indeterminate protected preflight into a no-op;
-only the existing generic updater evidence can establish that decision.
+operations in this contract. Both check and preflight use the same result.
+A matching version does not erase confirmed pending component work;
+preflight separately evaluates package changes, required hooks and
+unknown conditions before deciding whether to skip.
 Additional/unverified launchers are not eligible for library availability.
 A failure, unsupported installation or ambiguous version remains unknown.
 No detector authorizes or performs an update.
@@ -70,8 +68,7 @@ the ordinary Forge PR, review and self-update workflow.
 
 Pi-hole's version command can refresh its on-disk cache, so neither
 detector calls it or its update checker. Core is the application version
-reported by this fallback. Equal versions confirm current Core in a check;
-they do not authorize skipping the protected updater or imply Web/FTL
-version equality. Web/FTL-only updates do not yield a misleading Core
+reported by this fallback. Equal versions confirm current Core for both consumers;
+they do not imply Web/FTL version equality. Web/FTL-only updates do not yield a misleading Core
 candidate. Docmost is covered by generic release-marker and source-project
 manifest detection and does not need a separate detector.

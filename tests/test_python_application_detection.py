@@ -95,14 +95,14 @@ class PythonApplicationDetectionTests(unittest.TestCase):
         for command in ("/opt/sample/.venv/bin/python -m pip", "python3 -m pip", "pip3",
                         "/opt/sample/.venv/bin/pip"):
             script = body(command + " install --upgrade Sample[all]")
-            observed, candidate = {}, {}
+
             with patch.object(releases, "guest", side_effect=[
                     listing(record("SAMPLE"), record("dependency", "4.0")),
                     listing(outdated("sample"))]) as guest:
-                self.assertEqual(releases.inspect("111", "sample", observation=observed,
-                                                  script=script, candidate=candidate), releases.PENDING)
-                self.assertEqual(observed, {"kind": "probe", "version": "1.0"})
-                self.assertEqual(candidate, {"version": "2.0"})
+                version_observation = releases.inspect("111", "sample", script=script)
+                self.assertEqual(version_observation.status, releases.PENDING)
+                self.assertEqual(version_observation.installed, "1.0")
+                self.assertEqual(version_observation.candidate, "2.0")
                 self.assertEqual(guest.call_count, 2)
                 for call in guest.call_args_list:
                     self.assertIn(command.split()[0], call.args)
@@ -115,15 +115,15 @@ class PythonApplicationDetectionTests(unittest.TestCase):
         evidence = mechanisms.identify("sample", UV_PIP)
         self.assertEqual(evidence.python.primary.package, "sample")
         self.assertFalse(evidence.requires_apt)
-        observation, candidate = {}, {}
+
         with patch.object(releases, "guest", side_effect=[
                 "/usr/local/bin/uv",
                 listing(record(), record("dep"), record("unrelated")),
                 listing(outdated("dep"), outdated())]) as guest:
-            self.assertEqual(releases.inspect("111", "sample", observation=observation,
-                                              script=UV_PIP, candidate=candidate), releases.PENDING)
-            self.assertEqual(candidate, {"version": "2.0"})
-            self.assertEqual(observation["version"], "1.0")
+            version_observation = releases.inspect("111", "sample", script=UV_PIP)
+            self.assertEqual(version_observation.status, releases.PENDING)
+            self.assertEqual(version_observation.candidate, "2.0")
+            self.assertEqual(version_observation.installed, "1.0")
             self.assertEqual(guest.call_count, 3)
             self.assertIn("/opt/sample/.venv/bin/python", guest.call_args.args)
             self.assertEqual(guest.call_args.args[-3:], ("--outdated", "--exclude", "unrelated"))
@@ -137,24 +137,23 @@ class PythonApplicationDetectionTests(unittest.TestCase):
             with patch.object(releases, "guest", side_effect=tool_guest) as guest, \
                     patch.object(releases, "marker", return_value=marker_version), \
                     patch.object(releases, "latest", return_value="1.0"):
-                observed, candidate = {}, {}
-                self.assertEqual(releases.inspect("111", "sampletool", observation=observed,
-                                                  script=TOOL, candidate=candidate), releases.PENDING)
-                self.assertEqual(observed, {"kind": "probe", "version": "1.0"})
-                self.assertEqual(candidate, {"version": "2.0"})
+
+                version_observation = releases.inspect("111", "sampletool", script=TOOL)
+                self.assertEqual(version_observation.status, releases.PENDING)
+                self.assertEqual(version_observation.installed, "1.0")
+                self.assertEqual(version_observation.candidate, "2.0")
                 self.assertEqual(sum("list" in call.args for call in guest.call_args_list), 2)
                 self.assertNotIn("install", guest.call_args.args)
                 self.assertIn("--no-python-downloads", guest.call_args.args)
 
     def test_uv_missing_preserves_installed_metadata_without_installing_manager(self):
-        observed, candidate = {}, {}
         with patch.object(releases, "guest", side_effect=[
                 "missing", "/root/.local/share/uv/tools", RECEIPT, listing(record("sample-tool"))]) as guest, \
                 patch.object(releases, "marker", side_effect=ValueError("not installed")):
-            self.assertEqual(releases.inspect("111", "sampletool", observation=observed,
-                                              script=TOOL, candidate=candidate), releases.UNKNOWN)
-            self.assertEqual(observed["version"], "1.0")
-            self.assertEqual(candidate, {})
+            version_observation = releases.inspect("111", "sampletool", script=TOOL)
+            self.assertEqual(version_observation.status, releases.UNKNOWN)
+            self.assertEqual(version_observation.installed, "1.0")
+            self.assertEqual(version_observation.candidate, "-")
             self.assertEqual(guest.call_args.args[1:6], ("/root/.local/share/uv/tools/sample-tool/bin/python",
                                                        "-I", "-S", "-B", "-c"))
             self.assertIn("importlib.metadata", guest.call_args.args[-1])
@@ -176,41 +175,41 @@ class PythonApplicationDetectionTests(unittest.TestCase):
                        listing(record(latest_version="2.0")),
                        subprocess.CalledProcessError(1, ["pip"])):
             with self.subTest(result=result), patch.object(releases, "guest",
-                    side_effect=[listing(record()), result]):
-                observed, candidate = {}, {}
-                self.assertEqual(releases.inspect("111", "sample", observation=observed,
-                                                  script=PIP, candidate=candidate), releases.UNKNOWN)
-                self.assertEqual(observed["version"], "1.0")
-                self.assertEqual(candidate, {})
+                    side_effect=[listing(record()), result, "[]"]):
 
-    def test_report_confirms_pip_equality_only_with_affirmative_index_evidence(self):
+                version_observation = releases.inspect("111", "sample", script=PIP)
+                self.assertEqual(version_observation.status, releases.UNKNOWN)
+                self.assertEqual(version_observation.installed, "1.0")
+                self.assertEqual(version_observation.candidate, "-")
+
+    def test_confirms_pip_equality_only_with_affirmative_index_evidence(self):
         for result, expected in ((listing(record()), releases.CURRENT),
                                  ("[]", releases.UNKNOWN),
                                  (listing(record(version="0.9")), releases.UNKNOWN),
                                  (listing(record(name="unrelated")), releases.UNKNOWN),
                                  (subprocess.CalledProcessError(1, ["pip"]), releases.UNKNOWN)):
-            obs, candidate = {}, {}
+
             with patch.object(releases, "guest", side_effect=[listing(record()), "[]", result]) as guest:
-                self.assertEqual(releases.inspect("111", "sample", observation=obs, script=PIP,
-                                                  candidate=candidate, report=True), expected)
-                self.assertEqual(obs["version"], "1.0")
-                self.assertEqual(candidate, {})
+                version_observation = releases.inspect("111", "sample", script=PIP)
+                self.assertEqual(version_observation.status, expected)
+                self.assertEqual(version_observation.installed, "1.0")
+                self.assertEqual(version_observation.candidate, "-")
                 self.assertIn("--uptodate", guest.call_args.args)
         # uv does not have pip's affirmative --uptodate query. An empty
         # uv listing is insufficient even when installed evidence is valid.
-        obs = {}
+
         with patch.object(releases, "guest", side_effect=[
                 "/usr/local/bin/uv", listing(record()), "[]"]) as guest:
-            self.assertEqual(releases.inspect("111", "sample", observation=obs,
-                                              script=UV_PIP, report=True), releases.UNKNOWN)
-            self.assertEqual(obs["version"], "1.0")
+            version_observation = releases.inspect("111", "sample", script=UV_PIP)
+            self.assertEqual(version_observation.status, releases.UNKNOWN)
+            self.assertEqual(version_observation.installed, "1.0")
             self.assertEqual(guest.call_count, 3)
 
     def test_unverified_and_ambiguous_installed_metadata_is_unknown(self):
         for output in (listing(record("other")), listing(record("sample"), record("SAMPLE")),
                        listing(record(version="not-a-version")), "{}", listing(record(editable_project_location="/opt/src"))):
             with self.subTest(output=output), patch.object(releases, "guest", return_value=output) as guest:
-                self.assertEqual(releases.inspect("111", "sample", script=PIP), releases.UNKNOWN)
+                self.assertEqual(releases.inspect("111", "sample", script=PIP).status, releases.UNKNOWN)
                 guest.assert_called_once()
 
     def test_pins_sources_activation_and_ambiguous_environments_are_not_guessed(self):
@@ -235,7 +234,7 @@ class PythonApplicationDetectionTests(unittest.TestCase):
                 evidence = mechanisms.identify("sample", script)
                 self.assertTrue(evidence.unsupported)
                 self.assertIsNone(evidence.python.primary)
-                self.assertEqual(releases.inspect("111", "sample", script=script), releases.UNKNOWN)
+                self.assertEqual(releases.inspect("111", "sample", script=script).status, releases.UNKNOWN)
                 guest.assert_not_called()
 
     def test_release_guard_dependency_is_not_independent_application_update(self):
@@ -244,21 +243,21 @@ class PythonApplicationDetectionTests(unittest.TestCase):
         self.assertFalse(mechanisms.identify("sample", script).python.detected)
         with patch.object(releases, "marker", return_value="1.0"), \
                 patch.object(releases, "latest", return_value="1.0"), patch.object(releases, "guest") as guest:
-            self.assertEqual(releases.inspect("111", "sample", script=script), releases.CURRENT)
+            self.assertEqual(releases.inspect("111", "sample", script=script).status, releases.CURRENT)
             guest.assert_not_called()
 
     def test_exact_primary_marker_is_not_replaced_by_python_dependency(self):
         script = body('if check_for_gh_release "sample" "org/project"; then', "echo update", "fi",
                       "pip install -U dependency")
-        obs, candidate = {}, {}
+
         with patch.object(releases, "guest", side_effect=[
                 listing(record("dependency")), listing(outdated("dependency"))]), \
                 patch.object(releases, "marker", return_value="3.0"), \
                 patch.object(releases, "latest", return_value="3.0"):
-            self.assertEqual(releases.inspect("111", "sample", observation=obs,
-                                              script=script, candidate=candidate), releases.PENDING)
-            self.assertEqual(obs, {"kind": "marker", "version": "3.0"})
-            self.assertEqual(candidate, {})
+            version_observation = releases.inspect("111", "sample", script=script)
+            self.assertEqual(version_observation.status, releases.PENDING)
+            self.assertEqual(version_observation.installed, "3.0")
+            self.assertEqual(version_observation.candidate, "-")
 
     def test_tool_receipt_constraints_and_python_mismatch_cannot_authorize_candidate(self):
         simple = body("uv tool upgrade sample-tool")
@@ -268,27 +267,27 @@ class PythonApplicationDetectionTests(unittest.TestCase):
             with patch.object(releases, "guest", side_effect=[
                     "/usr/local/bin/uv", "/opt/tool-store", receipt,
                     listing(record("sample-tool"))]) as guest:
-                observed = {}
-                self.assertEqual(releases.inspect("111", "sampletool", observation=observed,
-                                                  script=simple), releases.UNKNOWN)
-                self.assertEqual(observed["version"], "1.0")
+
+                version_observation = releases.inspect("111", "sampletool", script=simple)
+                self.assertEqual(version_observation.status, releases.UNKNOWN)
+                self.assertEqual(version_observation.installed, "1.0")
                 self.assertNotIn("--outdated", guest.call_args.args)
         with patch.object(releases, "guest", side_effect=[
                 "/usr/local/bin/uv", "/opt/tool-store", RECEIPT, "3.13.4",
                 listing(record("sample-tool"))]) as guest:
-            observed = {}
-            self.assertEqual(releases.inspect("111", "sampletool", observation=observed,
-                                              script=body("uv tool install --force --python 3.12 sample-tool")), releases.UNKNOWN)
-            self.assertEqual(observed["version"], "1.0")
+
+            version_observation = releases.inspect("111", "sampletool", script=body("uv tool install --force --python 3.12 sample-tool"))
+            self.assertEqual(version_observation.status, releases.UNKNOWN)
+            self.assertEqual(version_observation.installed, "1.0")
             self.assertNotIn("--outdated", guest.call_args.args)
 
-    def test_cli_report_and_version_only_preserve_existing_observation_contract(self):
-        with patch.object(sys, "argv", ["releases.py", "--report", "111", "sample"]), \
+    def test_cli_availability_and_version_only_preserve_existing_observation_contract(self):
+        with patch.object(sys, "argv", ["releases.py", "111", "sample"]), \
                 patch.object(sys, "stdin", io.StringIO(PIP)), \
                 patch.object(releases, "guest", side_effect=[listing(record()), listing(outdated())]), \
                 contextlib.redirect_stdout(io.StringIO()) as stdout:
             self.assertEqual(releases.main(), releases.PENDING)
-            self.assertEqual(stdout.getvalue(), "probe 1.0\ncandidate 2.0\n")
+            self.assertEqual(stdout.getvalue(), "probe 1.0\navailable 2.0\n")
         with patch.object(sys, "argv", ["releases.py", "--installed-version", "111", "sample"]), \
                 patch.object(sys, "stdin", io.StringIO(PIP)), \
                 patch.object(releases, "guest", return_value=listing(record())) as guest, \

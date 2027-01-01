@@ -16,8 +16,9 @@ Read-only local and Community Scripts inspection and application metadata are in
 | `definition_shell.py` | Shared bounded shell-definition line inspection; discard literal heredoc payloads without executing definitions. |
 | `python_packages.py` | Identify literal pip/uv distribution targets; observe installed package metadata and read-only registry candidates in the verified guest environment. |
 | `node_packages.py` | Identify literal global npm registry targets and source-project manifests; observe installed versions and advisory npm candidates. |
-| `releases.py` | Observe installed and available releases from shared mechanism evidence; distinguish advisory versions from the protected no-op decision. |
-| `availability.sh` | Guarded application availability, report evidence or installed-version-only inspection. |
+| `observation.py` | Immutable installed version, available version and comparison status shared by all mechanism probes. |
+| `releases.py` | Collect and combine version observations without applying update policy. |
+| `availability.sh` | Guarded shared application availability or installed-version-only inspection. |
 | `resources.sh` | Guarded extraction of application resource defaults, evaluating only the existing declaration block inside the guest. |
 
 The LXC resource planner sources only launcher inspection. Application availability uses launcher, definition and version libraries; resource discovery uses launcher and definition libraries. The separate `../results/application.sh` observer uses those libraries to compare before/after versions, interpret successful stage log evidence, and publish results. Actual application updates remain guarded stages in `../lxc/update/application.sh`. The owning runtime retains responsibility for cache creation, authenticated handoff and cleanup. See [internal architecture](../README.md) for the relationship with preflight, LXC resources and results.
@@ -34,7 +35,9 @@ Availability (preflight and check reports) and fresh installed-version observati
 
 When only the application condition is enabled, the existing guarded APT probe uses the classifier's prerequisite decision. If package availability is already known, reuse that observation. Generic APT discovery requires evidence from the canonical updater definition, so an unavailable definition cannot trigger an APT refresh based on an application name. The pure classifier never executes a definition and performs no network or guest operations.
 
-The report and protected preflight consume the same verified version evidence, but answer different questions: a confirmed primary application version match is current for `forge check`, while the preflight may skip execution only when the whole updater is known to have no work. Independent runtime setup, reinstalls or other maintenance do not invalidate a verified release comparison. Missing, ambiguous or conflicting primary release evidence still remains unknown. Confirmed independent component updates remain pending without replacing the application's version; an unverified secondary component is not an unverified primary version. Older definitions without release guards retain the canonical marker convention only if no unsupported mechanism was recognized. This is intentionally bounded static inspection, not a complete shell analyser.
+Every mechanism returns one observation of the installed version, available version and comparison status (pending, current or unknown). The same availability operation and fallback precedence serve both `forge check` and preflight; a verified version match is current for both, regardless of unrelated runtime setup, reinstalls or other updater maintenance. A verified independent component update remains pending without replacing the application's version. Unresolved version selectors remain unknown. The installed-only operation uses the same primary source when no available comparison is required. Older definitions without release guards retain the canonical marker convention only if no unsupported mechanism was recognized. This is bounded static inspection, not a complete shell analyser.
+
+The callers own policy: check reports confirmed updates and unknowns; preflight retains the protected workflow for pending or unknown enabled conditions and skips only when all enabled conditions are current and no required hook or independent package maintenance exists. The detectors neither decide whether to execute an updater nor perform mutations.
 
 DET02–DET05 provide installation/update-mechanism probes; DET04A adds explicit administrator-defined detection and DET04B adds a repository-backed fallback library. DET06 removes the remaining application-specific dispatch and exact updater snapshots. Keep necessary application-specific observations in the [detector library](detectors/README.md), never in the generic classifier. See the [detection roadmap](../../FEATURE_CHECKLIST.md#application-detection-roadmap-approved-2026-12-28).
 
@@ -65,24 +68,19 @@ the verified Community Scripts launcher slug, never the hostname. It
 does not override explicit local identity, known generic installed
 versions or established generic candidates. The installed fallback is
 shared by preflight, check and fresh final results. The available
-fallback can fill unknown availability or a missing primary candidate in
-a pending report. A matching fallback release settles the advisory version
-comparison even when canonical definition or APT prerequisite evidence
-is unavailable.
-The fallback compares application versions only; it cannot cancel
-confirmed pending work or convert an indeterminate protected preflight
-into a confirmed updater no-op. The generic preflight probe retains that
-decision. The local detector contract and update-hook policy are
-unchanged. No additional updater execution, configuration or result model
-is introduced.
+fallback can fill an unresolved primary version comparison, including
+when a secondary component is pending. Verified primary equality or a
+candidate is not replaced. A matching fallback release establishes current
+application evidence for both check and preflight, without cancelling
+confirmed pending component work. Neither detector makes decisions about
+independent package changes, required hooks or recovery. The local
+detector contract and update-hook policy are unchanged.
 
 ## Generic APT applications (DET02)
 
-A literal top-level package upgrade or install in the canonical update function identifies an APT mechanism. A targeted package must be corroborated by the verified launcher identity or a literal `dpkg -l` installation guard; a global package upgrade can identify a package through a matching literal package guard or the conventional `/etc/default/<slug>` file guard and the exact installed package record. Generic OS guards and unrelated dependencies do not identify an application. Forge verifies the installation guard and a unique installed `dpkg-query` record before publishing a package version; a held package retains its installed version but cannot establish a protected no-op.
+A literal top-level package upgrade or install in the canonical update function identifies an APT mechanism. A targeted package must be corroborated by the verified launcher identity or a literal `dpkg -l` installation guard; a global package upgrade can identify a package through a matching literal package guard or the conventional `/etc/default/<slug>` file guard and the exact installed package record. Generic OS guards and unrelated dependencies do not identify an application. Forge verifies the installation guard and a unique installed `dpkg-query` record before publishing a package version; a held package retains its installed version, but a different candidate that cannot be installed remains indeterminate.
 
-Use the existing strict APT refresh (never automatically accept repository identity changes), and reuse its status/indices. For a known global no-upgrade result, reuse the observation; when further evidence is needed, simulate the actual global upgrade operation (including new dependencies for `apt upgrade`) or the targeted installed-package upgrade. A candidate requires the same installed package/version in the dry-run, coherent action counts and a newer Debian version, compared with `dpkg --compare-versions`. Unrelated upgrades do not establish an application candidate. This is advisory, never authorization or an installation command. Fresh final versions only inspect installed evidence, without refreshing indices.
-
-For a report with no verified package upgrade, require matching installed and candidate versions from `apt-cache policy` using the already refreshed indexes. This verifies version equality even when the updater includes repository migration or other maintenance; a missing or different candidate without an applicable simulated upgrade remains unknown. Only the recognized flat APT command/guard subset can establish a protected no-op. Repository migrations, unrecognized commands, ambiguous identities and mixed mechanisms retain protection unless the package/app gate independently confirms pending work. A global package-only updater without an independently verified application identity may confirm no work but cannot invent an app version. APT commands inside release guards are not independent APT checks. This is bounded interpretation, not a general shell parser. The former application-specific APT adapters and prerequisite mappings have been removed.
+Use the existing strict APT refresh (never automatically accept repository identity changes), and reuse its status/indices. For verified installed and candidate equality, use `apt-cache policy` on those indexes irrespective of other package upgrades or updater maintenance. When further evidence is needed, simulate the actual global upgrade operation (including new dependencies for `apt upgrade`) or the targeted installed-package upgrade. A candidate requires the same installed package/version in the dry-run, coherent action counts and a newer Debian version, compared with `dpkg --compare-versions`. An empty simulation, held different candidate or unrelated upgrades alone do not establish equality. A recognized package-only updater without an independently verified application identity may report no separate application update if package evidence is known; it cannot invent an app version. APT commands inside release guards are not independent APT checks. This is bounded interpretation, not a general shell parser. Fresh final versions only inspect installed evidence, without refreshing indices.
 
 ## Generic Git and release evidence (DET03)
 
@@ -90,7 +88,7 @@ A literal `git pull` with an explicit HTTPS GitHub repository and a release tag 
 
 The checkout root and HEAD must be verified against releases selected by the explicit updater repository. The local Git origin is not required to match that repository's URL: repository transfers, renames and alternative origins do not invalidate corroborated commit evidence. Only the updater's identified HTTPS repository is queried; the checkout's configured remote is not used. A local version tag is accepted only when its exact remote tag commit matches HEAD; annotated tags use the peeled commit. If HEAD equals the selected remote release commit, that tag also establishes the installed version even without a local tag. A verified different installed tag establishes pending release-target work and a version transition. With an untagged HEAD, pending work requires locally available ancestry evidence that it is behind the selected release; divergent or unverified commits remain unknown. No objects are fetched for discovery. Missing, malformed or conflicting references, including an unqualified release name colliding with a branch, retain unknown evidence. Queries use read-only Git operations and HTTPS; no fetch, pull, checkout, stash or updater execution during detection.
 
-Only a complete supported literal fixed-tag updater can establish a Git no-op. A matching commit in a delegated, mixed or otherwise unverified updater confirms the release version for a report, not the absence of maintenance work for preflight. The WireGuard/WGDashboard-specific reviewed bodies and availability logic have been removed. No checkout path, repository or application identity is built into the detector. Multiple differing release checks for the same normalized Community Scripts marker no longer independently prove availability or identify an installed version.
+A matching verified commit establishes current release evidence for both callers, including delegated updaters; unrelated maintenance is not version evidence. The WireGuard/WGDashboard-specific reviewed bodies and availability logic have been removed. No checkout path, repository or application identity is built into the detector. Multiple differing release checks for the same normalized Community Scripts marker no longer independently prove availability or identify an installed version.
 
 ## Generic Python applications (DET04)
 
@@ -98,7 +96,7 @@ Identify literal, independent registry distribution upgrades from `pip install -
 
 For uv tools, locate the installed manager using its executable or standard installation paths, discover its tool directory and verify the receipt's first requirement and exact distribution in that environment. If uv itself is missing, the conventional/configured tool directory and valid receipt can still corroborate installed metadata via the environment's Python interpreter in isolated, no-site/no-bytecode mode. No manager or interpreter is downloaded or installed during discovery. Explicit tool Python requests must match the installed interpreter before querying its candidate; receipt constraints and unsupported tool options keep candidate evidence indeterminate.
 
-Use the actual pip/uv installed package listing and the manager's JSON outdated listing, excluding unrelated distributions and reusing each environment observation. Confirm the same installed name/version, non-editable target and a distinct newer registry candidate selected by the manager; no custom version sorter, arbitrary PyPI latest-version assumption, package imports, install, upgrade, build or source execution. Nonpersistent cache mode and no Python downloads are used. This is a package-level advisory candidate for the existing Python environment, not a complete dependency resolution or guarantee of a successful future update. An empty outdated listing alone cannot prove version equality: a distribution with no usable index release can also be omitted. For pip, report mode queries the same manager with `--uptodate` for affirmative matching primary-version evidence. uv does not provide that query, so an empty uv listing remains indeterminate. Dependencies, migrations, force-reinstalls and helper maintenance can still require the protected workflow regardless of version equality. A primary Python observation is reused by reports and fresh final version detection; unrelated dependency candidates never replace a verified application version.
+Use the actual pip/uv installed package listing and the manager's JSON outdated listing, excluding unrelated distributions and reusing each environment observation. Confirm the same installed name/version, non-editable target and a distinct newer registry candidate selected by the manager; no custom version sorter, arbitrary PyPI latest-version assumption, package imports, install, upgrade, build or source execution. Nonpersistent cache mode and no Python downloads are used. This is a package-level advisory candidate for the existing Python environment, not a complete dependency resolution or guarantee of a successful future update. An empty outdated listing alone cannot prove version equality: a distribution with no usable index release can also be omitted. For pip, discovery queries the same manager with `--uptodate` for affirmative matching primary-version evidence. uv does not provide that query, so an empty uv listing remains indeterminate. Unrelated migrations, force-reinstalls and helper maintenance do not alter a verified version comparison. The same primary Python source is used by both availability consumers and fresh final version detection; unrelated dependency candidates never replace a verified application version.
 
 ## Generic Node.js applications (DET05)
 
@@ -130,18 +128,16 @@ supported npm/pnpm/yarn project install or build identifies a possible
 building code. Require a uniquely matching package name and valid
 version; ambiguous or dynamic directories remain unknown. An existing
 verified release marker takes precedence. If the marker is unavailable,
-the project manifest can supply installed evidence and, in report mode,
+the project manifest can supply installed evidence and
 be compared with the verified release guard's candidate. An explicitly
 pending marker cannot be overridden. A source build's dependencies do
 not determine its application release; no npm registry candidate is
 inferred from the manifest.
 
 For global npm packages, an empty outdated result is not proof of
-version equality. In report mode, query the identified primary package's
+version equality. Query the identified primary package's
 `npm view <package>@latest version --json` using the same private cache
-policy and require an explicit matching version. Independent Node.js
-maintenance keeps protected no-op decisions indeterminate even when a
-package is current; a pending registry
+policy and require an explicit matching version. Independent Node.js maintenance does not change verified equality; a pending registry
 candidate is advisory, not a guarantee of compatible dependencies,
 runtime or a successful future update. The versioned fallback library
 remains available for unsupported installation layouts.
@@ -162,4 +158,4 @@ The final table displays the link only for successful LXC updates with verified 
 
 The OS migration preflight also uses the same canonical definition cache. The `installer-os` metadata mode recognizes simple literal `var_os`/`var_version` header declarations and distinguishes overridable defaults from fixed selectors; complex layouts remain unknown and are never evaluated on the host. See [OS migration policy](../lxc/os/README.md).
 
-CHK01 adds internal report mode to the same guarded application probe. It does not return early merely because a different component is pending: the primary, unambiguous release guard can supply a verified `app_candidate` when its release differs from the installed marker. Generic APT evidence can supply a primary package candidate; a versioned fallback may supply a candidate only when generic evidence is incomplete. A dependency-only change can be pending without an app candidate; genuinely missing or ambiguous version evidence remains unknown in reports. When a verified primary version matches the available release, independent maintenance does not generate an application availability warning. Candidate evidence is advisory and not an observed installed-version change. The original availability and version-only modes keep their exit/metadata contracts and early-exit behavior.
+CHK01 and DET07 use one guarded availability probe. It does not return early merely because a different component is pending: the primary, unambiguous release can supply a verified `app_candidate` when its release differs from the installed version. A dependency-only change can be pending without an app candidate; genuinely missing or ambiguous version evidence remains unknown. Candidate evidence is advisory and not an observed installed-version change. The installed-only query does not request available versions when the caller only needs an installed observation.

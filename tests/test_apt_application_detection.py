@@ -62,46 +62,39 @@ class AptApplicationDetectionTests(unittest.TestCase):
         for command, args in (("apt upgrade -y", ("--with-new-pkgs", "upgrade")),
                               ("apt-get -y upgrade", ("upgrade",)),
                               ("apt full-upgrade -y", ("dist-upgrade",))):
-            with self.subTest(command=command):
-                obs, candidate = {}, {}
-                with patch.object(releases, "guest", side_effect=[
-                        "ii \texample\t2:1.0-1", "", "Inst example [2:1.0-1] (2:1.1-1 repo)\n" + ONE]) as guest:
-                    status = releases.inspect("111", "example", releases.PENDING,
-                                              observation=obs, script=broad(operation=command), candidate=candidate)
-                self.assertEqual(status, releases.PENDING)
-                self.assertEqual(obs, {"kind": "probe", "version": "2:1.0-1"})
-                self.assertEqual(candidate, {"version": "2:1.1-1"})
+            with self.subTest(command=command), patch.object(releases, "guest", side_effect=[
+                    "ii \texample\t2:1.0-1", "", "example:\n  Installed: 2:1.0-1\n  Candidate: 2:1.1-1",
+                    "Inst example [2:1.0-1] (2:1.1-1 repo)\n" + ONE]) as guest:
+                result = releases.inspect("111", "example", releases.PENDING, script=broad(operation=command))
+                self.assertEqual(result, releases.VersionObservation(releases.PENDING, "2:1.0-1", "2:1.1-1"))
                 self.assertEqual(guest.call_args_list[-1].args[-len(args):], args)
-                self.assertEqual(guest.call_count, 3)
+                self.assertEqual(guest.call_count, 4)
 
     def test_current_package_does_not_inherit_unrelated_global_updates(self):
-        with patch.object(releases, "guest", side_effect=["ii \texample\t2.1", "",
-                "Inst unrelated [1.0] (2.0 repo)\n" + ONE]):
-            candidate = {}
-            self.assertEqual(releases.inspect("111", "example", releases.PENDING,
-                                              script=broad(), candidate=candidate), releases.CURRENT)
-            self.assertEqual(candidate, {})
-        with patch.object(releases, "guest", side_effect=["ii \texample\t2.1", ""]) as guest:
-            self.assertEqual(releases.inspect("111", "example", releases.CURRENT,
-                                              script=broad()), releases.CURRENT)
-            self.assertEqual(guest.call_count, 2)
+        calls = []
+        for status in (releases.PENDING, releases.CURRENT):
+            with patch.object(releases, "guest", side_effect=[
+                    "ii \texample\t2.1", "", "example:\n  Installed: 2.1\n  Candidate: 2.1"]) as guest:
+                result = releases.inspect("111", "example", status, script=broad())
+                self.assertEqual(result, releases.VersionObservation(releases.CURRENT, "2.1", "2.1"))
+                calls.append(guest.call_args_list)
+        self.assertEqual(calls[0], calls[1])
 
-    def test_targeted_migration_remains_unknown_without_confirmed_package_update(self):
-        for extra, expected in (((), releases.CURRENT), (("unknown_migration",), releases.UNKNOWN)):
-            with patch.object(releases, "guest", side_effect=["ii \texample-server\t2.1", ZERO]) as guest:
-                obs = {}
-                self.assertEqual(releases.inspect("111", "example", releases.CURRENT, observation=obs,
-                                                  script=targeted(extra)), expected)
-                self.assertEqual(obs["version"], "2.1")
-                self.assertEqual(guest.call_args.args[-4:], ("install", "--only-upgrade", "--", "example-server"))
+    def test_targeted_package_comparison_is_independent_of_migration_commands(self):
+        for extra in ((), ("unknown_migration",)):
+            with patch.object(releases, "guest", side_effect=[
+                    "ii \texample-server\t2.1", "example-server:\n  Installed: 2.1\n  Candidate: 2.1"]) as guest:
+                result = releases.inspect("111", "example", releases.CURRENT, script=targeted(extra))
+                self.assertEqual(result, releases.VersionObservation(releases.CURRENT, "2.1", "2.1"))
+                self.assertEqual(guest.call_args.args[-4:], ("apt-cache", "policy", "--", "example-server"))
         with patch.object(releases, "guest", side_effect=[
-                "ii \texample-server\t2.1", "Inst example-server [2.1] (2.2 repo)\n" + ONE]):
-            candidate = {}
-            self.assertEqual(releases.inspect("111", "example", releases.PENDING,
-                                              script=targeted(("unknown_migration",)), candidate=candidate), releases.PENDING)
-            self.assertEqual(candidate, {"version": "2.2"})
+                "ii \texample-server\t2.1", "example-server:\n  Installed: 2.1\n  Candidate: 2.2",
+                "Inst example-server [2.1] (2.2 repo)\n" + ONE]) as guest:
+            result = releases.inspect("111", "example", releases.PENDING, script=targeted(("unknown_migration",)))
+            self.assertEqual(result, releases.VersionObservation(releases.PENDING, "2.1", "2.2"))
+            self.assertEqual(guest.call_args.args[-4:], ("install", "--only-upgrade", "--", "example-server"))
 
-    def test_report_confirms_current_package_independently_of_repository_maintenance(self):
+    def test_package_equality_requires_affirmative_policy(self):
         script = targeted(("unknown_migration",))
         policy = "example-server:\n  Installed: 2.1\n  Candidate: 2.1\n  Version table:"
         for response, expected in ((policy, releases.CURRENT),
@@ -110,18 +103,12 @@ class AptApplicationDetectionTests(unittest.TestCase):
                                    (policy.replace("Installed: 2.1", "Installed: 1.0"), releases.UNKNOWN),
                                    (policy + "\n  Candidate: 2.1", releases.UNKNOWN)):
             with self.subTest(response=response), patch.object(releases, "guest", side_effect=[
-                    "ii \texample-server\t2.1", ZERO, response]) as guest:
-                obs, candidate = {}, {}
-                self.assertEqual(releases.inspect("111", "example", releases.CURRENT,
-                                                  observation=obs, script=script, candidate=candidate,
-                                                  report=True), expected)
-                self.assertEqual(obs["version"], "2.1")
-                self.assertEqual(candidate, {})
-                self.assertEqual(guest.call_args.args[-4:], ("apt-cache", "policy", "--", "example-server"))
-        with patch.object(releases, "guest", side_effect=["ii \texample-server\t2.1", ZERO]) as guest:
-            self.assertEqual(releases.inspect("111", "example", releases.CURRENT, script=script),
-                             releases.UNKNOWN)
-            self.assertEqual(guest.call_count, 2)
+                    "ii \texample-server\t2.1", response, ZERO]) as guest:
+                result = releases.inspect("111", "example", releases.CURRENT, script=script)
+                self.assertEqual(result.status, expected)
+                self.assertEqual(result.installed, "2.1")
+                self.assertEqual(result.available, "2.1" if expected == releases.CURRENT else "-")
+                self.assertEqual(guest.call_args_list[1].args[-4:], ("apt-cache", "policy", "--", "example-server"))
 
     def test_missing_failed_held_or_ambiguous_evidence_is_not_current(self):
         for installed in ("rc \texample-server\t2.1", "ii \tother\t2.1",
@@ -129,18 +116,16 @@ class AptApplicationDetectionTests(unittest.TestCase):
             with patch.object(releases, "guest", return_value=installed):
                 with self.assertRaises(ValueError):
                     releases.installed_version("111", "example", targeted())
-        for installed, status in (("hi \texample-server\t2.1", releases.PENDING),
-                                  ("ii \texample-server\t2.1", releases.UNKNOWN)):
-            with patch.object(releases, "guest", return_value=installed) as guest:
-                obs, candidate = {}, {}
-                self.assertEqual(releases.inspect("111", "example", status, observation=obs,
-                                                  script=targeted(), candidate=candidate), releases.UNKNOWN)
-                self.assertEqual(obs["version"], "2.1")
-                self.assertEqual(candidate, {})
-                guest.assert_called_once()
+        for installed, status, responses in (
+                ("hi \texample-server\t2.1", releases.PENDING, ["example-server:\n  Installed: 2.1\n  Candidate: 2.2"]),
+                ("ii \texample-server\t2.1", releases.UNKNOWN, [])):
+            with patch.object(releases, "guest", side_effect=[installed, *responses]) as guest:
+                result = releases.inspect("111", "example", status, script=targeted())
+                self.assertEqual(result, releases.VersionObservation(installed="2.1"))
+                self.assertEqual(guest.call_count, 1 + len(responses))
         with patch.object(releases, "guest", side_effect=["ii \texample\t2.1",
                 subprocess.CalledProcessError(1, ["test"])]):
-            with self.assertRaises(subprocess.CalledProcessError):
+            with self.assertRaises(ValueError):
                 releases.installed_version("111", "example", broad())
 
     def test_simulation_rejects_mismatched_downgrade_and_dependency_only_candidates(self):
@@ -149,12 +134,10 @@ class AptApplicationDetectionTests(unittest.TestCase):
                     "Inst example-server:arm64 [2.1] (2.2 repo)\n" + ONE,
                     "Inst dependency [1.0] (2.0 repo)\n" + ONE,
                     ONE, "broken output"):
-            with self.subTest(raw=raw):
-                with patch.object(releases, "guest", side_effect=["ii \texample-server\t2.1", raw]):
-                    candidate = {}
-                    self.assertEqual(releases.inspect("111", "example", releases.PENDING,
-                                                      script=targeted(), candidate=candidate), releases.UNKNOWN)
-                    self.assertEqual(candidate, {})
+            with self.subTest(raw=raw), patch.object(releases, "guest", side_effect=[
+                    "ii \texample-server\t2.1", "example-server:\n  Installed: 2.1\n  Candidate: 2.2", raw]):
+                result = releases.inspect("111", "example", releases.PENDING, script=targeted())
+                self.assertEqual(result, releases.VersionObservation(installed="2.1"))
 
     def test_apt_inside_release_guard_is_not_an_independent_apt_mechanism(self):
         guarded = body('if check_for_gh_release "example" "org/example"; then',
@@ -167,8 +150,7 @@ class AptApplicationDetectionTests(unittest.TestCase):
         self.assertIsNone(evidence.primary_marker)
         with patch.object(releases, "marker", return_value="1.0"), \
                 patch.object(releases, "latest", return_value="v1.0"):
-            self.assertEqual(releases.inspect("111", "example", releases.CURRENT,
-                                              script=mixed), releases.UNKNOWN)
+            self.assertEqual(releases.inspect("111", "example", releases.CURRENT, script=mixed).status, releases.UNKNOWN)
 
 
 if __name__ == "__main__":

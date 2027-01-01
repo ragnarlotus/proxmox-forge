@@ -95,7 +95,7 @@ else:
         return subprocess.run(["bash", *map(str, args)], env={**self.env, **env},
                               text=True, capture_output=True, timeout=15)
 
-    def probe(self, mode="report", launcher="official true false sample",
+    def probe(self, mode="availability", launcher="official true false sample",
               package="unchecked", **env):
         return self.invoke(self.app / "availability.sh", "111", package, mode, launcher, **env)
 
@@ -144,7 +144,7 @@ else:
                 self.assertEqual(self.detector_args(), [])
                 self.assertEqual(self.calls(), [["marker", "sample"]])
 
-    def test_report_and_gate_share_verified_versions_without_sharing_noop_policy(self):
+    def test_report_and_gate_share_verified_version_equality(self):
         definition = """function update_script() {
 NODE_VERSION="24" setup_nodejs
 if check_for_gh_release "sample" "org/sample"; then
@@ -164,7 +164,7 @@ fi
         self.assertIn("app_version=1.0", result.stdout)
         self.assertEqual(self.detector_args(), [])
         gate = self.gate(**env)
-        self.assertEqual(gate.stdout.strip(), "unknown app_slug=sample app_version=1.0")
+        self.assertEqual(gate.stdout.strip(), "current app_slug=sample app_version=1.0")
         # Failures to query the actual available version remain unknown.
         report = self.probe(**{**env, "TEST_REMOTE_SAMPLE": ""})
         self.assertEqual(report.returncode, 2, report.stdout + report.stderr)
@@ -176,45 +176,52 @@ fi
         self.assertEqual(result.stdout.strip(), "app_slug=sample app_version=1.0 app_candidate=2.0")
         self.assertEqual(self.detector_args(), [["1.0"]])
 
-    def test_missing_generic_candidate_does_not_cancel_pending_component(self):
+    def test_verified_primary_equality_is_not_overridden_by_component_update(self):
         env = dict(TEST_DEFINITION=PRIMARY + ADDITIONAL, TEST_MARKER_SAMPLE="1.0",
                    TEST_REMOTE_SAMPLE="1.0", TEST_MARKER_ADDON="1.0", TEST_REMOTE_ADDON="2.0")
+        result = self.probe(**env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "app_slug=sample app_version=1.0")
+        self.assertEqual(self.detector_args(), [])
+        result = self.gate(**env)
+        self.assertEqual(result.stdout.strip(), "pending app_slug=sample app_version=1.0")
+        self.assertEqual(self.detector_args(), [])
+        # If primary release evidence is actually missing, the fallback
+        # can supply it without cancelling the component update.
+        env["TEST_REMOTE_SAMPLE"] = ""
         result = self.probe(**env)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "app_slug=sample app_version=1.0 app_candidate=2.0")
         self.assertEqual(self.detector_args(), [["1.0"]])
         self.script("available", 'printf "%s\\n" "$1"; exit 1\n')
-        result = self.probe(**env)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "app_slug=sample app_version=1.0")
         result = self.gate(**env)
         self.assertEqual(result.stdout.strip(), "pending app_slug=sample app_version=1.0")
-        self.assertEqual(self.detector_args(), [])
+        self.assertEqual(self.detector_args(), [["1.0"]])
 
-    def test_matching_fallback_is_current_for_report_not_protected_gate(self):
+    def test_matching_fallback_is_current_for_both_consumers(self):
         self.script("available", 'printf "%s\\n" "$1"; exit 1\n')
         result = self.gate()
-        self.assertEqual(result.stdout.strip(), "unknown app_slug=sample app_version=1.0")
+        self.assertEqual(result.stdout.strip(), "current app_slug=sample app_version=1.0")
         result = self.probe()
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertEqual(result.stdout.strip(), "app_slug=sample app_version=1.0")
         result = self.probe(TEST_OFFLINE="1")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertEqual(self.gate(TEST_OFFLINE="1").stdout.strip(),
-                         "unknown app_slug=sample app_version=1.0")
+                         "current app_slug=sample app_version=1.0")
         apt_definition = "function update_script() {\n  apt-get update\n  apt-get upgrade -y\n}\n"
         for package in ("1", "2", "0"):
             # Independent package evidence does not hide verified version equality.
             result = self.probe(package=package)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-            # The report can confirm equal application versions even when
-            # APT evidence is current, unknown or pending; preflight must not skip.
+            # Both callers confirm equality independently of APT status;
+            # the package gate handles its own status separately.
             definition = apt_definition + self.env["TEST_DEFINITION"]
             result = self.probe(package=package, TEST_DEFINITION=definition)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             for actual_definition in (definition, self.env["TEST_DEFINITION"]):
                 gate = self.probe("availability", package=package, TEST_DEFINITION=actual_definition)
-                self.assertEqual(gate.returncode, 2, gate.stdout + gate.stderr)
+                self.assertEqual(gate.returncode, 1, gate.stdout + gate.stderr)
         # A known generic no-op remains valid without consulting the fallback.
         gate = self.probe("availability", package="1", TEST_DEFINITION=PRIMARY,
                           TEST_MARKER_SAMPLE="1.0", TEST_REMOTE_SAMPLE="1.0")
@@ -254,7 +261,7 @@ fi
         local = self.hooks / "111/detection"
         local.mkdir(parents=True)
         (local / "installed.sh").write_text('printf "9.0\\n"\n')
-        result = self.invoke(self.app / "availability.sh", "111", "unchecked", "report",
+        result = self.invoke(self.app / "availability.sh", "111", "unchecked", "availability",
                              "official true false sample", local)
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertEqual(result.stdout.strip(), "app_slug=@local app_version=9.0")

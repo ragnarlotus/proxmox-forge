@@ -57,7 +57,7 @@ Only a single version token matching `v?[0-9][A-Za-z0-9._+~:-]{0,127}`
 The available detector determines ordering and compatibility for its
 application; Forge does not assume that a different remote version is
 necessarily an upgrade. It may independently confirm a candidate when
-the installed detector is unavailable, but cannot establish a no-op
+the installed detector is unavailable, but cannot establish equality
 without verified installed evidence. Exit 1 alone is not evidence that
 the application is current.
 

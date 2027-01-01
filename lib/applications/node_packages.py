@@ -10,6 +10,8 @@ import subprocess
 
 from definition_shell import code_lines
 
+from observation import PENDING, CURRENT, UNKNOWN, VersionObservation
+
 NAME = re.compile(r"(?:@[a-z0-9][a-z0-9._-]{0,62}/)?[a-z0-9][a-z0-9._-]{0,127}\Z")
 STABLE = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 SEMVER = re.compile(STABLE + r"(?:-[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?(?:\+[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?\Z")
@@ -20,7 +22,6 @@ OPERATION = re.compile(r"(?<![A-Za-z0-9_-])(?:npm|pnpm|yarn)\s+(?:[^\s]+\s+)*?"
 CONTEXT = re.compile(r"\b(?:PATH|HOME|NVM_DIR|NODE_PATH|NODE_OPTIONS|XDG_CONFIG_HOME|"
                      r"npm_config_[A-Za-z0-9_]+|NPM_CONFIG_[A-Za-z0-9_]+)\s*=|"
                      r"\b(?:nvm|mise|fnm|volta|npm\s+config)\b")
-PENDING, CURRENT, UNKNOWN = 0, 1, 2
 
 
 @dataclass(frozen=True)
@@ -243,22 +244,22 @@ def project_version(vmid, evidence, guest):
     return matches[0] if len(matches) == 1 else ""
 
 
-def observe(vmid, evidence, observation, candidate, guest, *, version_only=False, report=False):
-    if observation is not None:
-        observation.update(kind="probe", version="-")
+def observe(vmid, evidence, guest, *, installed_only=False, include_project=True):
+    """Observe registry versions and, where applicable, the source manifest."""
     groups = {}
     for target in evidence.targets:
-        if not version_only or target == evidence.primary:
+        if not installed_only or target == evidence.primary:
             groups.setdefault(target.executable, []).append(target)
+    version = available = "-"
     pending = current = False
     for executable, targets in groups.items():
         try:
             data = query(vmid, executable, tuple(t.package for t in targets), "ls", guest)
             rows = installed_rows(data, tuple(t.package for t in targets))
-            if evidence.primary in targets and observation is not None:
+            if evidence.primary in targets:
                 if row := rows.get(evidence.primary.package):
-                    observation["version"] = row["version"]
-            if version_only:
+                    version = row["version"]
+            if installed_only:
                 continue
             eligible = {name: row for name, row in rows.items() if registry_install(data, name, row)}
             if not eligible:
@@ -273,25 +274,20 @@ def observe(vmid, evidence, observation, candidate, guest, *, version_only=False
                         or not newer(installed["version"], row.get("wanted"))):
                     continue
                 pending = True
-                if candidate is not None and evidence.primary in targets and name == evidence.primary.package:
-                    candidate["version"] = row["wanted"]
+                if evidence.primary in targets and name == evidence.primary.package:
+                    available = row["wanted"]
             primary = evidence.primary
-            if (report and not pending and primary in targets and
-                    primary.package in eligible and primary.package not in outdated):
+            if (primary in targets and primary.package in eligible and primary.package not in outdated):
                 response = guest(vmid, "sh", "-c", NPM_QUERY, "_", executable, "view",
                                  "--json", "--", primary.package + "@latest", "version", timeout=55)
                 if len(response) <= 1024:
                     latest_version = json.loads(response)
                     current = (version_token(latest_version) and
                                latest_version == eligible[primary.package]["version"])
-            if pending and candidate is None:
-                break
+                    if current:
+                        available = latest_version
         except (ValueError, OSError, subprocess.SubprocessError, RecursionError):
             continue
-    if observation is not None and evidence.primary is None and evidence.projects:
-        version = project_version(vmid, evidence, guest)
-        if version:
-            observation["version"] = version
-    # Even a current registry target does not prove that the entire updater
-    # (dependencies, reinstalls, migrations, setup_nodejs) has no work.
-    return PENDING if pending else CURRENT if report and current else UNKNOWN
+    if include_project and evidence.primary is None and evidence.projects:
+        version = project_version(vmid, evidence, guest) or "-"
+    return VersionObservation(PENDING if pending else CURRENT if current else UNKNOWN, version, available)

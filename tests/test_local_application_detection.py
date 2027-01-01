@@ -64,7 +64,7 @@ sys.exit(subprocess.run(["bash", "-s", "--", *args[10:]], input=body).returncode
         return subprocess.run(["bash", *map(str, args)], env={**self.env, **env},
                               text=True, capture_output=True, timeout=10)
 
-    def probe(self, mode="report"):
+    def probe(self, mode="availability"):
         return self.invoke(APP / "availability.sh", "131", "unchecked", mode,
                            "official true false debian", self.detectors)
 

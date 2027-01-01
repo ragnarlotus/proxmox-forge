@@ -3,12 +3,14 @@
 
 Static recognition is deliberately limited to literal updater operations.
 An installed package and a matching updater identity are both required;
-an unrelated OS upgrade or an incomplete updater cannot prove an app no-op.
+an unrelated OS upgrade cannot establish an application version.
 """
 from dataclasses import dataclass
 import re
 import shlex
 import subprocess
+
+from observation import PENDING, CURRENT, UNKNOWN, VersionObservation
 
 PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]{1,127}\Z")
 VERSION = re.compile(r"[0-9][A-Za-z0-9.+~:-]{0,127}\Z")
@@ -16,7 +18,6 @@ PATH = r"/[A-Za-z0-9_./+\-]+"
 FILE_GUARD = re.compile(r"if \[\[ ! (-[fd]) (" + PATH + r") \]\]; then\Z")
 PACKAGE_GUARD = re.compile(r"if ! dpkg -l ([a-z0-9][a-z0-9+.-]+) &>/dev/null; then\Z")
 MESSAGE = re.compile(r'msg_(?:info|ok|error) "[^"\\`]*"\Z')
-PENDING, CURRENT, UNKNOWN = 0, 1, 2
 
 
 @dataclass(frozen=True)
@@ -173,72 +174,65 @@ def cache_current(vmid, name, installed, guest):
     return CURRENT if local == [installed] and remote == [installed] else UNKNOWN
 
 
-def observe(vmid, evidence, status, observation, candidate, guest, *, report=False):
-    if observation is not None and evidence.package:
-        observation.update(kind="probe", version="-")
-    if evidence.package:
-        name, installed, held = installed_version(vmid, evidence, guest)
-        if observation is not None:
-            observation.update(kind="probe", version=installed)
-        if held:
-            return cache_current(vmid, name, installed, guest) if report and status in (PENDING, CURRENT) else UNKNOWN
-    else:
-        if not evidence.complete:
-            return UNKNOWN
-        for kind, value in evidence.guards:
-            if kind in ("-f", "-d"):
-                guest(vmid, "test", kind, value)
-            else:
-                installed_package(vmid, value, guest)
-        return CURRENT if status == CURRENT else UNKNOWN
-    if status not in (PENDING, CURRENT):
-        return UNKNOWN
-    if status == CURRENT and not evidence.targeted:
-        if report:
-            return cache_current(vmid, name, installed, guest)
-        return CURRENT if evidence.complete else UNKNOWN
+def observe(vmid, evidence, status, guest, *, installed_only=False):
+    """Observe the package and its compatible candidate on refreshed indexes."""
+    installed = "-"
+    try:
+        if not evidence.package:
+            # A fully identified package-only updater has no separate app.
+            if not installed_only and evidence.complete:
+                for kind, value in evidence.guards:
+                    if kind in ("-f", "-d"):
+                        guest(vmid, "test", kind, value)
+                    else:
+                        installed_package(vmid, value, guest)
+                if status in (PENDING, CURRENT):
+                    return VersionObservation(CURRENT)
+            return VersionObservation()
 
-    # Use the actual updater operation rather than claiming that a
-    # package kept back by a global upgrade would be installed by it.
-    args = ("install", "--only-upgrade", "--", name) if evidence.targeted else evidence.upgrade_args
-    if not args:
-        return UNKNOWN
-    output, summary = simulate(vmid, args, guest)
-    if summary is None:
-        return UNKNOWN
-    inst_actions = re.findall(r"^Inst .+$", output, re.M)
-    upgraded_actions = [line for line in inst_actions if re.match(r"^Inst \S+ \[[^\]\n]+\] \(", line)]
-    if len(inst_actions) != summary[0] + summary[1] or len(upgraded_actions) != summary[0]:
-        return UNKNOWN
-    if len(re.findall(r"^Remv .+$", output, re.M)) != summary[2]:
-        return UNKNOWN
-    package_lines = re.findall(r"^Inst (" + re.escape(evidence.package)
-                               + r"(?::[a-z0-9-]+)?) (.*)$", output, re.M)
-    if package_lines:
+        name, installed, held = installed_version(vmid, evidence, guest)
+        if installed_only or status not in (PENDING, CURRENT):
+            return VersionObservation(installed=installed)
+
+        # Compare the same manager candidate regardless of package-workflow
+        # status. Matching policy is affirmative equality, not merely an empty
+        # dry-run. A changed candidate needs an applicable simulated upgrade.
+        try:
+            if cache_current(vmid, name, installed, guest) == CURRENT:
+                return VersionObservation(CURRENT, installed, installed)
+        except (ValueError, OSError, subprocess.SubprocessError):
+            # A failed policy query is not equality, but a verified actual
+            # upgrade can still establish a positive candidate.
+            pass
+        if held:
+            return VersionObservation(installed=installed)
+        args = ("install", "--only-upgrade", "--", name) if evidence.targeted else evidence.upgrade_args
+        if not args:
+            return VersionObservation(installed=installed)
+        output, summary = simulate(vmid, args, guest)
+        if summary is None:
+            return VersionObservation(installed=installed)
+        inst_actions = re.findall(r"^Inst .+$", output, re.M)
+        upgraded_actions = [line for line in inst_actions if re.match(r"^Inst \S+ \[[^\]\n]+\] \(", line)]
+        if len(inst_actions) != summary[0] + summary[1] or len(upgraded_actions) != summary[0]:
+            return VersionObservation(installed=installed)
+        if len(re.findall(r"^Remv .+$", output, re.M)) != summary[2]:
+            return VersionObservation(installed=installed)
+        package_lines = re.findall(r"^Inst (" + re.escape(evidence.package)
+                                   + r"(?::[a-z0-9-]+)?) (.*)$", output, re.M)
         if len(package_lines) != 1 or summary[0] == 0:
-            return UNKNOWN
+            return VersionObservation(installed=installed)
         actual, action = package_lines[0]
         if actual not in (evidence.package, name):
-            return UNKNOWN
+            return VersionObservation(installed=installed)
         match = re.match(r"\[([^\]]+)\] \(([^ )]+)(?: |\))", action)
         if not match or match[1] != installed or not VERSION.fullmatch(match[2]):
-            return UNKNOWN
+            return VersionObservation(installed=installed)
         new = match[2]
-        # Debian version ordering (epochs, revisions, tilde) is not SemVer.
         cmp = subprocess.run(["dpkg", "--compare-versions", installed, "lt", new],
                              stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
-        if cmp.returncode != 0:
-            return UNKNOWN
-        if candidate is not None:
-            candidate["version"] = new
-        return PENDING
-    # A global dry-run may contain unrelated upgrades. They do not prove
-    # application availability. A targeted dependency-only change is unknown.
-    if not report and evidence.targeted and (any(summary) or re.search(r"^(Inst|Remv|Conf) ", output, re.M)):
-        return UNKNOWN
-    if re.search(r"^(?:Remv|Conf) " + re.escape(evidence.package) + r"(?::[a-z0-9-]+)?(?: |$)",
-                 output, re.M):
-        return UNKNOWN
-    if report:
-        return cache_current(vmid, name, installed, guest)
-    return CURRENT if evidence.complete else UNKNOWN
+        if cmp.returncode == 0:
+            return VersionObservation(PENDING, installed, new)
+        return VersionObservation(installed=installed)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return VersionObservation(installed=installed)
