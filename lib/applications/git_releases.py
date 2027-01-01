@@ -6,7 +6,7 @@ import posixpath
 import re
 import subprocess
 
-from legacy import function_body
+from definition_shell import function_body
 
 PATH = r"/[A-Za-z0-9_./+\-]+"
 REPO = r"[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_-][A-Za-z0-9_.-]*"

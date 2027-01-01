@@ -121,7 +121,6 @@ class GitMechanismTests(unittest.TestCase):
     def test_delegate_is_not_tied_to_application_or_exact_body(self):
         evidence = mechanisms.identify("independent-name", DELEGATED)
         self.assertTrue(evidence.requires_apt)
-        self.assertIsNone(evidence.legacy_adapter)
         self.assertTrue(evidence.git.debian_dispatch)
         for local in (LOCAL, LOCAL.replace("report_error", "new_error_handler")):
             state, observed, candidate, guest, latest = self.observe(DELEGATED, local=local)

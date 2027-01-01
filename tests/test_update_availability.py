@@ -15,7 +15,6 @@ ROOT = Path(__file__).resolve().parents[1]
 PREFLIGHT = ROOT / "lib/preflight"
 # Resolve sibling application imports only while loading this test module.
 with patch.object(sys, "path", [str(ROOT / "lib/applications"), *sys.path]):
-    import legacy
     import mechanisms
 
     spec = importlib.util.spec_from_file_location(
@@ -610,46 +609,26 @@ class ReleaseProbeTests(unittest.TestCase):
                     releases.latest("org/repo", "", "v")
 
 
-class ReviewedUpdaterTests(unittest.TestCase):
-    def script(self, slug, function="update_script"):
-        return function + "() {\n" + legacy.REVIEWED_BODIES[slug] + "\n}\n"
-
-    def test_apt_requirement_preserves_legacy_index_evidence_independent_of_review(self):
-        for slug, required in legacy.LEGACY_APT_REQUIRED.items():
-            script = self.script(slug)
-            for identity, definition, expected, matches in (
-                    (slug, script, required, True),
-                    (slug, script.replace("header_info", "header_info\nunknown_migration"),
-                     required, False),
-                    (slug, "", required, False),
-                    ("unrelated-app", script, mechanisms.identify("unrelated-app", script).apt.detected, False)):
-                with self.subTest(slug=identity, expected=expected, matches=matches):
-                    evidence = mechanisms.identify(identity, definition)
+class MixedUpdaterTests(unittest.TestCase):
+    def test_apt_requirement_comes_from_definition_not_application_identity(self):
+        script = """update_script() {
+apt_update_safe
+$STD apt upgrade -y
+/usr/local/bin/sample -up
+}
+"""
+        for slug in ("sample", "unrelated-app"):
+            for definition, expected in ((script, True), ("", False)):
+                with self.subTest(slug=slug, expected=expected):
+                    evidence = mechanisms.identify(slug, definition)
                     self.assertEqual(evidence.requires_apt, expected)
-                    self.assertEqual(evidence.legacy_matches, matches)
                     result = subprocess.run(
                         ["python3", str(ROOT / "lib/applications/releases.py"),
-                         "--requires-apt", identity],
+                         "--requires-apt", slug],
                         input=definition, capture_output=True, text=True)
                     self.assertEqual(result.returncode, 0 if expected else 1, result.stderr)
                     self.assertEqual(result.stdout, "")
-
-    def test_pihole_requires_all_three_fresh_stable_components(self):
-        lines = []
-        for component in ("CORE", "WEB", "FTL"):
-            lines += [component + "_BRANCH=master", component + "_VERSION=v6.6",
-                      "GITHUB_" + component + "_VERSION=v6.6"]
-        data = "\n".join(lines)
-        for output, expected in ((data, releases.CURRENT),
-                                 (data.replace("GITHUB_WEB_VERSION=v6.6", "GITHUB_WEB_VERSION=v6.7"), releases.PENDING),
-                                 (data.replace("FTL_BRANCH=master", "FTL_BRANCH=development"), releases.UNKNOWN),
-                                 (data.replace("GITHUB_FTL_VERSION=v6.6", "GITHUB_FTL_VERSION=null"), releases.UNKNOWN)):
-            with patch.object(releases, "guest", return_value=output) as guest:
-                observed = {}
-                self.assertEqual(releases.pihole_state("111", observed), expected)
-                self.assertEqual(observed, {"kind": "probe", "version": "v6.6"})
-                self.assertIn("updatechecker", guest.call_args.args[-1])
-                self.assertNotIn("-up", guest.call_args.args[-1])
+            self.assertEqual(releases.inspect("111", slug, 1, script=script), releases.UNKNOWN)
 
 
 if __name__ == "__main__":

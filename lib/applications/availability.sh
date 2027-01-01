@@ -36,8 +36,8 @@ if [[ "$mode" == version-only ]]; then
 fi
 # Inspect the canonical definition as data and resolve APT prerequisites in
 # the shared mechanism classifier. Generic APT discovery requires actual
-# updater evidence; only the remaining legacy adapters retain their prior
-# requirements when definitions are unavailable. Keep APT under the lock.
+# updater evidence; unavailable definitions do not imply an APT prerequisite.
+# Keep APT under the lock.
 apt_metadata="" observation="" definition=""
 rc=2
 definition_available=false
