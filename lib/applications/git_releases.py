@@ -253,8 +253,9 @@ def read_checkout(vmid, target, guest):
     if not absolute(root) or (root != target.directory and
                               not target.directory.startswith(root.rstrip("/") + "/")):
         raise ValueError("unverified checkout")
-    if repository(git("remote", "get-url", "origin")).lower() != target.repository.lower():
-        raise ValueError("Git origin does not match updater repository")
+    # The explicit updater repository supplies the authoritative release
+    # references. The stored origin can be absent, renamed or transferred;
+    # corroborate HEAD against release tag commits instead.
     head = git("rev-parse", "--verify", "HEAD")
     if not SHA.fullmatch(head):
         raise ValueError("invalid Git HEAD")
