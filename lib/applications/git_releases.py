@@ -286,7 +286,7 @@ def remote_commit(vmid, target, tag, guest, *, unqualified=False):
     return values.get(ref + "^{}", values[ref])
 
 
-def observe(vmid, evidence, observation, candidate, guest, latest, *, version_only=False):
+def observe(vmid, evidence, observation, candidate, guest, latest, *, version_only=False, report=False):
     if observation is not None:
         observation.update(kind="probe", version="-")
     target = resolve(vmid, evidence, guest)
@@ -313,7 +313,7 @@ def observe(vmid, evidence, observation, candidate, guest, latest, *, version_on
             observation["version"] = tag
         # Git equality alone does not establish that the surrounding
         # updater (dependencies, migrations, restarts) is a no-op.
-        return CURRENT if evidence.complete else UNKNOWN
+        return CURRENT if report or evidence.complete else UNKNOWN
     if installed:
         if candidate is not None and installed != tag:
             candidate["version"] = tag

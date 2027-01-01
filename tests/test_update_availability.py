@@ -447,8 +447,8 @@ class ReleaseProbeTests(unittest.TestCase):
             '  if check_for_gh_release "dependency" "org/dep"; then\n')
         # Replace the fixture escape (Bash source is data only).
         script = script.replace("\\$", "$")
-        checks, unknown = mechanisms.release_checks(script)
-        self.assertFalse(unknown)
+        checks, unknown, other = mechanisms.release_checks(script)
+        self.assertFalse(unknown or other)
         self.assertEqual(checks, [("mainapp", "org/app", "v3.4.2", ""),
                                   ("dependency", "org/dep", "", "")])
 
@@ -458,8 +458,8 @@ class ReleaseProbeTests(unittest.TestCase):
                        'if check_for_gh_release "app" "org/repo" "${RELEASE}"; then',
                        'if check_for_gh_tag "app" "org/repo"; then',
                        'if check_for_gh_release "app" "org/repo"; then\n  git pull'):
-            checks, unknown = mechanisms.release_checks(script.replace("\\$", "$"))
-            self.assertTrue(unknown)
+            checks, unknown, other = mechanisms.release_checks(script.replace("\\$", "$"))
+            self.assertTrue(unknown or other)
 
     def test_unhandled_uv_tool_update_does_not_identify_a_dependency_as_app(self):
         script = ('if check_for_gh_release "dependency" "org/dep"; then\n'
@@ -549,6 +549,16 @@ class ReleaseProbeTests(unittest.TestCase):
             self.assertEqual(releases.inspect("111", "app", script=script), releases.PENDING)
             self.assertEqual(marker.call_count, 1)
 
+    def test_report_does_not_infer_current_from_unresolved_primary_release_selector(self):
+        for script in ('if check_for_gh_release "app" "org/app"; then\n'
+                       'if check_for_gh_release "app" "$REPO"; then',
+                       'if check_for_gh_release "app" "org/app"; then\n'
+                       'if check_for_gh_release "app" "org/other"; then'):
+            with self.subTest(script=script), patch.object(releases, "marker", return_value="1.0"), \
+                    patch.object(releases, "latest", return_value="v1.0"):
+                self.assertEqual(releases.inspect("111", "app", script=script,
+                                                  candidate={}, report=True), releases.UNKNOWN)
+
     def test_generic_marker_identity_is_shared_and_unambiguous(self):
         for slug, script, expected in (
                 ("sample", 'if check_for_gh_release "sample-binary" "org/sample"; then', "sample-binary"),
@@ -595,7 +605,7 @@ class ReleaseProbeTests(unittest.TestCase):
     def test_prefix_uses_filtered_list_and_numeric_order(self):
         script = 'if check_for_gh_release "opengym" "DuarteSantos8/openGym" "" "" "v"; then'
         self.assertEqual(mechanisms.release_checks(script),
-                         ([("opengym", "DuarteSantos8/openGym", "", "v")], False))
+                         ([("opengym", "DuarteSantos8/openGym", "", "v")], False, False))
         def item(tag, pre=False, draft=False):
             return {"tag_name": tag, "prerelease": pre, "draft": draft}
         data = [item("v1.9.0"), item("v1.10.0"), item("v9.0.0", pre=True),

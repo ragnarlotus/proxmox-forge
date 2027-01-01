@@ -183,6 +183,29 @@ class PythonApplicationDetectionTests(unittest.TestCase):
                 self.assertEqual(observed["version"], "1.0")
                 self.assertEqual(candidate, {})
 
+    def test_report_confirms_pip_equality_only_with_affirmative_index_evidence(self):
+        for result, expected in ((listing(record()), releases.CURRENT),
+                                 ("[]", releases.UNKNOWN),
+                                 (listing(record(version="0.9")), releases.UNKNOWN),
+                                 (listing(record(name="unrelated")), releases.UNKNOWN),
+                                 (subprocess.CalledProcessError(1, ["pip"]), releases.UNKNOWN)):
+            obs, candidate = {}, {}
+            with patch.object(releases, "guest", side_effect=[listing(record()), "[]", result]) as guest:
+                self.assertEqual(releases.inspect("111", "sample", observation=obs, script=PIP,
+                                                  candidate=candidate, report=True), expected)
+                self.assertEqual(obs["version"], "1.0")
+                self.assertEqual(candidate, {})
+                self.assertIn("--uptodate", guest.call_args.args)
+        # uv does not have pip's affirmative --uptodate query. An empty
+        # uv listing is insufficient even when installed evidence is valid.
+        obs = {}
+        with patch.object(releases, "guest", side_effect=[
+                "/usr/local/bin/uv", listing(record()), "[]"]) as guest:
+            self.assertEqual(releases.inspect("111", "sample", observation=obs,
+                                              script=UV_PIP, report=True), releases.UNKNOWN)
+            self.assertEqual(obs["version"], "1.0")
+            self.assertEqual(guest.call_count, 3)
+
     def test_unverified_and_ambiguous_installed_metadata_is_unknown(self):
         for output in (listing(record("other")), listing(record("sample"), record("SAMPLE")),
                        listing(record(version="not-a-version")), "{}", listing(record(editable_project_location="/opt/src"))):

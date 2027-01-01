@@ -112,55 +112,77 @@ def primary_node(evidence):
             and not evidence.git.detected and not evidence.apt.package)
 
 
-def inspect(vmid, slug, package_status=None, observation=None, *, script, candidate=None):
+def inspect(vmid, slug, package_status=None, observation=None, *, script, candidate=None, report=False):
+    """Observe releases once; distinguish version equality from updater safety.
+
+    Report mode concerns verified application versions. The existing gate
+    still requires complete evidence that the whole updater has no work.
+    """
     evidence = identify(slug, script)
     checks, unknown = evidence.release_guards, evidence.unsupported
     python_primary = primary_python(evidence)
     node_primary = primary_node(evidence)
-    python_pending = False
-    node_pending = False
+    python_status = node_status = UNKNOWN
     node_observed = False
     if evidence.python.detected and (python_primary or not checks):
         # Observe Python even if an independent release guard is current or
         # pending. Preserve the authoritative installed-version observation.
         python_observation = observation if python_primary or not (
             evidence.python.primary or checks or node_primary or evidence.git.detected or evidence.apt.detected) else None
-        python_pending = python_packages.observe(
+        python_status = python_packages.observe(
             vmid, evidence.python, python_observation,
-            candidate if python_primary else None, guest) == PENDING
+            candidate if python_primary else None, guest, report=report and python_primary)
     if (evidence.node.detected or evidence.node.projects) and (node_primary or not checks):
         # Preserve an independently established primary identity. A registry
         # dependency can be pending without becoming the application's version.
         node_observation = observation if node_primary or not (
             evidence.node.primary or evidence.node.projects or checks or python_primary
             or evidence.git.detected or evidence.apt.detected) else None
-        node_pending = node_packages.observe(
-            vmid, evidence.node, node_observation, candidate if node_primary else None, guest) == PENDING
+        node_status = node_packages.observe(
+            vmid, evidence.node, node_observation, candidate if node_primary else None, guest,
+            report=report and node_primary)
         node_observed = True
     if (observation is not None and not observation and not checks
             and evidence.python.primary is not None and evidence.node.primary is not None
             and not evidence.git.detected and not evidence.apt.package):
         observation.update(kind="probe", version="-")
+    python_pending, node_pending = python_status == PENDING, node_status == PENDING
     component_pending = python_pending or node_pending
-    if candidate is None and ((python_primary and python_pending) or (node_primary and node_pending)):
+    primary_current = ((python_primary and python_status == CURRENT) or
+                       (node_primary and node_status == CURRENT))
+    if not report and candidate is None and ((python_primary and python_pending) or (node_primary and node_pending)):
         return PENDING
     if not checks:
         if component_pending and (python_primary or node_primary or not (evidence.git.detected or evidence.apt.detected)):
             return PENDING
+        if report and primary_current:
+            return UNKNOWN if evidence.release_unsupported else CURRENT
         try:
             if evidence.git.detected:
-                result = git_releases.observe(vmid, evidence.git, observation, candidate, guest, latest)
+                result = git_releases.observe(vmid, evidence.git, observation, candidate, guest, latest, report=report)
             elif evidence.apt.detected:
                 result = apt_packages.observe(vmid, evidence.apt, package_status,
                                               None if python_primary or node_primary else observation,
-                                              None if python_primary or node_primary else candidate, guest)
+                                              None if python_primary or node_primary else candidate, guest,
+                                              report=report and not (python_primary or node_primary))
             else:
                 return UNKNOWN
         except (ValueError, OSError, subprocess.SubprocessError):
             if component_pending:
                 return PENDING
             raise
-        return PENDING if component_pending else UNKNOWN if unknown and result == CURRENT else result
+        if component_pending:
+            return PENDING
+        if result == CURRENT:
+            if not report:
+                return UNKNOWN if unknown else CURRENT
+            # A separate package-only no-op cannot resolve an unverified
+            # Python/Node application. Without an identified app package or
+            # checkout, retain the original strict package-only evidence.
+            if (evidence.release_unsupported or python_primary or node_primary or
+                    (not evidence.git.detected and not evidence.apt.package and unknown)):
+                return UNKNOWN
+        return result
     primary = evidence.primary_marker
     if observation is not None and primary is None and not python_primary and not node_primary:
         # Never substitute a guessed canonical marker for ambiguous checks.
@@ -171,16 +193,31 @@ def inspect(vmid, slug, package_status=None, observation=None, *, script, candid
     for app, repo, pin, prefix in checks:
         if app in ambiguous:
             continue
+        if observation is not None and app == primary:
+            observation.update(kind="marker", version="-")
         try:
-            if observation is not None and app == primary:
-                observation.update(kind="marker", version="-")
             installed = marker(vmid, app)
+        except (ValueError, OSError, subprocess.SubprocessError):
+            unknown = True
+            # A source project is independent installed-version evidence.
+            # An absent marker can force a protected deployment even when
+            # the manifest matches; the advisory report compares versions.
+            if (not report or app != primary or not evidence.node.projects or
+                    evidence.node.primary is not None):
+                continue
+            installed = node_packages.project_version(vmid, evidence.node, guest)
+            if not installed:
+                continue
+            if observation is not None:
+                observation.update(kind="probe", version=installed)
+        else:
             if observation is not None and app == primary and installed != "pending":
                 observation.update(kind="marker", version=installed)
+        try:
             if installed == "pending":
                 if app == primary:
                     primary_incomplete = True
-                if candidate is None:
+                if not report and candidate is None:
                     pending = True
                 else:
                     unknown = True
@@ -190,10 +227,12 @@ def inspect(vmid, slug, package_status=None, observation=None, *, script, candid
                     pending = True
                     if candidate is not None and app == primary:
                         candidate["version"] = remote
+                elif app == primary:
+                    primary_current = True
             # The protected update gate needs only the first affirmative
             # result; a report continues to observe the primary app even
             # when a dependency was the first pending release.
-            if pending and candidate is None:
+            if pending and not report and candidate is None:
                 return PENDING
         except (ValueError, OSError, subprocess.SubprocessError):
             unknown = True
@@ -201,9 +240,7 @@ def inspect(vmid, slug, package_status=None, observation=None, *, script, candid
         pending = python_packages.observe(vmid, evidence.python, None, None, guest) == PENDING
     if evidence.node.detected and not node_observed and not pending:
         pending = node_packages.observe(vmid, evidence.node, None, None, guest) == PENDING
-    # A source project can corroborate an installed version when a marker
-    # is unavailable, but not when an interrupted deployment is known.
-    if (observation is not None and primary is not None and not primary_incomplete
+    if (not report and observation is not None and primary is not None and not primary_incomplete
             and observation.get("version") == "-" and evidence.node.projects
             and evidence.node.primary is None):
         version = node_packages.project_version(vmid, evidence.node, guest)
@@ -216,7 +253,14 @@ def inspect(vmid, slug, package_status=None, observation=None, *, script, candid
             pending = pending or git_releases.observe(vmid, evidence.git, None, None, guest, latest) == PENDING
         except (ValueError, OSError, subprocess.SubprocessError):
             unknown = True
-    return PENDING if pending else UNKNOWN if unknown else CURRENT
+    if pending:
+        return PENDING
+    if report:
+        # A verified primary version is not made indeterminate by runtime
+        # setup or dependency maintenance. Still reject ambiguous release
+        # selectors; positive component updates above remain visible.
+        return CURRENT if primary_current and not evidence.release_unsupported else UNKNOWN
+    return UNKNOWN if unknown else CURRENT
 
 
 def installed_version(vmid, slug, script):
@@ -290,7 +334,7 @@ def main():
             return UNKNOWN
         result = inspect(args[0], args[1],
                          None if status == "unchecked" else int(status), observation,
-                         script=script, candidate=candidate)
+                         script=script, candidate=candidate, report=report)
     except (ValueError, OSError, subprocess.SubprocessError):
         result = UNKNOWN
     # This is supplementary installed-version evidence, not the decision.

@@ -23,7 +23,10 @@ another enabled condition. The returned space-delimited observation contains:
 - `package_status`, `application_status`: `pending`, `current`, `unknown`, or
   `disabled`. A package report counts only simulated upgrades; removal-only
   maintenance does not establish available updates. A failed refresh or
-  invalid simulation cannot establish zero pending updates.
+  invalid simulation cannot establish zero pending updates. In a check
+  report, matching verified primary application versions are current even
+  if the updater has other maintenance; preflight retains its stricter
+  whole-updater no-op decision. Missing release evidence remains unknown.
 - `apt_upgraded`, `apt_installed`, `apt_removed`, `apt_kept`: the validated
   summary of the planned upgrade operation, omitted if not established.
   These are not installed-package results.

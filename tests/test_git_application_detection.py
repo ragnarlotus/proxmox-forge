@@ -97,12 +97,12 @@ def responses(args, *, head=OLD, tags="v1.0", local=LOCAL,
 
 
 class GitMechanismTests(unittest.TestCase):
-    def observe(self, script, **kwargs):
+    def observe(self, script, *, report=False, **kwargs):
         observation, candidate = {}, {}
         with patch.object(releases, "guest", side_effect=lambda vmid, *args, **kw: responses(args, **kwargs)) as guest, \
                 patch.object(releases, "latest", return_value="v2.0") as latest:
             state = releases.inspect("111", "unrelated-slug", releases.CURRENT, observation,
-                                     script=script, candidate=candidate)
+                                     script=script, candidate=candidate, report=report)
         return state, observation, candidate, guest, latest
 
     def test_literal_tag_advisory_and_annotated_commit(self):
@@ -136,6 +136,17 @@ class GitMechanismTests(unittest.TestCase):
             self.assertEqual(state, releases.UNKNOWN)
             self.assertEqual(observed["version"], "v2.0")
             self.assertEqual(candidate, {})
+
+    def test_report_equal_verified_checkout_is_current_despite_maintenance(self):
+        for script in (DELEGATED, DIRECT.replace("header_info", "header_info\n  migrate_database")):
+            state, observed, candidate, _, _ = self.observe(
+                script, report=True, head=NEW, tags="v2.0")
+            self.assertEqual((state, observed["version"], candidate),
+                             (releases.CURRENT, "v2.0", {}))
+            state, observed, candidate, _, _ = self.observe(
+                script, report=True, head="d" * 40, tags="")
+            self.assertEqual((state, observed["version"], candidate),
+                             (releases.UNKNOWN, "-", {}))
 
     def test_unverified_head_never_becomes_a_version_transition(self):
         state, observed, candidate, _, _ = self.observe(DELEGATED, head="d" * 40, tags="")

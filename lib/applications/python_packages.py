@@ -371,7 +371,7 @@ def installed(vmid, target, guest, *, version_only=False):
     return records(guest(vmid, *command, *offline, timeout=30)), command if applicable else None
 
 
-def observe(vmid, evidence, observation, candidate, guest, *, version_only=False):
+def observe(vmid, evidence, observation, candidate, guest, *, version_only=False, report=False):
     if observation is not None:
         observation.update(kind="probe", version="-")
     groups = {}
@@ -381,7 +381,7 @@ def observe(vmid, evidence, observation, candidate, guest, *, version_only=False
         key = (target.manager, target.executable, target.interpreter,
                target.package if target.manager == "uv-tool" else "")
         groups.setdefault(key, []).append(target)
-    pending = False
+    pending = current = False
     for targets in sorted(groups.values(), key=lambda items: evidence.primary not in items):
         try:
             packages, command = installed(vmid, targets[0], guest, version_only=version_only)
@@ -413,10 +413,24 @@ def observe(vmid, evidence, observation, candidate, guest, *, version_only=False
                 pending = True
                 if target == evidence.primary and candidate is not None:
                     candidate["version"] = latest
+            # pip's empty outdated list is not proof of equality: a
+            # distribution with no usable index release can be omitted too.
+            # In reports only, require affirmative --uptodate evidence of
+            # the primary distribution. uv does not provide this option.
+            primary = evidence.primary
+            if (report and not pending and primary is not None and
+                    primary.manager in ("pip", "pip-module") and primary.package in selected
+                    and primary.package not in outdated):
+                excluded = tuple(arg for name in packages if name != primary.package
+                                 for arg in ("--exclude", name))
+                up_to_date = records(guest(vmid, *command, "--uptodate", *excluded, timeout=90))
+                row = up_to_date.get(primary.package)
+                current = (set(up_to_date) == {primary.package} and row is not None and
+                           row["version"] == packages[primary.package]["version"] and
+                           not row.get("editable_project_location"))
             if pending and candidate is None:
                 return PENDING
         except (ValueError, OSError, subprocess.SubprocessError, RecursionError):
             continue
-    # An empty outdated listing does not prove that dependencies, indexes,
-    # migrations or force-reinstall work are current. Preserve protection.
-    return PENDING if pending else UNKNOWN
+    # Matching package versions are not a protected-updater no-op.
+    return PENDING if pending else CURRENT if report and current else UNKNOWN

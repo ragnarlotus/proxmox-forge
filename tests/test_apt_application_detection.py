@@ -101,6 +101,28 @@ class AptApplicationDetectionTests(unittest.TestCase):
                                               script=targeted(("unknown_migration",)), candidate=candidate), releases.PENDING)
             self.assertEqual(candidate, {"version": "2.2"})
 
+    def test_report_confirms_current_package_independently_of_repository_maintenance(self):
+        script = targeted(("unknown_migration",))
+        policy = "example-server:\n  Installed: 2.1\n  Candidate: 2.1\n  Version table:"
+        for response, expected in ((policy, releases.CURRENT),
+                                   (policy.replace("Candidate: 2.1", "Candidate: 2.2"), releases.UNKNOWN),
+                                   (policy.replace("Candidate: 2.1", "Candidate: (none)"), releases.UNKNOWN),
+                                   (policy.replace("Installed: 2.1", "Installed: 1.0"), releases.UNKNOWN),
+                                   (policy + "\n  Candidate: 2.1", releases.UNKNOWN)):
+            with self.subTest(response=response), patch.object(releases, "guest", side_effect=[
+                    "ii \texample-server\t2.1", ZERO, response]) as guest:
+                obs, candidate = {}, {}
+                self.assertEqual(releases.inspect("111", "example", releases.CURRENT,
+                                                  observation=obs, script=script, candidate=candidate,
+                                                  report=True), expected)
+                self.assertEqual(obs["version"], "2.1")
+                self.assertEqual(candidate, {})
+                self.assertEqual(guest.call_args.args[-4:], ("apt-cache", "policy", "--", "example-server"))
+        with patch.object(releases, "guest", side_effect=["ii \texample-server\t2.1", ZERO]) as guest:
+            self.assertEqual(releases.inspect("111", "example", releases.CURRENT, script=script),
+                             releases.UNKNOWN)
+            self.assertEqual(guest.call_count, 2)
+
     def test_missing_failed_held_or_ambiguous_evidence_is_not_current(self):
         for installed in ("rc \texample-server\t2.1", "ii \tother\t2.1",
                           "ii \texample-server\t2.1\nii \texample-server\t2.2"):
