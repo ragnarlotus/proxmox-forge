@@ -10,10 +10,12 @@ Read-only local and Community Scripts inspection and application metadata are in
 | `versions.sh` | Observe installed versions from mechanism evidence, native probes and the versioned fallback library. |
 | `detectors.sh` | Locate local and versioned fallback detectors and validate the shared, bounded guest-script contract. |
 | [`detectors/`](detectors/README.md) | Contributable Community Scripts detectors, keyed by verified launcher slug. |
-| `mechanisms.py` | Identify literal release guards, APT, Git and Python mechanisms, the primary installed marker, unsupported mechanisms and transitional evidence requirements. Pure definition interpretation. |
+| `mechanisms.py` | Identify literal release guards, APT, Git, Python and Node.js mechanisms, the primary installed marker, unsupported mechanisms and transitional evidence requirements. Pure definition interpretation. |
 | `apt_packages.py` | Identify literal APT update mechanisms and verified installed application packages; observe advisory candidates using the shared refreshed indexes and read-only simulation. |
 | `git_releases.py` | Identify literal release-target Git operations and guarded local updater delegation; verify installed checkout and remote tag commits with read-only operations. |
+| `definition_shell.py` | Shared bounded shell-definition line inspection; discard literal heredoc payloads without executing definitions. |
 | `python_packages.py` | Identify literal pip/uv distribution targets; observe installed package metadata and read-only registry candidates in the verified guest environment. |
+| `node_packages.py` | Identify literal global npm registry targets and source-project manifests; observe installed versions and advisory npm candidates. |
 | `legacy.py` | Existing reviewed application-specific definitions and APT requirements, retained only until replaced. |
 | `releases.py` | Observe installed and available releases from shared mechanism evidence; run the existing read-only transitional adapters. |
 | `availability.sh` | Guarded application availability, report evidence or installed-version-only inspection. |
@@ -29,11 +31,11 @@ The three official-definition consumers (availability, resource defaults and cha
 
 ## Mechanism identification
 
-Availability (preflight and check reports) and fresh installed-version observations interpret the same canonical definition through `mechanisms.identify`. Its evidence identifies APT, Git and Python mechanisms and literal release guards (marker, repository, pin and prefix), the unambiguous primary marker, the installed-marker fallback where applicable, unsupported update mechanisms, and any matching transitional reviewed adapter. A marker or repository declaration is not by itself proof of installation; the corresponding guest evidence is still required.
+Availability (preflight and check reports) and fresh installed-version observations interpret the same canonical definition through `mechanisms.identify`. Its evidence identifies APT, Git, Python and Node.js mechanisms and literal release guards (marker, repository, pin and prefix), the unambiguous primary marker, the installed-marker fallback where applicable, unsupported update mechanisms, and any matching transitional reviewed adapter. A marker or repository declaration is not by itself proof of installation; the corresponding guest evidence is still required.
 
 When only the application condition is enabled, the existing guarded APT probe uses the classifier's prerequisite decision. If package availability is already known, reuse that observation. Generic APT discovery requires evidence from the canonical updater definition, so an unavailable definition cannot trigger an APT refresh based on an application name. The remaining mixed legacy adapters still retain their previous prerequisites. The pure classifier never executes a definition and performs no network or guest operations.
 
-Standalone Python package operations are separate from release guards: a current GitHub release guard cannot establish that the entire updater is current, and an ambiguous dependency marker cannot establish the primary app version. A confirmed pending component remains pending. Older definitions without release guards retain the canonical marker convention only if no unsupported mechanism was recognized. This is intentionally bounded static inspection, not a complete shell analyser.
+Standalone Python and npm package operations are separate from release guards: a current GitHub release guard cannot establish that the entire updater is current, and an ambiguous dependency marker cannot establish the primary app version. A confirmed pending component remains pending. Older definitions without release guards retain the canonical marker convention only if no unsupported mechanism was recognized. This is intentionally bounded static inspection, not a complete shell analyser.
 
 The existing native and reviewed application-specific adapters are transitional. DET02–DET05 replace them with installation/update-mechanism probes; DET04A adds explicit administrator-defined detection, DET04B adds a repository-backed fallback library, and DET06 removes the remaining hardcoded dispatch by migrating only detectors still needed. Do not extend the legacy dispatch or body snapshots. See the [detection roadmap](../../FEATURE_CHECKLIST.md#application-detection-roadmap-approved-2026-12-28).
 
@@ -95,9 +97,51 @@ For uv tools, locate the installed manager using its executable or standard inst
 
 Use the actual pip/uv installed package listing and the manager's JSON outdated listing, excluding unrelated distributions and reusing each environment observation. Confirm the same installed name/version, non-editable target and a distinct newer registry candidate selected by the manager; no custom version sorter, arbitrary PyPI latest-version assumption, package imports, install, upgrade, build or source execution. Nonpersistent cache mode and no Python downloads are used. This is a package-level advisory candidate for the existing Python environment, not a complete dependency resolution or guarantee of a successful future update. Missing, empty or failed outdated evidence cannot prove that the entire updater has no work; dependencies, migrations, force-reinstalls and helper maintenance can still require the protected workflow. A primary Python observation is reused by reports and fresh final version detection; unrelated dependency candidates never replace a verified application version.
 
+## Generic Node.js applications (DET05)
+
+Identify explicit, independent global npm registry updates from literal
+`npm install -g <package>[@latest]` and `npm update -g <package>` commands,
+including scoped packages, common aliases and supported literal flags.
+Pins, other dist-tags, ranges, alternate source/registry/prefix arguments,
+ambiguous environments and nonliteral operations remain indeterminate.
+A unique installed target matching the launcher identity establishes the
+primary application; other target packages may be pending without an app
+candidate.
+
+Observe the exact global installation using npm's JSON package inventory
+(`ls --global --depth=0 --long --json`) and targeted `outdated` report.
+Corroborate package name, installed version and global package location;
+exclude links, non-registry sources, malformed or conflicting evidence from
+candidate discovery. Only a strictly newer stable three-component version
+with matching installed, wanted/latest and location evidence is reported.
+The manager's configured registry is used, not a hardcoded repository.
+npm's exit 1 can represent a positive outdated report; error diagnostics
+or an invalid report remain unknown. Query once per literal executable,
+with a private temporary guest cache, no lifecycle scripts or persistent
+npm cache writes, and bounded timeouts. Neither npm nor Node is installed
+or upgraded. Installed-only observations never query the registry.
+
+For source builds, a literal absolute working directory followed by a
+supported npm/pnpm/yarn project install or build identifies a possible
+`package.json`. Read it as bounded JSON, without importing, executing or
+building code. Require a uniquely matching package name and valid
+version; ambiguous or dynamic directories remain unknown. An existing
+verified release marker takes precedence. If the marker is unavailable,
+the project manifest can supply installed evidence, but an explicitly
+pending marker cannot be overridden. A source build's dependencies do
+not determine its application release; no npm registry candidate is
+inferred from the manifest.
+
+Independent Node.js maintenance keeps generic no-op decisions
+indeterminate even when a package is current; a pending registry
+candidate is advisory, not a guarantee of compatible dependencies,
+runtime or a successful future update. The versioned fallback library
+remains available for unsupported installation layouts; native
+application-specific adapters are removed or migrated in DET06.
+
 ## Installed version sources
 
-For identified APT and Python applications, the shared definition and installed package evidence provide the same version source for check, preflight and fresh result observations. The remaining native version adapters include Caddy and Vaultwarden (binary), Pi-hole (Core version), and Docmost and Immich (installed application package metadata). For other supported mechanisms, literal release guards identify the installed-version marker. An exact slug match takes priority; a single unambiguous alternative marker is also supported. Multiple ambiguous or unsupported guards do not justify guessing a version. The same selection is used by availability and fresh before/after observations; a pending or invalid marker is not a verified version. Older definitions without recognized mechanisms retain the canonical marker convention. For identified Git mechanisms, both availability and fresh installed-version observations use the verified checkout and exact remote tag commits described above. A remote release tag alone is not proof of installation. See [application observations](../results/README.md#application-observations-f222) for observation timing and reuse.
+For identified APT, Python and Node.js applications, the shared definition and installed package evidence provide the same version source for check, preflight and fresh result observations. The remaining native version adapters include Caddy and Vaultwarden (binary), Pi-hole (Core version), and Docmost and Immich (installed application package metadata). For other supported mechanisms, literal release guards identify the installed-version marker. An exact slug match takes priority; a single unambiguous alternative marker is also supported. Multiple ambiguous or unsupported guards do not justify guessing a version. The same selection is used by availability and fresh before/after observations; a pending or invalid marker is not a verified version. Older definitions without recognized mechanisms retain the canonical marker convention. For identified Git mechanisms, both availability and fresh installed-version observations use the verified checkout and exact remote tag commits described above. A remote release tag alone is not proof of installation. See [application observations](../results/README.md#application-observations-f222) for observation timing and reuse.
 
 ## Changelog metadata
 
