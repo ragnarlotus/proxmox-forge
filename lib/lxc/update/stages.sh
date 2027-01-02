@@ -27,15 +27,17 @@ check_update_requirements() {
 
   # Capture the explicitly configured local app or verified Community Scripts
   # version before any protected mutation, reusing valid preflight evidence.
-  local detector_hooks_dir=""
-  [[ "${CONFIG[RUN_HOOKS]}" != true ]] || detector_hooks_dir="${CONFIG[HOOKS_DIR]}"
-  forge_app_begin "$vmid" "$application_updater" "$preflight_app_slug" "$preflight_app_version" "$detector_hooks_dir"
+  forge_app_begin "$vmid" "$application_updater" "$preflight_app_slug" "$preflight_app_version" "${CONFIG[HOOKS_DIR]}"
 }
 
 run_hook_phase() {
   local phase="$1" stage="$2" rc
-  if [[ "${CONFIG[RUN_HOOKS]}" != true ]]; then
+  if [[ "${CONFIG[RUN_UPDATE_HOOKS]}" != true ]]; then
     record_skipped_stage "$stage" disabled
+  elif [[ "$phase" != post-update && "$preflight_hook_decision" == current ]]; then
+    record_skipped_stage "$stage" application_current
+  elif [[ "$phase" != post-update && "$preflight_hook_decision" == unknown_disabled ]]; then
+    record_skipped_stage "$stage" version_undetermined
   elif [[ "${hook_planned[$phase]}" != true ]]; then
     record_skipped_stage "$stage" no_scripts
   else
@@ -52,11 +54,12 @@ run_hook_phase() {
 }
 
 plan_update_stages() {
-  # Freeze the hook phases before backup planning. Only pre-update and update
-  # hooks may independently justify a backup; post-update hooks are conditional.
-  if [[ "${CONFIG[RUN_HOOKS]}" == true ]]; then
+  # Consume the locked preflight decision, then inspect eligible phases before
+  # backup planning. Post-update remains conditional on built-in changes.
+  if [[ "${CONFIG[RUN_UPDATE_HOOKS]}" == true ]]; then
     source "$script_dir/scripts/script-files.sh" || finish_failed requirements 1 "cannot load script helpers"
     for phase in pre-update update post-update; do
+      [[ "$phase" == post-update || "$preflight_hook_decision" == run ]] || continue
       forge_lxc_has_hooks "${CONFIG[HOOKS_DIR]}/$vmid/$phase"
       case $? in
         0) hook_planned[$phase]=true ;;
@@ -199,7 +202,7 @@ execute_update_stages() {
 
   run_hook_phase update hooks_update
 
-  if [[ "${CONFIG[RUN_HOOKS]}" != true ]]; then
+  if [[ "${CONFIG[RUN_UPDATE_HOOKS]}" != true ]]; then
     record_skipped_stage hooks_post_update disabled
   elif [[ "${hook_planned[post-update]}" != true ]]; then
     record_skipped_stage hooks_post_update no_scripts

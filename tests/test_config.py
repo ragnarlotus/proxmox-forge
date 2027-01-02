@@ -30,7 +30,8 @@ printf 'SCHEDULED_UPDATE_LXC=%s\n' "${CONFIG[SCHEDULED_UPDATE_LXC]}"
 printf 'EXCLUDE=%s\n' "${CONFIG[EXCLUDE]}"
 printf 'MIN_ROOT_DISK_FREE_MB=%s\n' "${CONFIG[MIN_ROOT_DISK_FREE_MB]}"
 printf 'HEALTH_SCRIPTS_DIR=%s\n' "${CONFIG[HEALTH_SCRIPTS_DIR]}"
-printf 'RUN_HOOKS=%s\n' "${CONFIG[RUN_HOOKS]}"
+printf 'RUN_UPDATE_HOOKS=%s\n' "${CONFIG[RUN_UPDATE_HOOKS]}"
+printf 'RUN_UPDATE_HOOKS_IF_VERSION_UNDETERMINED=%s\n' "${CONFIG[RUN_UPDATE_HOOKS_IF_VERSION_UNDETERMINED]}"
 printf 'UPDATE_LXC_PACKAGES=%s\n' "${CONFIG[UPDATE_LXC_PACKAGES]}"
 printf 'UPDATE_LXC_IF_PACKAGES_UPDATE=%s\n' "${CONFIG[UPDATE_LXC_IF_PACKAGES_UPDATE]}"
 printf 'UPDATE_LXC_IF_APPLICATION_UPDATE=%s\n' "${CONFIG[UPDATE_LXC_IF_APPLICATION_UPDATE]}"
@@ -338,15 +339,20 @@ class ConfigurationTests(unittest.TestCase):
     def test_hook_defaults_and_legacy_configuration_migration(self):
         result = self.load()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("RUN_HOOKS=true\n", result.stdout)
+        self.assertIn("RUN_UPDATE_HOOKS=true\n", result.stdout)
+        self.assertIn("RUN_UPDATE_HOOKS_IF_VERSION_UNDETERMINED=true\n", result.stdout)
         self.assertIn("HOOKS_DIR=/opt/proxmox-forge/hooks.d\n", result.stdout)
         for key, value in (("RUN_CUSTOM_SCRIPTS", "false"), ("CUSTOM_SCRIPTS_DIR", "/old")):
             with self.subTest(key=key):
                 self.assert_invalid(f"{key}={value}\n", f"{key} was replaced")
-        self.assert_invalid("RUN_HOOKS=maybe\n", "RUN_HOOKS must be true or false")
-        result = self.load("RUN_HOOKS=false\nHOOKS_DIR=/custom/hooks\n")
+        self.assert_invalid("RUN_UPDATE_HOOKS=maybe\n", "RUN_UPDATE_HOOKS must be true or false")
+        self.assert_invalid("RUN_UPDATE_HOOKS_IF_VERSION_UNDETERMINED=maybe\n",
+                            "RUN_UPDATE_HOOKS_IF_VERSION_UNDETERMINED must be true or false")
+        self.assert_invalid("RUN_HOOKS=false\n", "RUN_HOOKS was renamed to RUN_UPDATE_HOOKS")
+        result = self.load("RUN_UPDATE_HOOKS=false\nRUN_UPDATE_HOOKS_IF_VERSION_UNDETERMINED=false\nHOOKS_DIR=/custom/hooks\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("RUN_HOOKS=false\n", result.stdout)
+        self.assertIn("RUN_UPDATE_HOOKS=false\n", result.stdout)
+        self.assertIn("RUN_UPDATE_HOOKS_IF_VERSION_UNDETERMINED=false\n", result.stdout)
         self.assertIn("HOOKS_DIR=/custom/hooks\n", result.stdout)
 
     def test_paths_must_be_absolute(self):

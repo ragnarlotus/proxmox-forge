@@ -6,11 +6,12 @@ guest lifecycle. These helpers do not install updates, run update hooks, authori
 resources/migrations, create backups or change guest configuration. APT and
 reviewed application metadata refreshes may update local metadata.
 
-`routine.sh` exposes separate package, application and unconditional-hook
-observations. The preflight gate consumes them in its existing order and can
-short-circuit on a positive observation, retaining the validated installed
-application version and reusable guest APT index evidence. Unknown evidence
-still prevents skipping a protected update. There is no second APT refresh
+`routine.sh` exposes separate package, application and custom-hook
+observations. The preflight always collects local application evidence before
+choosing custom hook execution and may then short-circuit on a positive
+observation, retaining the installed version, hook execution decision and
+reusable guest APT index evidence in the locked plan. Unknown built-in evidence still prevents skipping a protected update;
+unknown custom-hook evidence follows the administrator's explicit policy. There is no second APT refresh
 when application availability depends on already inspected package evidence. Preflight evaluates additional package maintenance separately from the shared upgrade observation.
 
 `forge_discover_routine_report TARGET PACKAGES APPLICATION HOOKS HOOKS_DIR [LAUNCHER]`
@@ -30,16 +31,19 @@ another enabled condition. The returned space-delimited observation contains:
 - `apt_upgraded`, `apt_installed`, `apt_removed`, `apt_kept`: the validated
   summary of the planned upgrade operation, omitted if not established.
   These are not installed-package results.
-- `hook_status`: `required`, `none`, `unknown`, or `disabled`. Required means
-  enabled pre-update/update hooks exist; no update is inferred, and none are
-  executed. Conditional post-update hooks are not standalone update triggers.
+- `hook_status`: `pending`, `current`, `undetermined`, `none`, `unknown`, or
+  `disabled`. Pending/current use verified paired local version evidence;
+  undetermined means hooks exist but the version comparison is unavailable.
+  Unknown means hook inspection failed; disabled means the update master is off.
+  Neither hook presence nor a report authorizes mutation. Conditional
+  post-update hooks are not standalone update triggers.
 - Optional `app_slug`, `app_version` (or `-` when unknown), and
   `app_candidate` only with verified primary-release evidence and a pending
   application result. Other components can be pending without a primary
   candidate version. The reserved `@local` identity represents local
   read-only detectors rather than the guest's Community Scripts slug.
-  Enabled local detection is independent of the built-in application-stage
-  flag; it never runs the update hook. For Community Scripts, the [versioned detector library](../applications/detectors/README.md) fills missing generic evidence using the verified slug without changing these fields. No unverified URL or version is invented.
+  Local detection is independent of the built-in application-stage and update
+  hook flags; it never runs the update hook. For Community Scripts, the [versioned detector library](../applications/detectors/README.md) fills missing generic evidence using the verified slug without changing these fields. No unverified URL or version is invented.
 
 The separate [OS discovery](../lxc/os/README.md) helper `forge_os_discover`
 observes installed identity and Debian/Ubuntu release availability once per

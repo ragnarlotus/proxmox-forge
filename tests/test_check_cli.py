@@ -269,6 +269,7 @@ class CheckCliTests(unittest.TestCase):
         result = self.invoke("lxc", "check", "100")
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertIn("1.2.3 → 1.2.4", result.stdout)
+        self.assertNotIn("Custom hooks configured", result.stdout)
         self.assertEqual(self.refreshed(), ["100"])
         detectors = [call for call in self.guest_execs()
                      if call[4:11] == ["timeout", "-k", "2", "30", "bash", "-s", "--"]]
@@ -276,11 +277,31 @@ class CheckCliTests(unittest.TestCase):
         self.assertFalse(any("head -c 8192" in " ".join(call) for call in self.calls()))
         self.assert_clean()
         with self.config.open("a") as fp:
-            fp.write("RUN_HOOKS=false\n")
+            fp.write("RUN_UPDATE_HOOKS=false\n")
+        result = self.invoke("lxc", "check", "100")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("1.2.3 → 1.2.4", result.stdout)
+        self.assertNotIn("Custom hooks configured", result.stdout)
+        detectors = [call for call in self.guest_execs()
+                     if call[4:11] == ["timeout", "-k", "2", "30", "bash", "-s", "--"]]
+        self.assertEqual([call[11:] for call in detectors], [[], ["1.2.3"]])
+        self.assert_clean()
+
+    def test_current_custom_application_does_not_report_hook_warning(self):
+        directory = self.hooks / "100/detection"
+        directory.mkdir(parents=True)
+        (directory / "installed.sh").write_text("echo 1.2.3\n")
+        (directory / "available.sh").write_text('printf "%s\\n" "$1"; exit 1\n')
+        update = self.hooks / "100/update"
+        update.mkdir()
+        (update / "update.sh").write_text("exit 99\n")
         result = self.invoke("lxc", "check", "100")
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertIn("No updates available.", result.stdout)
-        self.assertFalse(any("bash" in call and "-s" in call for call in self.guest_execs()))
+        self.assertNotIn("Warnings:", result.stdout)
+        detectors = [call for call in self.guest_execs()
+                     if call[4:11] == ["timeout", "-k", "2", "30", "bash", "-s", "--"]]
+        self.assertEqual([call[11:] for call in detectors], [[], ["1.2.3"]])
         self.assert_clean()
 
     def test_explicit_and_automatic_stopped_targets_restore_original_state(self):
@@ -383,7 +404,7 @@ class CheckCliTests(unittest.TestCase):
     def test_config_language_stage_flags_and_lock(self):
         with self.config.open("a") as fp:
             fp.write("LANGUAGE=es\nUPDATE_HOST=false\nUPDATE_LXC_PACKAGES=false\n"
-                     "UPDATE_LXC_APPLICATION=false\nRUN_HOOKS=false\n")
+                     "UPDATE_LXC_APPLICATION=false\nRUN_UPDATE_HOOKS=false\n")
         result = self.invoke("check", "all")
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertIn("Actualizaciones disponibles", result.stdout)

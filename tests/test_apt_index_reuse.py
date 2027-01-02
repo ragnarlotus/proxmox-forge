@@ -181,10 +181,10 @@ update_script() {
 EOF
 """)
         result = self.invoke(self.root / "lib/preflight/update-availability.sh", "111",
-                             "false", "true", "false", str(self.root / "hooks"),
+                             "false", "true", "false", str(self.root / "hooks"), "true",
                              "official true false example-os")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertRegex(result.stdout.strip(), r"^unknown app_slug=example-os app_version=- apt_index=[0-9a-f]{64}:[0-9a-f]{64}$")
+        self.assertRegex(result.stdout.strip(), r"^unknown hook_decision=disabled app_slug=example-os app_version=- apt_index=[0-9a-f]{64}:[0-9a-f]{64}$")
         token = result.stdout.strip().rsplit("apt_index=", 1)[1]
         result = self.invoke(self.packages, "111", "apt", token)
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -113,12 +113,12 @@ printf 'type=lxc vmid=%s name=guest%s state=running template=false\n' "$id" "$id
         write("lib/backup/lxc/conflicts.sh", r'''printf 'conflicts:%s\n' "$*" >> "$TEST_CALLS"''')
         write("lib/preflight/update-availability.sh", r'''
 if [[ "${TEST_LOCAL_DETECTION:-}" == true ]]; then
-  if [[ "$1" == 100 ]]; then printf 'current app_slug=@local app_version=1.2.3\n'
-  else printf 'hooks app_slug=@local app_version=2.3.4\n'; fi
+  if [[ "$1" == 100 ]]; then printf 'current hook_decision=current app_slug=@local app_version=1.2.3\n'
+  else printf 'hooks hook_decision=run app_slug=@local app_version=2.3.4\n'; fi
 elif [[ "${TEST_NO_UPDATES:-}" == "$1" ]]; then
-  printf 'current app_slug=caddy app_version=v2.11.6\n'
+  printf 'current hook_decision=none app_slug=caddy app_version=v2.11.6\n'
 else
-  printf 'pending%s\n' "${TEST_APT_INDEX:+ apt_index=$TEST_APT_INDEX}"
+  printf 'pending hook_decision=none%s\n' "${TEST_APT_INDEX:+ apt_index=$TEST_APT_INDEX}"
 fi
 ''')
         write("lib/lxc/resources/requirements.sh", r'''

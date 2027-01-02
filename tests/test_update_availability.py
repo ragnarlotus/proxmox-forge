@@ -64,7 +64,7 @@ class AvailabilityTests(unittest.TestCase):
                 f'exit "$TEST_{kind.upper()}_STATUS"\n')
 
     def gate(self, packages, application, package_status=1, app_status=1, hooks=True,
-             metadata="", apt_metadata="", maintenance_status=1, actions=None):
+             metadata="", apt_metadata="", maintenance_status=1, actions=None, hooks_if_unknown=True):
         calls = self.root / "calls"
         calls.unlink(missing_ok=True)
         (self.root / "calls.status").unlink(missing_ok=True)
@@ -76,7 +76,7 @@ class AvailabilityTests(unittest.TestCase):
         result = subprocess.run(
             ["bash", str(self.preflight / "update-availability.sh"), "111",
              str(packages).lower(), str(application).lower(), str(hooks).lower(),
-             str(self.hooks)], env={**self.env,
+             str(self.hooks), str(hooks_if_unknown).lower()], env={**self.env,
                                     "TEST_PACKAGE_STATUS": str(package_status),
                                     "TEST_APPLICATION_STATUS": str(app_status),
                                     "TEST_APP_METADATA": metadata,
@@ -84,7 +84,10 @@ class AvailabilityTests(unittest.TestCase):
                                     "TEST_MAINTENANCE_STATUS": str(maintenance_status)},
             capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        return result.stdout.strip(), calls.read_text().splitlines() if calls.exists() else []
+        status, hook_field, *metadata = result.stdout.strip().split()
+        self.assertTrue(hook_field.startswith("hook_decision="))
+        self.hook_decision = hook_field.split("=", 1)[1]
+        return " ".join((status, *metadata)), calls.read_text().splitlines() if calls.exists() else []
 
     def report(self, packages=True, application=True, hooks=True, package_status=0,
                app_status=0, metadata="app_slug=trek app_version=1.0 app_candidate=2.0",
@@ -109,11 +112,16 @@ class AvailabilityTests(unittest.TestCase):
         row, calls = self.report()
         self.assertEqual(calls, ["package", "application"])
         self.assertEqual((row["package_status"], row["application_status"], row["hook_status"]),
-                         ("pending", "pending", "required"))
+                         ("pending", "pending", "undetermined"))
         self.assertEqual(row["apt_upgraded"], "3")
         self.assertEqual(row["app_candidate"], "2.0")
         # The protected gate must still short-circuit before either probe.
         self.assertEqual(self.gate(True, True), ("hooks", []))
+        self.assertEqual(self.hook_decision, "run")
+        self.assertEqual(self.gate(True, True, hooks_if_unknown=False)[0], "current")
+        self.assertEqual(self.hook_decision, "unknown_disabled")
+        self.assertEqual(self.gate(True, True, package_status=0, hooks_if_unknown=False)[0], "pending")
+        self.assertEqual(self.hook_decision, "unknown_disabled")
 
     def test_report_preserves_unknown_and_disabled_conditions(self):
         row, calls = self.report(package_status=2, app_status=0, apt_metadata="")
@@ -188,6 +196,26 @@ class AvailabilityTests(unittest.TestCase):
         result, calls = self.gate(True, True, actions=1)
         self.assertEqual((result, calls), ("pending", ["package"]))
 
+    def test_pending_packages_do_not_enable_current_custom_hooks(self):
+        update = self.hooks / "111/update"
+        update.mkdir(parents=True)
+        (update / "hook.sh").touch()
+        detection = self.hooks / "111/detection"
+        detection.mkdir()
+        (detection / "installed.sh").touch()
+        (detection / "available.sh").touch()
+        metadata = "app_slug=@local app_version=1.0"
+        result, calls = self.gate(True, True, package_status=0, app_status=1,
+                                  metadata=metadata)
+        self.assertEqual(result, "pending " + metadata)
+        self.assertEqual(calls, ["application", "package"])
+        self.assertEqual(self.hook_decision, "current")
+        result, calls = self.gate(True, True, package_status=0, app_status=2,
+                                  metadata=metadata, hooks_if_unknown=False)
+        self.assertEqual(result, "pending " + metadata)
+        self.assertEqual(self.hook_decision, "unknown_disabled")
+        self.assertEqual(calls, ["application", "package"])
+
     def test_hooks_override_gate_except_conditional_post_update(self):
         post = self.hooks / "111" / "post-update"
         post.mkdir(parents=True)
@@ -258,17 +286,17 @@ class ApplicationProbeIntegrationTests(unittest.TestCase):
                     calls.unlink(missing_ok=True)
                     result = subprocess.run(
                         ["bash", str(PREFLIGHT / "update-availability.sh"),
-                         "111", "false", "true", "false", str(directory / "hooks")],
+                         "111", "false", "true", "false", str(directory / "hooks"), "true"],
                         env={**env, "TEST_VERSION": version, "TEST_OFFLINE": offline},
                         capture_output=True, text=True, timeout=15)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stdout.strip(),
-                                     f"{expected} app_slug=trek app_version={version}")
+                                     f"{expected} hook_decision=disabled app_slug=trek app_version={version}")
                     self.assertEqual(calls.read_text().splitlines(), ["launcher", "marker"])
                     calls.unlink()
                     reused = subprocess.run(
                         ["bash", str(PREFLIGHT / "update-availability.sh"),
-                         "111", "false", "true", "false", str(directory / "hooks"),
+                         "111", "false", "true", "false", str(directory / "hooks"), "true",
                          "official true false trek"],
                         env={**env, "TEST_VERSION": version, "TEST_OFFLINE": offline},
                         capture_output=True, text=True, timeout=15)
@@ -298,9 +326,9 @@ class ApplicationProbeIntegrationTests(unittest.TestCase):
                 calls.unlink(missing_ok=True)
                 result = subprocess.run(
                     ["bash", str(PREFLIGHT / "update-availability.sh"),
-                     "111", "false", "true", "false", str(directory / "hooks"), record],
+                     "111", "false", "true", "false", str(directory / "hooks"), "true", record],
                     env=env, capture_output=True, text=True, timeout=15)
-                self.assertEqual(result.stdout.strip(), expected)
+                self.assertEqual(result.stdout.strip(), expected + " hook_decision=disabled")
                 self.assertFalse(calls.exists())
 
 

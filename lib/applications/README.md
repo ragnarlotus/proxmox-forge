@@ -53,8 +53,9 @@ and is never used to look up an official definition or changelog.
 A missing counterpart or failed/invalid observation remains unknown,
 not a reason to fall back to the base OS's version.
 
-Installed observations can be reused in the locked plan even when
-preflight short-circuits on an unconditional hook or package update.
+Local installed and available observations are collected before the preflight
+can short-circuit on a package update. Local detection is independent of the
+update master switch; a separate locked decision controls custom hook execution.
 Only the installed detector is needed for final results; a separate
 built-in observation is retained where post-update hooks require it.
 See the [local detector contract](../../hooks.d/README.md#custom-application-version-detection)

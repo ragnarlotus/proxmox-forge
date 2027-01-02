@@ -52,7 +52,6 @@ class CheckReportTests(TestCase):
         for invalid in (
             local.replace("app_candidate=2.0", "app_candidate=v1.0"),
             local.replace(" app_candidate=2.0", ""),
-            local.replace("hook_status=none", "hook_status=disabled"),
             GUEST + " app_slug=@local app_version=-",
         ):
             with self.subTest(line=invalid), self.assertRaises(ValueError):
@@ -73,7 +72,7 @@ class CheckReportTests(TestCase):
 
     def test_known_unsupported_and_hooks_are_advisory_only(self):
         guest = GUEST.replace("os_status=current", "os_status=unsupported").replace(
-            "hook_status=none", "hook_status=required")
+            "hook_status=none", "hook_status=undetermined")
         text, status = report.render(parse_records([guest]))
         self.assertEqual(status, 0)
         self.assertIn("No updates confirmed.", text)
@@ -168,7 +167,7 @@ class CheckOutputTests(TestCase):
                 self.assertIn(expected, send.call_args.args[1])
 
     def test_no_send_for_maintenance_hook_or_unsupported_release_warnings(self):
-        guest = GUEST.replace("hook_status=none", "hook_status=required").replace(
+        guest = GUEST.replace("hook_status=none", "hook_status=undetermined").replace(
             "os_status=current", "os_status=unsupported")
         with mock.patch.object(output, "send_root_mail") as send, redirect_stdout(io.StringIO()):
             self.assertEqual(output.finalize([guest], "enabled", 120), 0)

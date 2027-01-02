@@ -102,7 +102,7 @@ for vmid in "${ids[@]}"; do
     tr resource.plan.inspect_stopped "vmid=$vmid" "name=$name" >&2 || exit 1
     if ! forge_inspection_start "$vmid"; then
       forge_inspection_restore || fail "cannot restore stopped LXC $vmid after startup failure"
-      printf '%s decision=skip reason=resource_inspection_failed\n' "$prefix"
+      printf '%s hook_decision=none decision=skip reason=resource_inspection_failed\n' "$prefix"
       continue
     fi
   fi
@@ -118,48 +118,57 @@ for vmid in "${ids[@]}"; do
     esac
   fi
 
-  if [[ "$check_packages" == true || "$check_application" == true ]]; then
-    availability="$(bash "$script_dir/../../preflight/update-availability.sh" \
-      "$vmid" "$check_packages" "$check_application" "${CONFIG[RUN_HOOKS]}" "${CONFIG[HOOKS_DIR]}" "$launcher")" ||
-      availability=unknown
-    apt_index=""
-    if [[ "$availability" =~ ^(.*)\ apt_index=([0-9a-f]{64}:[0-9a-f]{64})$ ]]; then
-      availability="${BASH_REMATCH[1]}" apt_index="${BASH_REMATCH[2]}"
+  # Always obtain the hook decision, even with both routine gates disabled.
+  availability="$(bash "$script_dir/../../preflight/update-availability.sh" \
+    "$vmid" "$check_packages" "$check_application" "${CONFIG[RUN_UPDATE_HOOKS]}" \
+    "${CONFIG[HOOKS_DIR]}" "${CONFIG[RUN_UPDATE_HOOKS_IF_VERSION_UNDETERMINED]}" "$launcher")" ||
+    fail "cannot determine update plan for LXC $vmid"
+  if [[ ! "$availability" =~ ^([a-z]+)\ hook_decision=(run|current|unknown_disabled|none|disabled)(\ .*|)$ ]]; then
+    fail "invalid availability record for LXC $vmid"
+  fi
+  hook_decision="${BASH_REMATCH[2]}"
+  availability="${BASH_REMATCH[1]}${BASH_REMATCH[3]}"
+  prefix+=" hook_decision=$hook_decision"
+  if [[ "$hook_decision" == unknown_disabled ]]; then
+    tr update.plan.hooks_unknown_disabled >&2 || exit 1
+  fi
+  apt_index=""
+  if [[ "$availability" =~ ^(.*)\ apt_index=([0-9a-f]{64}:[0-9a-f]{64})$ ]]; then
+    availability="${BASH_REMATCH[1]}" apt_index="${BASH_REMATCH[2]}"
+  fi
+  # The installed observation is retained independently of the hook decision.
+  if [[ "$availability" =~ ^(current|pending|unknown|hooks|disabled)\ app_slug=@local\ app_version=(-|v?[0-9][A-Za-z0-9._+~:-]{0,127})$ ]]; then
+    availability="${BASH_REMATCH[1]}" app_slug=@local app_version="${BASH_REMATCH[2]}"
+  elif [[ "$availability" =~ ^(current|pending|unknown|disabled)\ app_slug=([a-z0-9_-]+)\ app_version=(-|v?[0-9][A-Za-z0-9._+~:-]{0,127})$ ]]; then
+    availability="${BASH_REMATCH[1]}"
+    if [[ "$app_slug" == "${BASH_REMATCH[2]}" ]]; then
+      app_version="${BASH_REMATCH[3]}"
     fi
-    # Metadata is optional and strictly validated, independent of the
-    # availability decision. Store it on the existing per-target plan row.
-    if [[ "$availability" =~ ^(current|pending|unknown|hooks)\ app_slug=@local\ app_version=(-|v?[0-9][A-Za-z0-9._+~:-]{0,127})$ ]]; then
-      availability="${BASH_REMATCH[1]}" app_slug=@local app_version="${BASH_REMATCH[2]}"
-    elif [[ "$availability" =~ ^(current|pending|unknown)\ app_slug=([a-z0-9_-]+)\ app_version=(-|v?[0-9][A-Za-z0-9._+~:-]{0,127})$ ]]; then
-      availability="${BASH_REMATCH[1]}"
-      if [[ "$app_slug" == "${BASH_REMATCH[2]}" ]]; then
-        app_version="${BASH_REMATCH[3]}"
+  fi
+  # An invalid optional observation cannot prove a no-op. Retain the
+  # validated execution decision, but do not reuse invalid evidence.
+  [[ "$availability" =~ ^(current|pending|unknown|hooks|disabled)$ ]] || availability=unknown
+  [[ -z "$app_slug" ]] || prefix+=" app_slug=$app_slug app_version=$app_version"
+  if [[ -n "$apt_index" && "$availability" =~ ^(pending|current|unknown)$ ]]; then
+    prefix+=" apt_index=$apt_index"
+  fi
+  case "$availability" in
+    current)
+      if [[ "$forge_os_eligible" == true && "$mode" == manual && -t 0 ]]; then
+        os_only=true
+      else
+        forge_inspection_restore || fail "cannot restore stopped LXC $vmid after update inspection"
+        [[ -z "$FORGE_OS_PLAN_FIELDS" ]] || prefix+=" $FORGE_OS_PLAN_FIELDS"
+        tr update.plan.current >&2 || exit 1
+        printf '%s decision=skip reason=no_updates_available\n' "$prefix"
+        continue
       fi
-    fi
-    if [[ -n "$app_slug" ]]; then
-      prefix+=" app_slug=$app_slug app_version=$app_version"
-    fi
-    if [[ -n "$apt_index" && "$availability" =~ ^(pending|current|unknown)$ ]]; then
-      prefix+=" apt_index=$apt_index"
-    fi
-    case "$availability" in
-      current)
-        if [[ "$forge_os_eligible" == true && "$mode" == manual && -t 0 ]]; then
-          os_only=true
-        else
-          forge_inspection_restore || fail "cannot restore stopped LXC $vmid after update inspection"
-          [[ -z "$FORGE_OS_PLAN_FIELDS" ]] || prefix+=" $FORGE_OS_PLAN_FIELDS"
-          tr update.plan.current >&2 || exit 1
-          printf '%s decision=skip reason=no_updates_available\n' "$prefix"
-          continue
-        fi
-        ;;
-      pending|hooks) tr "update.plan.$availability" >&2 || exit 1 ;;
-      *) tr update.plan.unknown >&2 || exit 1 ;;
-    esac
+      ;;
+    pending|hooks) tr "update.plan.$availability" >&2 || exit 1 ;;
+    unknown) tr update.plan.unknown >&2 || exit 1 ;;
+  esac
+  if [[ "$check_packages" == true || "$check_application" == true ]]; then
     tr resource.plan.checking "index=$index" "total=${#ids[@]}" "vmid=$vmid" "name=$name" >&2 || exit 1
-  else
-    [[ -z "$app_slug" ]] || prefix+=" app_slug=$app_slug app_version=$app_version"
   fi
 
   record="$(bash "$script_dir/requirements.sh" "$vmid" "$launcher")"

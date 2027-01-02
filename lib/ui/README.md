@@ -19,8 +19,8 @@ The UI renders existing authoritative data without deciding update policies.
 `check_report.py` consumes the ephemeral `check_target` snapshot validated
 by [shared discovery](../discovery/README.md). Its localized grid includes
 only targets with confirmed pending upgrades, application availability or
-an adjacent Debian release candidate. Unknown observations and configured
-unconditional hooks are displayed separately; the renderer preserves
+an adjacent Debian release candidate. Unknown observations and custom hooks with
+undetermined availability are displayed separately; the renderer preserves
 available evidence even when the overall check is incomplete. No update
 result, changelog link or migration authorization is inferred. The check output workflow reuses this renderer for optional plain-text email at 110 columns; the UI itself does not send mail.
 

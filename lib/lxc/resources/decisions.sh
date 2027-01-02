@@ -3,14 +3,15 @@
 # Source from an already guarded CLI or update workflow. No sourcing of data.
 forge_resource_load_plan() {
   local line row id name state decision reason cores rcpu memory rmem disk bytes rdisk acpu amem adisk
-  local complete=0 short short_end full original_row app_slug app_version apt_index os_decision os_from os_target os_codename os_reasons
+  local complete=0 short short_end full original_row hook_decision app_slug app_version apt_index os_decision os_from os_target os_codename os_reasons
   local os_pattern='^(resource_plan .*) os_decision=(blocked|deferred|unknown|approved|declined) os_from=([1-9][0-9]{0,2}(\.[0-9]{1,6})*) os_target=([1-9][0-9]{0,2}) os_codename=([a-z][a-z0-9-]{0,63}) os_reasons=([a-z_]+(,[a-z_]+)*) (decision=.*)$'
+  local hook_pattern='^(resource_plan vmid=[1-9][0-9]* name=[A-Za-z0-9][A-Za-z0-9_.-]* initial_state=(running|stopped)) hook_decision=(run|current|unknown_disabled|none|disabled) (.*)$'
   local app_pattern='^(resource_plan vmid=[1-9][0-9]* name=[A-Za-z0-9][A-Za-z0-9_.-]* initial_state=(running|stopped)) app_slug=(@local|[a-z0-9_-]+) app_version=(-|v?[0-9][A-Za-z0-9._+~:-]{0,127}) (decision=.*)$'
   local apt_pattern='^(resource_plan .*) apt_index=([0-9a-f]{64}:[0-9a-f]{64}) (decision=.*)$'
   declare -ga FORGE_PLAN_IDS=()
   declare -gA FORGE_PLAN_NAME=() FORGE_PLAN_STATE=() FORGE_PLAN_DECISION=() FORGE_PLAN_REASON=()
   declare -gA FORGE_PLAN_LIMITS=() FORGE_PLAN_DETAIL=() FORGE_PLAN_ROWS=()
-  declare -gA FORGE_PLAN_APP_SLUG=() FORGE_PLAN_APP_VERSION=() FORGE_PLAN_APT_INDEX=()
+  declare -gA FORGE_PLAN_APP_SLUG=() FORGE_PLAN_APP_VERSION=() FORGE_PLAN_APT_INDEX=() FORGE_PLAN_HOOK_DECISION=()
   declare -gA FORGE_PLAN_OS_DECISION=() FORGE_PLAN_OS_FROM=() FORGE_PLAN_OS_TARGET=() FORGE_PLAN_OS_CODENAME=() FORGE_PLAN_OS_REASONS=()
   short='^resource_plan vmid=([1-9][0-9]*) name=([A-Za-z0-9][A-Za-z0-9_.-]*) initial_state=(running|stopped) decision=(ready|approved|skip) reason=([a-z_]+)'
   short_end="$short"'$'
@@ -39,6 +40,9 @@ forge_resource_load_plan() {
       apt_index="${BASH_REMATCH[2]}"
       row="${BASH_REMATCH[1]} ${BASH_REMATCH[3]}"
     fi
+    [[ "$row" =~ $hook_pattern ]] || return 1
+    hook_decision="${BASH_REMATCH[3]}"
+    row="${BASH_REMATCH[1]} ${BASH_REMATCH[4]}"
     if [[ "$row" =~ $app_pattern ]]; then
       app_slug="${BASH_REMATCH[3]}" app_version="${BASH_REMATCH[4]}"
       [[ "$app_slug" != "-" || "$app_version" == "-" ]] || return 1
@@ -77,6 +81,8 @@ forge_resource_load_plan() {
       return 1
     fi
     [[ "$os_decision" != approved || "$decision" != skip ]] || return 1
+    [[ "$hook_decision" != current || ( "$app_slug" == @local && "$app_version" != - ) ]] || return 1
+    [[ "$hook_decision" != run || "$reason" != no_updates_available ]] || return 1
     [[ -z "${FORGE_PLAN_DECISION[$id]+x}" ]] || return 1
     FORGE_PLAN_IDS+=("$id")
     FORGE_PLAN_NAME[$id]="$name"
@@ -84,6 +90,7 @@ forge_resource_load_plan() {
     FORGE_PLAN_DECISION[$id]="$decision"
     FORGE_PLAN_REASON[$id]="$reason"
     FORGE_PLAN_ROWS[$id]="$original_row"
+    FORGE_PLAN_HOOK_DECISION[$id]="$hook_decision"
     FORGE_PLAN_APP_SLUG[$id]="$app_slug"
     FORGE_PLAN_APP_VERSION[$id]="$app_version"
     FORGE_PLAN_APT_INDEX[$id]="$apt_index"

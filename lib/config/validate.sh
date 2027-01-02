@@ -25,7 +25,8 @@ CONFIG_REQUIRED_KEYS=(
   UPDATE_LXC_APPLICATION
   UPDATE_LXC_IF_PACKAGES_UPDATE
   UPDATE_LXC_IF_APPLICATION_UPDATE
-  RUN_HOOKS
+  RUN_UPDATE_HOOKS
+  RUN_UPDATE_HOOKS_IF_VERSION_UNDETERMINED
   HOOKS_DIR
   LXC_UPDATE_TEMP_CORES
   LXC_UPDATE_TEMP_MEMORY_MB
@@ -52,7 +53,8 @@ CONFIG_BOOLEAN_KEYS=(
   UPDATE_LXC_APPLICATION
   UPDATE_LXC_IF_PACKAGES_UPDATE
   UPDATE_LXC_IF_APPLICATION_UPDATE
-  RUN_HOOKS
+  RUN_UPDATE_HOOKS
+  RUN_UPDATE_HOOKS_IF_VERSION_UNDETERMINED
   CREATE_BACKUP_BEFORE_HOST_UPDATE
   CREATE_BACKUP_BEFORE_LXC_UPDATE
   ROLLBACK_ON_FAILURE
@@ -202,8 +204,12 @@ config_validate() {
         config_validate_fail "MIN_MEM_AVAILABLE_MB was renamed to MIN_RAM_AVAILABLE_MB; rename the key in forge.conf"
         return 1
         ;;
+      RUN_HOOKS)
+        config_validate_fail "RUN_HOOKS was renamed to RUN_UPDATE_HOOKS; rename the key in forge.conf (local detection is independent)"
+        return 1
+        ;;
       RUN_CUSTOM_SCRIPTS|CUSTOM_SCRIPTS_DIR)
-        config_validate_fail "$key was replaced by RUN_HOOKS and HOOKS_DIR; migrate forge.conf and local scripts to hooks.d/<VMID>/<phase>/"
+        config_validate_fail "$key was replaced by RUN_UPDATE_HOOKS and HOOKS_DIR; migrate forge.conf and local scripts to hooks.d/<VMID>/<phase>/"
         return 1
         ;;
     esac

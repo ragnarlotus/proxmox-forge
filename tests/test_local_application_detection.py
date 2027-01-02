@@ -68,9 +68,10 @@ sys.exit(subprocess.run(["bash", "-s", "--", *args[10:]], input=body).returncode
         return self.invoke(APP / "availability.sh", "131", "unchecked", mode,
                            "official true false debian", self.detectors)
 
-    def gate(self, hooks=True, packages=False, application=True):
+    def gate(self, hooks=True, packages=False, application=True, hooks_if_unknown=True):
         return self.invoke(GATE, "131", str(packages).lower(), str(application).lower(),
-                           str(hooks).lower(), self.hooks, "official true false debian")
+                           str(hooks).lower(), self.hooks, str(hooks_if_unknown).lower(),
+                           "official true false debian")
 
     def report(self, hooks=True, application=True):
         result = self.invoke("-uc", 'source "$1"; shift; forge_discover_routine_report "$@"',
@@ -121,21 +122,22 @@ sys.exit(subprocess.run(["bash", "-s", "--", *args[10:]], input=body).returncode
         self.available('printf "2.0\\n"; exit 1\n')
         self.assertEqual(self.probe().returncode, 2)
 
-    def test_version_only_and_hook_gate_do_not_query_candidate(self):
+    def test_version_only_does_not_query_candidate_but_hook_gate_does(self):
         self.available("exit 99\n")
         update = self.hooks / "131/update"
         update.mkdir()
         (update / "update.sh").write_text("exit 98\n")
         result = self.gate(packages=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "hooks app_slug=@local app_version=0.2.15+arch.abc123")
-        self.assertEqual(len(self.calls()), 1)
+        self.assertEqual(result.stdout.strip(),
+                         "hooks hook_decision=run app_slug=@local app_version=0.2.15+arch.abc123")
+        self.assertEqual(len(self.calls()), 2)
         result = self.probe("version-only")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self.calls()), 1)
         row = self.report()
         self.assertEqual(row["application_status"], "unknown")
-        self.assertEqual(row["hook_status"], "required")
+        self.assertEqual(row["hook_status"], "undetermined")
         self.assertEqual(len(self.calls()), 2)
 
     def test_gate_pending_current_unknown_and_disabled_detectors(self):
@@ -147,10 +149,47 @@ sys.exit(subprocess.run(["bash", "-s", "--", *args[10:]], input=body).returncode
                 result = self.gate()
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout.strip(),
-                                 f"{decision} app_slug=@local app_version=0.2.15+arch.abc123")
+                                 f"{decision} hook_decision=none app_slug=@local app_version=0.2.15+arch.abc123")
         row = self.report(hooks=False, application=False)
-        self.assertEqual(row["application_status"], "disabled")
-        self.assertEqual(self.calls(), [])
+        self.assertEqual(row["application_status"], "unknown")
+        self.assertEqual(row["hook_status"], "disabled")
+        self.assertEqual(len(self.calls()), 2)
+
+    def test_custom_hooks_use_verified_versions_and_master_policy(self):
+        update = self.hooks / "131/update"
+        update.mkdir()
+        (update / "update.sh").write_text("exit 98\n")
+        for body, status, fallback, enabled, expected, hook in (
+            ('printf "%s\\n" "$1"; exit 1\n', "current", True, True, "current", "current"),
+            ('printf "2.0\\n"\n', "pending", False, True, "pending", "run"),
+            ('exit 2\n', "undetermined", True, True, "hooks", "run"),
+            ('exit 2\n', "undetermined", False, True, "current", "unknown_disabled"),
+            ('printf "2.0\\n"\n', "pending", True, False, "current", "disabled"),
+        ):
+            with self.subTest(status=status, fallback=fallback, enabled=enabled):
+                self.available(body)
+                result = self.gate(hooks=enabled, hooks_if_unknown=fallback)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(),
+                                 f"{expected} hook_decision={hook} app_slug=@local app_version=0.2.15+arch.abc123")
+                self.assertEqual(len(self.calls()), 2)
+                row = self.report(hooks=enabled, application=False)
+                self.assertEqual(row["hook_status"], status if enabled else "disabled")
+                self.assertEqual(len(self.calls()), 2)
+        # A known candidate without a verified installed version does not
+        # bypass the administrator's unknown-version execution policy.
+        (self.detectors / "installed.sh").unlink()
+        self.available('printf "2.0\\n"\n')
+        result = self.gate(hooks_if_unknown=False)
+        self.assertEqual(result.stdout.strip(),
+                         "current hook_decision=unknown_disabled app_slug=@local app_version=-")
+        self.assertEqual(self.report()["hook_status"], "undetermined")
+        # Disabling the built-in application availability gate does not
+        # disable independent local custom update policy.
+        self.installed('cat "$DETECTOR_VERSION"\n')
+        result = self.gate(application=False, hooks_if_unknown=False)
+        self.assertEqual(result.stdout.strip(),
+                         "pending hook_decision=run app_slug=@local app_version=0.2.15+arch.abc123")
 
     def test_symlinks_pending_files_and_missing_counterpart(self):
         (self.detectors / "installed.sh").unlink()

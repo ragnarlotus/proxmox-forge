@@ -8,9 +8,11 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 
 - Advisory Ubuntu release discovery from Canonical’s full and LTS release catalogs. Share validated distribution references across checks and manual preflight; report Ubuntu candidates in console/email without authorizing Ubuntu migration or altering routine update policy.
 - Versioned Community Scripts detector library (DET04B): optional slug-based installed/available scripts fill missing generic evidence using the shared read-only detector contract, without overriding local identity, verified versions or pending work.
-- Optional per-LXC read-only application version detectors (DET04A): local installed and compatible-candidate scripts take priority over a base Community Scripts launcher, share version evidence between advisory checks, preflight and final/recovered results, and preserve the unconditional update-hook policy.
+- Optional per-LXC read-only application version detectors (DET04A): local installed and compatible-candidate scripts take priority over a base Community Scripts launcher, share version evidence between advisory checks, preflight and final/recovered results, with custom hook eligibility now governed by the conditional policy below.
 
 ### Changed
+
+- Separate local version detection from update hooks. Rename `RUN_HOOKS` to `RUN_UPDATE_HOOKS`, add `RUN_UPDATE_HOOKS_IF_VERSION_UNDETERMINED`, skip custom pre-update/update hooks for verified current applications, and carry the decision through the locked plan. Package/OS updates and conditional post-update hooks retain their independent behavior. Rename explicit legacy overrides before using this release.
 
 - Separate shared LXC OS discovery and Debian-specific release, archive, compatibility and migration logic under `lib/lxc/os/debian/`. Keep APT source syntax parsing in the package-manager domain and retain existing discovery and recovery policy.
 - Organize shared APT operations under `lib/package-managers/apt/` (PKG01), preserving host and LXC behavior, package observations and protected Debian migration.

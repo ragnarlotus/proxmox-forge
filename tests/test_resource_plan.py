@@ -155,8 +155,12 @@ class ResourcePlanTests(unittest.TestCase):
         preflight.mkdir()
         (preflight / "update-availability.sh").write_text(
             '#!/bin/bash\n'
-            '[[ "$6" == "official true false "* || "$6" == "unrelated true false -" ]] || exit 98\n'
-            'printf "%s\\n" "${PLAN_AVAILABILITY:-pending}"\n')
+            '[[ "$7" == "official true false "* || "$7" == "unrelated true false -" ]] || exit 98\n'
+            'availability="${PLAN_AVAILABILITY:-pending}"\n'
+            'if [[ "$2" == false && "$3" == false && -z "${PLAN_AVAILABILITY:-}" ]]; then availability=disabled; fi\n'
+            'status="${availability%% *}"; rest="${availability#"$status"}"\n'
+            'hook=none; [[ "$status" != hooks ]] || hook=run\n'
+            'printf "%s hook_decision=%s%s\\n" "$status" "$hook" "$rest"\n')
         fake = self.root / "fake.py"
         fake.write_text(FAKE)
         tools = self.root / "bin"
@@ -351,7 +355,7 @@ class ResourcePlanTests(unittest.TestCase):
                       "  - Paquetes retenidos: containerd.io, docker-ce.\n"
                       "  - Las actualizaciones habituales de paquetes y aplicaciones no se ven afectadas.\n",
                       spanish.stderr)
-        self.assertIn("Hooks personalizados configurados para ejecutarse incondicionalmente; actualización necesaria.",
+        self.assertIn("No se pudo determinar si hay actualizaciones para los hooks personalizados; la política requiere actualizar.",
                       spanish.stderr)
         self.assertNotIn("archive_unverified", spanish.stderr)
         self.assertNotIn("held_packages", spanish.stderr)
@@ -483,7 +487,7 @@ class ResourcePlanTests(unittest.TestCase):
                 self.assertEqual(self.decisions(result)[0]["decision"], "approved")
                 self.assertIn(["requirements", "100", "official true false trek"], self.calls())
                 if availability == "hooks":
-                    self.assertIn("Custom hooks configured to run unconditionally; update required.",
+                    self.assertIn("Custom hook version availability is undetermined; update required by policy.",
                                   result.stderr)
                 self.assert_restored()
 
