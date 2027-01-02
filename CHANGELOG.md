@@ -20,6 +20,7 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 
 ### Fixed
 
+- Confirm current uv-managed application versions (DET07) by resolving a single primary distribution in its verified Python environment when the outdated listing omits it; require a matching pin without dependency resolution, installation or source builds. Conflicting or failed observations remain unknown.
 - Unify application version observations across check and preflight (DET07): all mechanisms and local/versioned detectors share installed, available and comparison evidence; verified equality is current for both, including Pi-hole Core. Keep unknown evidence on the protected update path and independent package maintenance and required hooks in preflight policy. Preserve verified primary equality when separate components are pending.
 - Verify Git release versions against the updater repository's exact tag commits without requiring identical local origin URLs (DET07), preserving discovery after repository transfers or renames.
 - Limit scheduled update results, totals, email and history to the explicitly authorized host and LXCs, retaining authorized skips and failures. Manual reports and update selection are unchanged.

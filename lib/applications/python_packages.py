@@ -340,11 +340,15 @@ def records(output):
     return result
 
 
+def uv_pip_command(executable, interpreter, operation, *options):
+    return ("env", "UV_KEYRING_PROVIDER=disabled", executable, "pip", operation,
+            "--python", interpreter, "--no-python-downloads", "--no-cache",
+            "--color", "never", *options)
+
+
 def list_command(target, executable, interpreter):
     if target.manager.startswith("uv-"):
-        return ("env", "UV_KEYRING_PROVIDER=disabled", executable, "pip", "list",
-                "--python", interpreter, "--no-python-downloads", "--no-cache",
-                "--color", "never", "--format", "json")
+        return uv_pip_command(executable, interpreter, "list", "--format", "json")
     if target.manager == "pip-module":
         base = (target.executable, "-B", "-m", "pip")
     else:
@@ -354,7 +358,9 @@ def list_command(target, executable, interpreter):
 
 
 def installed(vmid, target, guest, *, version_only=False):
+    """Read installed metadata and prepare the applicable read-only queries."""
     executable, interpreter, applicable = target.executable, target.interpreter, True
+    resolver = None
     if target.manager.startswith("uv-"):
         executable = guest_uv(vmid, target.executable, guest)
         if target.manager == "uv-tool":
@@ -366,10 +372,25 @@ def installed(vmid, target, guest, *, version_only=False):
                                 'import sys; print(".".join(map(str, sys.version_info[:3])))')
                 applicable = applicable and (version == target.interpreter or version.startswith(target.interpreter + "."))
         if not executable:
-            return records(guest(vmid, interpreter, "-I", "-S", "-B", "-c", VENV_METADATA)), None
+            return records(guest(vmid, interpreter, "-I", "-S", "-B", "-c", VENV_METADATA)), None, None
+        if applicable and not version_only:
+            resolver = uv_pip_command(executable, interpreter, "compile", "-",
+                                      "--no-deps", "--no-build", "--no-header", "--no-annotate")
     command = list_command(target, executable, interpreter)
     offline = ("--offline",) if target.manager.startswith("uv-") else ()
-    return records(guest(vmid, *command, *offline, timeout=30)), command if applicable else None
+    return records(guest(vmid, *command, *offline, timeout=30)), command if applicable else None, resolver
+
+
+def uv_current(vmid, resolver, package, installed_version, guest):
+    """Ask uv to resolve one distribution without installing or building it."""
+    # The guest interface has no application input stream. Pass the validated
+    # name and command as arguments, never interpolate them into shell source.
+    output = guest(vmid, "sh", "-c",
+                   'package=$1; shift; printf "%s\\n" "$package" | "$@"',
+                   "_", package, *resolver, timeout=90)
+    name, separator, version = output.partition("==")
+    return (bool(separator) and normalize(name) == package
+            and VERSION.fullmatch(version) is not None and version == installed_version)
 
 
 def observe(vmid, evidence, guest, *, installed_only=False):
@@ -385,7 +406,7 @@ def observe(vmid, evidence, guest, *, installed_only=False):
     pending = current = False
     for targets in sorted(groups.values(), key=lambda items: evidence.primary not in items):
         try:
-            packages, command = installed(vmid, targets[0], guest, version_only=installed_only)
+            packages, command, resolver = installed(vmid, targets[0], guest, version_only=installed_only)
             selected = {}
             for target in targets:
                 item = packages.get(target.package)
@@ -413,19 +434,24 @@ def observe(vmid, evidence, guest, *, installed_only=False):
                 pending = True
                 if target == evidence.primary:
                     available = latest
-            # An empty outdated listing can omit distributions without usable
-            # index releases too. pip provides affirmative equality evidence.
-            # uv does not expose an equivalent query.
+            # An absent outdated entry does not prove equality: a distribution
+            # can also lack a usable index release. Require affirmative manager
+            # evidence, using the same interpreter and package selection.
             primary = evidence.primary
-            if (primary in targets and primary.manager in ("pip", "pip-module")
-                    and primary.package in selected and primary.package not in outdated):
-                excluded = tuple(arg for name in packages if name != primary.package
-                                 for arg in ("--exclude", name))
-                up_to_date = records(guest(vmid, *command, "--uptodate", *excluded, timeout=90))
-                row = up_to_date.get(primary.package)
-                current = (set(up_to_date) == {primary.package} and row is not None and
-                           row["version"] == packages[primary.package]["version"] and
-                           not row.get("editable_project_location"))
+            if (primary in targets and primary.package in selected and primary.package not in outdated):
+                installed_version = packages[primary.package]["version"]
+                if resolver is not None:
+                    # Compile is only an equality check. A different pin
+                    # contradicts the outdated observation, so remain unknown.
+                    current = uv_current(vmid, resolver, primary.package, installed_version, guest)
+                elif primary.manager in ("pip", "pip-module"):
+                    excluded = tuple(arg for name in packages if name != primary.package
+                                     for arg in ("--exclude", name))
+                    up_to_date = records(guest(vmid, *command, "--uptodate", *excluded, timeout=90))
+                    row = up_to_date.get(primary.package)
+                    current = (set(up_to_date) == {primary.package} and row is not None and
+                               row["version"] == installed_version and
+                               not row.get("editable_project_location"))
                 if current:
                     available = version
         except (ValueError, OSError, subprocess.SubprocessError, RecursionError):
