@@ -195,15 +195,77 @@ class PythonApplicationDetectionTests(unittest.TestCase):
                 self.assertEqual(version_observation.installed, "1.0")
                 self.assertEqual(version_observation.candidate, "-")
                 self.assertIn("--uptodate", guest.call_args.args)
-        # uv does not have pip's affirmative --uptodate query. An empty
-        # uv listing is insufficient even when installed evidence is valid.
+    def assert_uv_resolver(self, call, package, interpreter):
+        self.assertEqual(call.args[:6], ("111", "sh", "-c",
+                         'package=$1; shift; printf "%s\\n" "$package" | "$@"', "_", package))
+        self.assertEqual(call.args[6:], (
+            "env", "UV_KEYRING_PROVIDER=disabled", "/usr/local/bin/uv", "pip", "compile",
+            "--python", interpreter, "--no-python-downloads", "--no-cache",
+            "--color", "never", "-", "--no-deps", "--no-build", "--no-header", "--no-annotate"))
+        self.assertEqual(call.kwargs, {"timeout": 90})
 
+    def test_uv_pip_requires_one_matching_resolved_pin(self):
+        for response, expected in (
+                ("sample==1.0", releases.CURRENT),
+                ("SAMPLE==1.0", releases.CURRENT),
+                ("sample==2.0", releases.UNKNOWN),
+                ("sample==0.9", releases.UNKNOWN),
+                ("another==1.0", releases.UNKNOWN),
+                ("sample==1.0\nother==2.0", releases.UNKNOWN),
+                ("sample==1.0\nsample==1.0", releases.UNKNOWN),
+                ("sample @ https://example.invalid/sample.whl", releases.UNKNOWN),
+                ("sample==garbage", releases.UNKNOWN),
+                ("", releases.UNKNOWN),
+                (subprocess.CalledProcessError(1, ["uv", "pip", "compile"]), releases.UNKNOWN),
+                (subprocess.TimeoutExpired("uv", 90), releases.UNKNOWN)):
+            with self.subTest(response=response), patch.object(releases, "guest", side_effect=[
+                    "/usr/local/bin/uv", listing(record()), "[]", response]) as guest:
+                result = releases.inspect("111", "sample", script=UV_PIP)
+                self.assertEqual(result, releases.VersionObservation(
+                    expected, "1.0", "1.0" if expected == releases.CURRENT else "-"))
+                self.assertEqual(guest.call_count, 4)
+                self.assert_uv_resolver(guest.call_args, "sample", "/opt/sample/.venv/bin/python")
+
+    def test_uv_tool_current_uses_verified_tool_receipt_and_interpreter(self):
+        receipt = ('[tool]\nrequirements = ['
+                   '{name="sample-tool", extras=["all"]}, {name="dependency"}]\n'
+                   'python="3.12"\n')
+        script = body("uv tool install --force --python 3.12 sample-tool[all]")
         with patch.object(releases, "guest", side_effect=[
-                "/usr/local/bin/uv", listing(record()), "[]"]) as guest:
-            version_observation = releases.inspect("111", "sample", script=UV_PIP)
-            self.assertEqual(version_observation.status, releases.UNKNOWN)
-            self.assertEqual(version_observation.installed, "1.0")
-            self.assertEqual(guest.call_count, 3)
+                "/usr/local/bin/uv", "/opt/tool-store", receipt, "3.12.16",
+                listing(record("sample-tool", "1.2.3"), record("dependency", "4.0")),
+                "[]", "sample-tool==1.2.3"]) as guest:
+            result = releases.inspect("111", "sampletool", script=script)
+            self.assertEqual(result, releases.VersionObservation(releases.CURRENT, "1.2.3", "1.2.3"))
+            self.assertEqual(guest.call_count, 7)
+            self.assertEqual(guest.call_args_list[-2].args[-3:], ("--outdated", "--exclude", "dependency"))
+            self.assert_uv_resolver(guest.call_args, "sample-tool", "/opt/tool-store/sample-tool/bin/python")
+
+    def test_uv_secondary_pending_does_not_override_primary_equality(self):
+        for response, available in (("sample==1.0", "1.0"), ("sample==2.0", "-"),
+                                    (subprocess.TimeoutExpired("uv", 90), "-")):
+            with self.subTest(response=response), patch.object(releases, "guest", side_effect=[
+                    "/usr/local/bin/uv", listing(record(), record("dep")),
+                    listing(outdated("dep")), response]) as guest:
+                result = releases.inspect("111", "sample", script=UV_PIP)
+                self.assertEqual(result, releases.VersionObservation(releases.PENDING, "1.0", available))
+                self.assertEqual(result.candidate, "-")
+                self.assertEqual(guest.call_count, 4)
+
+    def test_uv_resolver_not_used_for_failed_or_conflicting_outdated_metadata(self):
+        for response in ("broken", listing(outdated("other")), listing(outdated(version="0.9")),
+                         subprocess.CalledProcessError(1, ["uv", "pip", "list"])):
+            with self.subTest(response=response), patch.object(releases, "guest", side_effect=[
+                    "/usr/local/bin/uv", listing(record()), response]) as guest:
+                result = releases.inspect("111", "sample", script=UV_PIP)
+                self.assertEqual(result, releases.VersionObservation(installed="1.0"))
+                self.assertEqual(guest.call_count, 3)
+                self.assertIn("--outdated", guest.call_args.args)
+        with patch.object(releases, "guest", side_effect=[
+                "/usr/local/bin/uv", listing(record(editable_project_location="/opt/src"))]) as guest:
+            result = releases.inspect("111", "sample", script=UV_PIP)
+            self.assertEqual(result, releases.VersionObservation(installed="1.0"))
+            self.assertEqual(guest.call_count, 2)
 
     def test_unverified_and_ambiguous_installed_metadata_is_unknown(self):
         for output in (listing(record("other")), listing(record("sample"), record("SAMPLE")),
