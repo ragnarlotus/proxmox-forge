@@ -20,7 +20,7 @@ HOST = ("check_target type=host vmid=HOST name=bv.example inspection=ok "
 GUEST = ("check_target type=lxc vmid=100 name=guest inspection=ok "
          "package_status=current application_status=current hook_status=none "
          "apt_upgraded=0 apt_installed=1 apt_removed=2 apt_kept=0 "
-         "os_status=current os_from=13 os_stable=13 os_target=- os_codename=- os_reason=current")
+         "os_status=current os_id=debian os_from=13 os_stable=13 os_target=- os_codename=- os_reason=current")
 
 
 class CheckReportTests(TestCase):
@@ -80,6 +80,29 @@ class CheckReportTests(TestCase):
         self.assertIn("Custom hooks configured", text)
         self.assertIn("not supported", text)
 
+    def test_ubuntu_candidate_validation_and_rendering(self):
+        ubuntu = GUEST.replace("os_id=debian", "os_id=ubuntu").replace(
+            "os_status=current", "os_status=available").replace(
+            "os_from=13", "os_from=24.04").replace("os_stable=13", "os_stable=26.04").replace(
+            "os_target=-", "os_target=26.04").replace("os_codename=-", "os_codename=resolute")
+        text, status = report.render(parse_records([ubuntu]))
+        self.assertEqual(status, 0)
+        self.assertIn("Ubuntu 24.04 → 26.04 (resolute)", text)
+        for invalid in (
+            ubuntu.replace("os_id=ubuntu", "os_id=debian"),
+            ubuntu.replace("os_id=ubuntu", "os_id=unknown"),
+            ubuntu.replace("os_from=24.04", "os_from=22.04"),
+            ubuntu.replace("os_target=26.04", "os_target=26.04.1"),
+        ):
+            with self.subTest(line=invalid), self.assertRaises(ValueError):
+                parse_records([invalid])
+        intermediate = ubuntu.replace("os_status=available", "os_status=intermediate_required").replace(
+            "os_target=26.04", "os_target=-").replace("os_codename=resolute", "os_codename=-")
+        text, status = report.render(parse_records([intermediate]))
+        self.assertEqual(status, 0)
+        self.assertIn("Stable Ubuntu 26.04 is available", text)
+        self.assertNotIn("Stable Debian", text)
+
     def test_narrow_grid_wraps_without_losing_version_evidence(self):
         guest = GUEST.replace("application_status=current", "application_status=pending")
         guest += " app_slug=example app_version=1.0.0 app_candidate=2.0.0"
@@ -133,7 +156,11 @@ class CheckOutputTests(TestCase):
         os_candidate = GUEST.replace("os_status=current", "os_status=available").replace(
             "os_from=13", "os_from=12").replace("os_target=-", "os_target=13").replace(
             "os_codename=-", "os_codename=trixie")
-        for record, expected in ((app, "1.0 → 2.0"), (os_candidate, "Debian 12 → 13 (trixie)")):
+        ubuntu = os_candidate.replace("os_id=debian", "os_id=ubuntu").replace(
+            "os_from=12", "os_from=24.04").replace("os_stable=13", "os_stable=26.04").replace(
+            "os_target=13", "os_target=26.04").replace("os_codename=trixie", "os_codename=resolute")
+        for record, expected in ((app, "1.0 → 2.0"), (os_candidate, "Debian 12 → 13 (trixie)"),
+                                 (ubuntu, "Ubuntu 24.04 → 26.04 (resolute)")):
             with self.subTest(record=record), mock.patch.object(
                     output, "send_root_mail") as send, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 self.assertEqual(output.finalize([record], "enabled", 120), 0)

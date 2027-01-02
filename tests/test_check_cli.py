@@ -67,6 +67,9 @@ elif kind == "curl":
     url = args[-1]
     if url.endswith("/debian/dists/stable/Release"):
         print("Origin: Debian\nLabel: Debian\nSuite: stable\nVersion: 13.2\nCodename: trixie")
+    elif url.startswith("https://changelogs.ubuntu.com/meta-release"):
+        print("Dist: noble\nVersion: 24.04.5 LTS\nSupported: 1\n\n"
+              "Dist: resolute\nVersion: 26.04.1 LTS\nSupported: 1")
     elif url.endswith("/ct/trek.sh"):
         print('if check_for_gh_release "trek-binary" "org/trek"; then')
         print("200")
@@ -106,7 +109,10 @@ elif kind == "pct":
             if vmid == os.environ.get("CHECK_SLOW"):
                 time.sleep(2)
             version = 12 if vmid == "101" else 13
-            print(f"os_id=debian os_version={version} package_manager=apt dpkg_audit=clean "
+            os_id = "ubuntu" if vmid in os.environ.get("CHECK_UBUNTU", "").split(",") else "debian"
+            if os_id == "ubuntu":
+                version = "24.04"
+            print(f"os_id={os_id} os_version={version} package_manager=apt dpkg_audit=clean "
                   "package_process=none application_updater=none root_free_kb=4194304 mem_available_kb=524288")
         elif command[:3] == ["env", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive"]:
             command = command[3:]
@@ -221,6 +227,18 @@ class CheckCliTests(unittest.TestCase):
                              ("status", "exec", "start", "shutdown") for call in self.calls()))
         self.assertFalse(any("/usr/bin/update" in call or "autoremove" in call or "-y" in call
                              for call in self.calls()))
+
+    def test_mixed_debian_ubuntu_check_and_notification_use_one_catalog_per_channel(self):
+        result = self.invoke("check", "all", "--notify", CHECK_UBUNTU="100")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("Ubuntu 24.04 → 26.04 (resolute)", result.stdout)
+        self.assertIn("Debian 12 → 13 (trixie)", result.stdout)
+        self.assertIn("Ubuntu 24.04 → 26.04 (resolute)", self.messages()[0])
+        self.assertEqual(sum(c[0] == "curl" and "changelogs.ubuntu.com" in c[-1]
+                             for c in self.calls()), 2)
+        self.assertEqual(sum(c[0] == "curl" and c[-1].endswith("/debian/dists/stable/Release")
+                             for c in self.calls()), 1)
+        self.assert_clean(mails=1)
 
     def test_all_selects_host_and_running_eligible_guests_and_reports_only_pending(self):
         result = self.invoke("check", "all")

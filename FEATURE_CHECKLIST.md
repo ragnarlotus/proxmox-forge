@@ -90,7 +90,7 @@ Supersedes extending the historical application-specific native and reviewed ava
 - [x] **PKG01 — Shared package-manager domain:** relocate the existing APT module to `lib/package-managers/apt/` and update all consumers, fixtures and documentation without changing package, discovery or migration behavior. APT remains the only supported package manager.
 
 - [x] **Distribution module layout:** separate shared OS identity/discovery from Debian-specific release observations, compatibility and migration in `lib/lxc/os/debian/`. Keep the shared APT source parser and the guarded migration entry points; preserve the existing observation and authorization contracts.
-- [ ] **Ubuntu release discovery:** add an Ubuntu adapter for advisory release comparisons; migration authorization is a separate concern.
+- [x] **Ubuntu release discovery:** compare LTS and interim releases using Canonical catalogs, retain run-local reference evidence by distribution, share advisory check/report and foreground preflight observations, and keep Ubuntu migration unauthorized. Live host acceptance pending.
 
 ### Distribution release upgrade roadmap (approved December 2026)
 

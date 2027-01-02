@@ -42,8 +42,8 @@ another enabled condition. The returned space-delimited observation contains:
   flag; it never runs the update hook. For Community Scripts, the [versioned detector library](../applications/detectors/README.md) fills missing generic evidence using the verified slug without changing these fields. No unverified URL or version is invented.
 
 The separate [OS discovery](../lxc/os/README.md) helper `forge_os_discover`
-observes installed identity and advisory Debian stable availability once per
-selected guest, with an in-memory stable reference reused for the batch.
+observes installed identity and Debian/Ubuntu release availability once per
+selected guest, with in-memory references scoped by distribution and reused for the batch.
 Migration compatibility/recovery/authorization remain in the OS planner,
 not in discovery. A candidate is not an executable migration plan.
 

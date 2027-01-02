@@ -107,7 +107,7 @@ class ReleaseDiscoveryTests(unittest.TestCase):
         rows = self.rows(self.invoke(
             "100", "debian", "12", "101", "debian", "13",
             "102", "debian", "11", "103", "debian", "14",
-            "104", "debian", "13.1", "105", "ubuntu", "24.04",
+            "104", "debian", "13.1", "105", "fedora", "40",
             "106", "debian", "unknown", "107", "unknown", "unknown",
         ))
         self.assert_one_fetch()
@@ -129,7 +129,7 @@ class ReleaseDiscoveryTests(unittest.TestCase):
 
     def test_run_local_reference_avoids_network_even_when_failed(self):
         rows = self.rows(self.invoke("--reference", "debian", "13", "trixie", "metadata_available",
-                                     "100", "debian", "12", "101", "ubuntu", "24.04"))
+                                     "100", "debian", "12", "101", "fedora", "40"))
         self.assertEqual(rows["100"]["target_version"], "13")
         self.assertEqual(rows["101"]["os_release_status"], "unsupported")
         self.assertEqual(rows["101"]["stable_version"], "-")
@@ -142,7 +142,7 @@ class ReleaseDiscoveryTests(unittest.TestCase):
                              "100", "debian", "12")
         self.assertEqual(result.returncode, 2)
         self.assertFalse(self.calls.exists())
-        result = self.invoke("--reference", "ubuntu", "24.04", "noble", "metadata_available",
+        result = self.invoke("--reference", "fedora", "40", "noble", "metadata_available",
                              "100", "debian", "12")
         self.assertEqual(result.returncode, 2)
         self.assertFalse(self.calls.exists())
@@ -158,7 +158,7 @@ class ReleaseDiscoveryTests(unittest.TestCase):
         self.assert_one_fetch()
 
     def test_unsupported_or_invalid_evidence_does_not_contact_remote(self):
-        rows = self.rows(self.invoke("100", "ubuntu", "24.04",
+        rows = self.rows(self.invoke("100", "fedora", "40",
                                      "101", "debian", "testing",
                                      "102", "bad id", "13"))
         self.assertFalse(self.calls.exists())

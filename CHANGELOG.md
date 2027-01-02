@@ -6,6 +6,7 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 
 ### Added
 
+- Advisory Ubuntu release discovery from Canonical’s full and LTS release catalogs. Share validated distribution references across checks and manual preflight; report Ubuntu candidates in console/email without authorizing Ubuntu migration or altering routine update policy.
 - Versioned Community Scripts detector library (DET04B): optional slug-based installed/available scripts fill missing generic evidence using the shared read-only detector contract, without overriding local identity, verified versions or pending work.
 - Optional per-LXC read-only application version detectors (DET04A): local installed and compatible-candidate scripts take priority over a base Community Scripts launcher, share version evidence between advisory checks, preflight and final/recovered results, and preserve the unconditional update-hook policy.
 

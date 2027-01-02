@@ -1,12 +1,19 @@
 """Validate and classify advisory observations, never installed-update results."""
 
 import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lxc/os"))
+from ubuntu.releases import adjacent_release, series  # noqa: E402
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 VMID = re.compile(r"[1-9][0-9]*")
 VERSION = re.compile(r"v?[0-9][A-Za-z0-9._+~:-]{0,127}")
 OS_VERSION = re.compile(r"[1-9][0-9]{0,2}(?:\.[0-9]{1,6})*")
 MAJOR = re.compile(r"[1-9][0-9]{0,2}")
+OS_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+OS_NAMES = {"debian": "Debian", "ubuntu": "Ubuntu"}
 CODENAME = re.compile(r"[a-z][a-z0-9-]{0,63}")
 COUNT = re.compile(r"[0-9]{1,10}")
 STATUSES = {"pending", "current", "unknown", "disabled"}
@@ -16,7 +23,7 @@ IDENTITY = {"type", "vmid", "name", "inspection"}
 ROUTINE = {"package_status", "application_status", "hook_status", "os_status"}
 COUNTS = {"apt_upgraded", "apt_installed", "apt_removed", "apt_kept"}
 APP = {"app_slug", "app_version"}
-OS = {"os_from", "os_stable", "os_target", "os_codename", "os_reason"}
+OS = {"os_id", "os_from", "os_stable", "os_target", "os_codename", "os_reason"}
 
 
 def require(condition):
@@ -79,16 +86,27 @@ def parse(line):
         require(re.fullmatch(r"[a-z_]+", row["os_reason"]))
         require(row["os_from"] == "-" or
                 (len(row["os_from"]) <= 64 and OS_VERSION.fullmatch(row["os_from"])))
-        require(row["os_stable"] == "-" or MAJOR.fullmatch(row["os_stable"]))
+        os_id = row["os_id"]
+        require(OS_ID.fullmatch(os_id))
+        if os_id == "ubuntu":
+            stable = series(row["os_stable"])
+            require(row["os_stable"] == "-" or
+                    (stable and row["os_stable"] == f"{stable[0]}.{stable[1]:02d}"))
+        else:
+            require(row["os_stable"] == "-" or MAJOR.fullmatch(row["os_stable"]))
         if row["os_status"] == "available":
-            require(OS_VERSION.fullmatch(row["os_from"]) and MAJOR.fullmatch(row["os_target"])
+            require(os_id in OS_NAMES and OS_VERSION.fullmatch(row["os_from"])
                     and CODENAME.fullmatch(row["os_codename"])
-                    and int(row["os_from"].split(".")[0]) + 1 == int(row["os_target"])
-                    and row["os_stable"] == row["os_target"])
+                    and row["os_stable"] == row["os_target"] != "-")
+            if os_id == "debian":
+                require(MAJOR.fullmatch(row["os_target"])
+                        and int(row["os_from"].split(".")[0]) + 1 == int(row["os_target"]))
+            else:
+                require(adjacent_release(row["os_from"], row["os_target"]))
         else:
             require(row["os_target"] == row["os_codename"] == "-")
         if row["os_status"] == "intermediate_required":
-            require(MAJOR.fullmatch(row["os_stable"]))
+            require(os_id in OS_NAMES and row["os_stable"] != "-")
     return row
 
 
