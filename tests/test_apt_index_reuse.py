@@ -29,20 +29,20 @@ class AptIndexReuseTests(unittest.TestCase):
         self.key.write_text("key")
         preflight = self.root / "lib/preflight"
         preflight.mkdir(parents=True)
-        apt = self.root / "lib/apt"
-        apt.mkdir()
-        (apt / "commands.sh").symlink_to(ROOT / "lib/apt/commands.sh")
+        apt = self.root / "lib/package-managers/apt"
+        apt.mkdir(parents=True)
+        (apt / "commands.sh").symlink_to(ROOT / "lib/package-managers/apt/commands.sh")
         self.probe = apt / "availability.sh"
-        self.probe.symlink_to(ROOT / "lib/apt/availability.sh")
+        self.probe.symlink_to(ROOT / "lib/package-managers/apt/availability.sh")
         self.fingerprint = apt / "index-fingerprint.sh"
-        source = (ROOT / "lib/apt/index-fingerprint.sh").read_text()
+        source = (ROOT / "lib/package-managers/apt/index-fingerprint.sh").read_text()
         # Redirect only the actual guest paths, including expected resolved
         # apt-config paths, to a synthetic filesystem.
         for path in ("/etc/apt", "/var/lib/apt/lists", "/usr/share/keyrings"):
             source = source.replace(path, str(self.root) + path)
         self.fingerprint.write_text(source)
-        self.packages = self.root / "lib/apt/update.sh"
-        self.packages.symlink_to(ROOT / "lib/apt/update.sh")
+        self.packages = self.root / "lib/package-managers/apt/update.sh"
+        self.packages.symlink_to(ROOT / "lib/package-managers/apt/update.sh")
         (self.root / "lib/results").symlink_to(ROOT / "lib/results")
         (self.root / "lib/runtime").symlink_to(ROOT / "lib/runtime")
         (self.root / "lib/applications").symlink_to(ROOT / "lib/applications")

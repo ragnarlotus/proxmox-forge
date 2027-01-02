@@ -156,7 +156,7 @@ class ExactlyOnceTests(unittest.TestCase):
             "lxc/os/identity.py", "results/os.sh",
             "lxc/checks/get-state.sh", "lxc/checks/check-requirements.sh",
             "backup/lxc/create.sh", "backup/lxc/migration-coverage.sh",
-            "lxc/recover.sh", "lxc/resources/temporary.sh", "lxc/resources/permanent.sh", "lxc/resources/decisions.sh", "postflight/reboot-required.sh", "apt/held-packages.sh", "apt/update.sh",
+            "lxc/recover.sh", "lxc/resources/temporary.sh", "lxc/resources/permanent.sh", "lxc/resources/decisions.sh", "postflight/reboot-required.sh", "package-managers/apt/held-packages.sh", "package-managers/apt/update.sh",
             "lxc/update/application.sh", "lxc/scripts/hooks.sh", "lxc/scripts/script-files.sh",
             "lxc/update/fstrim.sh", "lxc/checks/health.sh",
             "logging/init.sh", "logging/capture.sh", "logging/write.sh",
@@ -498,7 +498,7 @@ class ExactlyOnceTests(unittest.TestCase):
         helper = self.root / "lib/results/apt.sh"
         helper.unlink()
         helper.symlink_to(ROOT / "lib/results/apt.sh")
-        (self.root / "lib/apt/state.sh").symlink_to(ROOT / "lib/apt/state.sh")
+        (self.root / "lib/package-managers/apt/state.sh").symlink_to(ROOT / "lib/package-managers/apt/state.sh")
         self.add_hook("post-update")
         state = self.root / "packages"
         state.write_text("package\t1.0\tii \n")

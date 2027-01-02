@@ -12,7 +12,7 @@ Forge runs from a Git checkout on the local Proxmox VE host. Bash owns the prote
 | [workflows/](workflows/README.md) | Scope and authorization preparation, serial bulk execution and final inventory. |
 | [host/](host/README.md) | Local host update and requirements. |
 | [lxc/](lxc/README.md) | Guest transaction, lifecycle, identity, checks, hooks, resources, [distribution-release discovery and protected migration](lxc/os/README.md) and recovery coordination. |
-| [apt/](apt/README.md) | Shared APT update, availability, held-package inspection, index evidence and installed-package state. |
+| [package-managers/](package-managers/apt/README.md) | Shared package-manager operations and observations, organized by manager (currently APT). |
 | [applications/](applications/README.md) | Community Scripts launcher/definition inspection, version evidence, release availability and resource defaults. |
 | [backup/](backup/README.md) | Proxmox job/storage policy, host configuration archive, guest recovery archive and restore operations. |
 | [discovery/](discovery/README.md) | Shared routine-update evidence independently of preflight skip or authorization policy; advisory check record validation. |

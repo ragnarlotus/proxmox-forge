@@ -85,6 +85,10 @@ Supersedes extending the historical application-specific native and reviewed ava
 
 > The current LXC update scope is APT-only. F054 means detecting APT as supported and rejecting unsupported package managers.
 
+### Package-manager organization (approved January 2027)
+
+- [x] **PKG01 — Shared package-manager domain:** relocate the existing APT module to `lib/package-managers/apt/` and update all consumers, fixtures and documentation without changing package, discovery or migration behavior. APT remains the only supported package manager.
+
 ### Distribution release upgrade roadmap (approved December 2026)
 
 - [x] **OS01 — Read-only major-release discovery:** reuse installed LXC OS evidence and fetch current Debian stable metadata once per batch. Distinguish adjacent candidate, current, intermediate required, ahead, unsupported and unknown. Integrated into manual preflight by OS03; live blocked and eligible candidates verified.
@@ -115,7 +119,7 @@ See [distribution release upgrades](lib/lxc/os/README.md).
 - [x] **F071** Detect package-manager locks/conflicting processes.
 - [x] **F075** A failed mandatory preflight blocks the update.
 
-**Current internal preflight extensions (November 2026):** `UPDATE_LXC_IF_PACKAGES_UPDATE` and `UPDATE_LXC_IF_APPLICATION_UPDATE` enable the availability gate by default. A confirmed no-op can skip a target before resource planning and backup; enabled pre-update/update hooks prevent that skip. Official application defaults are compared with configured CPU, RAM and rootfs capacity. Interactive manual authorization is required for permanent increases; refusal, indeterminate requirements or unattended execution with a deficit skips the guest. Approved increases are applied after the same-run backup, before temporary resource floors, and completed authorized increases are reapplied after successful rollback where required. The locked plan reuses verified application identity/version and APT index evidence where safe; the run-local definition cache avoids repeated official script downloads. See [LXC workflow](lib/lxc/README.md), [resource policy](lib/lxc/resources/README.md) and [APT](lib/apt/README.md).
+**Current internal preflight extensions (November 2026):** `UPDATE_LXC_IF_PACKAGES_UPDATE` and `UPDATE_LXC_IF_APPLICATION_UPDATE` enable the availability gate by default. A confirmed no-op can skip a target before resource planning and backup; enabled pre-update/update hooks prevent that skip. Official application defaults are compared with configured CPU, RAM and rootfs capacity. Interactive manual authorization is required for permanent increases; refusal, indeterminate requirements or unattended execution with a deficit skips the guest. Approved increases are applied after the same-run backup, before temporary resource floors, and completed authorized increases are reapplied after successful rollback where required. The locked plan reuses verified application identity/version and APT index evidence where safe; the run-local definition cache avoids repeated official script downloads. See [LXC workflow](lib/lxc/README.md), [resource policy](lib/lxc/resources/README.md) and [APT](lib/package-managers/apt/README.md).
 
 > Root space (F064) and available memory (F066) remain enforced preflight requirements. F068 and F069 were explicitly dropped from the roadmap; backup creation success and failure diagnostics remain mandatory.
 

@@ -56,7 +56,7 @@ class HostExactlyOnceTests(unittest.TestCase):
         else:
             env.pop("FORGE_TEST_APT_FAILURE", None)
         result = subprocess.run(
-            ["bash", str(ROOT / "lib/apt/update.sh"), "host"],
+            ["bash", str(ROOT / "lib/package-managers/apt/update.sh"), "host"],
             env=env, cwd=ROOT, capture_output=True, text=True, check=False,
         )
         calls = [

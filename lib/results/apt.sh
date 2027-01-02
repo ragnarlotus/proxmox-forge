@@ -7,7 +7,7 @@ FORGE_APT_ACTIVE=false
 FORGE_APT_COUNT="-"
 FORGE_APT_FINISHED=false
 
-source "$(dirname -- "${BASH_SOURCE[0]}")/../apt/state.sh" || return 1
+source "$(dirname -- "${BASH_SOURCE[0]}")/../package-managers/apt/state.sh" || return 1
 
 forge_apt_begin() {
   local target="$1"

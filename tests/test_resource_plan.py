@@ -137,7 +137,7 @@ class ResourcePlanTests(unittest.TestCase):
         (lxc.parent / "applications").symlink_to(ROOT / "lib/applications")
         (lxc / "os").symlink_to(ROOT / "lib/lxc/os")
         (lxc.parent / "runtime").symlink_to(ROOT / "lib/runtime")
-        (lxc.parent / "apt").symlink_to(ROOT / "lib/apt")
+        (lxc.parent / "package-managers").symlink_to(ROOT / "lib/package-managers")
         backup = lxc.parent / "backup/lxc"
         backup.mkdir(parents=True)
         (backup / "migration-coverage.sh").write_text(

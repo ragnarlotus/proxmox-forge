@@ -63,8 +63,8 @@ class AptCommandTests(unittest.TestCase):
 
     def test_host_and_lxc_exact_policy_and_first_failure(self):
         for script, args, target, upgrade, label in (
-            ("lib/apt/update.sh", ("host",), "host", "full-upgrade", "Proxmox host"),
-            ("lib/apt/update.sh", ("111", "apt"), "111", "dist-upgrade", "LXC 111"),
+            ("lib/package-managers/apt/update.sh", ("host",), "host", "full-upgrade", "Proxmox host"),
+            ("lib/package-managers/apt/update.sh", ("111", "apt"), "111", "dist-upgrade", "LXC 111"),
         ):
             operations = ["update", upgrade, "autoremove"]
             expected = [["update"], OPTIONS + [upgrade], OPTIONS + ["autoremove"]]
@@ -85,13 +85,13 @@ class AptCommandTests(unittest.TestCase):
     def test_invalid_targets_and_extra_host_arguments_fail_without_apt(self):
         for args in ((), ("host", "apt"), ("bad",), ("111", "unknown")):
             with self.subTest(args=args):
-                result, calls = self.invoke("lib/apt/update.sh", *args)
+                result, calls = self.invoke("lib/package-managers/apt/update.sh", *args)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(calls, [])
                 self.assertNotIn("packages_update=success", result.stdout)
 
     def test_host_availability_retains_strict_refresh_and_simulation(self):
-        result, calls = self.invoke("lib/apt/availability.sh", "host")
+        result, calls = self.invoke("lib/package-managers/apt/availability.sh", "host")
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual([call["args"] for call in calls],
                          [["-o", "APT::Update::Error-Mode=any", "update"],

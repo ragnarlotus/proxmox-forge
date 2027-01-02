@@ -46,7 +46,7 @@ if definition="$(forge_app_definition "$slug" 2>/dev/null)"; then
 fi
 if [[ "$package_status" == unchecked ]]; then
   if python3 "$script_dir/releases.py" --requires-apt "$slug" 200>&- <<< "$definition"; then
-    apt_metadata="$(bash "$script_dir/../apt/availability.sh" "$vmid")"
+    apt_metadata="$(bash "$script_dir/../package-managers/apt/availability.sh" "$vmid")"
     case $? in
       0) package_status=0 ;;
       1) package_status=1 ;;

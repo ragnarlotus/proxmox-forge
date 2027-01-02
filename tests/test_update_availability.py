@@ -36,8 +36,8 @@ class AvailabilityTests(unittest.TestCase):
         self.preflight = self.root / "preflight"
         self.preflight.mkdir()
         (self.root / "discovery").symlink_to(ROOT / "lib/discovery")
-        apt = self.root / "apt"
-        apt.mkdir()
+        apt = self.root / "package-managers/apt"
+        apt.mkdir(parents=True)
         applications = self.root / "applications"
         applications.mkdir()
         (applications / "detectors.sh").symlink_to(ROOT / "lib/applications/detectors.sh")
@@ -332,7 +332,7 @@ class PackageProbeTests(unittest.TestCase):
               refresh="0", audit="", operation="upgrade"):
         calls = self.root / "calls"
         calls.unlink(missing_ok=True)
-        result = subprocess.run(["bash", str(ROOT / "lib/apt/availability.sh"), "111", operation],
+        result = subprocess.run(["bash", str(ROOT / "lib/package-managers/apt/availability.sh"), "111", operation],
                                 env={**self.env, "TEST_REFRESH": refresh, "TEST_AUDIT": audit,
                                      "TEST_UPGRADE": upgrade, "TEST_REMOVE": remove},
                                 capture_output=True, text=True)
@@ -423,7 +423,7 @@ class PackageProbeTests(unittest.TestCase):
                 calls = self.root / "calls"
                 calls.unlink(missing_ok=True)
                 result = subprocess.run(
-                    ["bash", str(ROOT / "lib/apt/availability.sh"), "111", "upgrade"],
+                    ["bash", str(ROOT / "lib/package-managers/apt/availability.sh"), "111", "upgrade"],
                     env={**self.env, "TEST_REFRESH": "0", "TEST_AUDIT": "",
                          "TEST_UPGRADE": summary, "TEST_REMOVE": "unexpected"},
                     capture_output=True, text=True)
