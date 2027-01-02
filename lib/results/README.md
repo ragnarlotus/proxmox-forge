@@ -16,7 +16,7 @@ Forge records the outcome of each applicable host or LXC once. The result domain
 | `records.py` | Parse target records and derive shared outcome classification. |
 | `history_data.py` | Read retained run logs and validate their recorded global totals. |
 
-APT observations delegate to [APT](../apt/README.md); application observations delegate to [Applications](../applications/README.md). [Presentation](../ui/README.md) and [notifications](../workflows/README.md#email-notifications-f153f237) reuse the results rather than maintaining independent collectors.
+APT observations delegate to [APT](../package-managers/apt/README.md); application observations delegate to [Applications](../applications/README.md). [Presentation](../ui/README.md) and [notifications](../workflows/README.md#email-notifications-f153f237) reuse the results rather than maintaining independent collectors.
 
 ## Result contract
 

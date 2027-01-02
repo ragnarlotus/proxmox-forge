@@ -11,6 +11,7 @@ Changes to Forge are recorded here. Versions use semantic versioning and immutab
 
 ### Changed
 
+- Organize shared APT operations under `lib/package-managers/apt/` (PKG01), preserving host and LXC behavior, package observations and protected Debian migration.
 - Remove remaining hardcoded application probes and reviewed updater snapshots (DET06). Move necessary Caddy, Vaultwarden, Immich and Pi-hole evidence to the isolated fallback library, preserve generic Docmost discovery, and avoid Pi-hole cache-writing version checks. The isolated Pi-hole fallback compares verified Core versions.
 - Discover Node.js application versions and advisory npm candidates from literal global registry targets and verified installed metadata (DET05). Read source-project manifests without executing builds; preserve release-marker precedence and do not infer application updates from project dependency upgrades.
 - Discover Python distribution versions and advisory candidates from literal pip/uv update targets and verified guest environments (DET04). Reuse installed metadata, query package-manager outdated evidence without installing or upgrading, and retain unknown for unresolved constraints or sources.

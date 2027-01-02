@@ -125,14 +125,14 @@ class ExitCodeTests(unittest.TestCase):
             with self.subTest(failed=failed):
                 self.calls_file.write_text("")
                 self.env["FORGE_TEST_EXIT_CODES"] = json.dumps({failed: code})
-                result = self.execute("lib/apt/update.sh", "111", "apt")
+                result = self.execute("lib/package-managers/apt/update.sh", "111", "apt")
                 self.assertEqual(result.returncode, code, result.stderr)
                 self.assertEqual(self.calls(), expected_calls)
                 self.assertIn(f"exit code: {code}", result.stderr)
                 self.assertNotIn("packages_update=success", result.stdout)
 
     def test_packages_update_success(self):
-        result = self.execute("lib/apt/update.sh", "111", "apt")
+        result = self.execute("lib/package-managers/apt/update.sh", "111", "apt")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), ["update", "dist-upgrade", "autoremove"])
         self.assertIn("packages_update=success", result.stdout)

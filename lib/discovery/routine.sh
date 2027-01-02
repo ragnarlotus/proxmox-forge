@@ -31,7 +31,7 @@ forge_discover_packages() {
   forge_package_actions=-
   forge_apt_index=""
   forge_package_counts=""
-  output="$(bash "$forge_discovery_lib/apt/availability.sh" "$target")"
+  output="$(bash "$forge_discovery_lib/package-managers/apt/availability.sh" "$target")"
   rc=$?
   case "$rc" in 0|1|2) forge_package_status="$rc" ;; esac
   local index_pattern='apt_index=([0-9a-f]{64}:[0-9a-f]{64})'
@@ -56,7 +56,7 @@ forge_discover_packages() {
 # Independent package maintenance observation. No index refresh or upgrade
 # comparison is repeated; callers request this only when applicable.
 forge_discover_package_maintenance() {
-  bash "$forge_discovery_lib/apt/availability.sh" "$1" maintenance
+  bash "$forge_discovery_lib/package-managers/apt/availability.sh" "$1" maintenance
 }
 
 forge_discover_application() {

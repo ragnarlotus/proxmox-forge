@@ -14,7 +14,7 @@ from pathlib import Path
 from releases import VMID, major_version
 from identity import installed_identity
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apt"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "package-managers" / "apt"))
 from release_sources import inspect_sources  # noqa: E402
 
 # Reviewed migration policy, distinct from dynamic stable-release discovery.
