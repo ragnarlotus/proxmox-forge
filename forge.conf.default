@@ -54,7 +54,10 @@ UPDATE_LXC_IF_PACKAGES_UPDATE=true
 UPDATE_LXC_IF_APPLICATION_UPDATE=true
 
 # Execute local LXC update hooks.
-RUN_HOOKS=true
+RUN_UPDATE_HOOKS=true
+
+# Run local update hooks when their application version availability is unknown.
+RUN_UPDATE_HOOKS_IF_VERSION_UNDETERMINED=true
 
 # Absolute directory containing per-LXC hook phases.
 HOOKS_DIR="/opt/proxmox-forge/hooks.d"

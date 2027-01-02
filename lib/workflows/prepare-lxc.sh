@@ -154,7 +154,7 @@ prepare_lxc_resource_plan() {
 
   # Never silently drop a host's existing local scripts. The administrator
   # must classify each legacy script explicitly before running the new hooks.
-  if [[ "${CONFIG[RUN_HOOKS]}" == true ]]; then
+  if [[ "${CONFIG[RUN_UPDATE_HOOKS]}" == true ]]; then
     for vmid in "${prepared_ids[@]}"; do
       if [[ -d "$FORGE_DIR/scripts.d/$vmid" ]]; then
         local legacy_script

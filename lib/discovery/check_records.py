@@ -53,7 +53,7 @@ def parse(line):
     allowed = IDENTITY | ROUTINE | COUNTS | APP | {"app_candidate"} | OS
     require(ROUTINE <= row.keys() and row.keys() <= allowed)
     require(row["package_status"] in STATUSES and row["application_status"] in STATUSES)
-    require(row["hook_status"] in {"required", "none", "unknown", "disabled"})
+    require(row["hook_status"] in {"undetermined", "current", "pending", "none", "unknown", "disabled"})
     counts = COUNTS & row.keys()
     if row["package_status"] in {"pending", "current"}:
         require(counts == COUNTS and all(COUNT.fullmatch(row[key]) for key in counts))
@@ -65,7 +65,7 @@ def parse(line):
         require(app == APP and (row["app_slug"] == "@local" or
                                 re.fullmatch(r"[a-z0-9_-]+", row["app_slug"])))
         if row["app_slug"] == "@local":
-            require(not host and row["hook_status"] != "disabled")
+            require(not host)
         require(row["app_version"] == "-" or VERSION.fullmatch(row["app_version"]))
         require(row["application_status"] != "disabled")
     if "app_candidate" in row:
@@ -77,6 +77,9 @@ def parse(line):
         elif row["application_status"] == "pending":
             require("app_candidate" in row and
                     row["app_version"].removeprefix("v") != row["app_candidate"].removeprefix("v"))
+    if row["hook_status"] in {"current", "pending"}:
+        require(row.get("app_slug") == "@local" and row["app_version"] != "-"
+                and row["application_status"] == row["hook_status"])
     if host:
         require(row["package_status"] != "disabled" and row["application_status"] == "disabled"
                 and row["hook_status"] == "disabled" and row["os_status"] == "disabled"
@@ -144,12 +147,15 @@ def warning_codes(row):
     for field, status, code in (
         ("package_status", "unknown", "package_unknown"),
         ("application_status", "unknown", "application_unknown"),
-        ("hook_status", "required", "hooks_required"),
+        ("hook_status", "undetermined", "hooks_required"),
         ("hook_status", "unknown", "hooks_unknown"),
         ("os_status", "unknown", "os_unknown"),
         ("os_status", "unsupported", "os_unsupported"),
         ("os_status", "intermediate_required", "os_intermediate"),
     ):
         if row[field] == status:
+            if (code == "hooks_required" and row.get("app_slug") == "@local"
+                    and row["application_status"] == "unknown"):
+                continue
             codes.append(code)
     return codes

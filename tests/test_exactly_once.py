@@ -228,7 +228,7 @@ class ExactlyOnceTests(unittest.TestCase):
                     '    [LOG_DIR]="$FORGE_TEST_LOG_DIR"\n'
                     '    [LOG_KEEP]=8\n'
                     '    [HOOKS_DIR]="$FORGE_TEST_SCRIPTS"\n'
-                    '    [RUN_HOOKS]="$FORGE_TEST_CUSTOM_SCRIPTS"\n'
+                    '    [RUN_UPDATE_HOOKS]="$FORGE_TEST_CUSTOM_SCRIPTS"\n'
                     '    [UPDATE_STOPPED_LXC]="${FORGE_TEST_UPDATE_STOPPED_LXC:-false}"\n'
                     '    [UPDATE_LXC_PACKAGES]="$FORGE_TEST_OS"\n'
                     '    [UPDATE_LXC_APPLICATION]="$FORGE_TEST_APPLICATION"\n'
@@ -278,6 +278,15 @@ class ExactlyOnceTests(unittest.TestCase):
 
     def invoke(self, selection_mode="explicit", **overrides):
         env = {**self.env, **{key: str(value) for key, value in overrides.items()}}
+        if not any(key in overrides for key in ("FORGE_RUNTIME_CONFIG_READY", "FORGE_RESOURCE_PLAN_READY")):
+            plan = self.root / "default-resource-plan"
+            state = env.get("FORGE_TEST_INITIAL_STATE", "running")
+            hook = "run" if env["FORGE_TEST_CUSTOM_SCRIPTS"] == "true" else "disabled"
+            plan.write_text(
+                f"plan\tresource_plan vmid=111 name=share initial_state={state} "
+                f"hook_decision={hook} decision=ready reason=not_community_scripts\n"
+                "meta\tresource_plan_complete\ttrue\n")
+            env.update(FORGE_RESOURCE_PLAN_READY="true", FORGE_LOCK_FILE=str(plan))
         result = subprocess.run(
             ["bash", str(self.root / "lib/lxc/update.sh"), "111", selection_mode],
             cwd=self.root, env=env, capture_output=True, text=True, check=False,
@@ -294,7 +303,7 @@ class ExactlyOnceTests(unittest.TestCase):
         plan = self.root / "resource-plan"
         reason = "permanent_increase_authorized" if decision == "approved" else "insufficient_resources"
         inc = ("2", "4096", "8") if decision == "approved" else ("0", "0", "0")
-        row = (f"resource_plan vmid=111 name=share initial_state={state} decision={decision} reason={reason} "
+        row = (f"resource_plan vmid=111 name=share initial_state={state} hook_decision=run decision={decision} reason={reason} "
                "current_cores=1 required_cores=2 current_memory_mb=2048 required_memory_mb=4096 "
                "current_disk=6G current_disk_bytes=6442450944 required_disk_gib=8 "
                f"increase_cores={inc[0]} increase_memory_mb={inc[1]} increase_disk_gib={inc[2]}")
@@ -307,7 +316,7 @@ class ExactlyOnceTests(unittest.TestCase):
         identity.write_text('ID=debian\nVERSION_ID="12"\nVERSION_CODENAME=bookworm\n')
         self.env["FORGE_TEST_OS_IDENTITY"] = str(identity)
         plan.write_text(
-            "plan\tresource_plan vmid=111 name=share initial_state=running "
+            "plan\tresource_plan vmid=111 name=share initial_state=running hook_decision=run "
             "os_decision=approved os_from=12 os_target=13 os_codename=trixie "
             "os_reasons=installer_target_declared decision=ready reason=not_community_scripts\n"
             "meta\tresource_plan_complete\ttrue\n")
@@ -416,7 +425,7 @@ class ExactlyOnceTests(unittest.TestCase):
     def test_no_updates_plan_never_starts_guest_or_creates_backup(self):
         plan = self.root / "no-updates-plan"
         plan.write_text(
-            "plan\tresource_plan vmid=111 name=share initial_state=stopped "
+            "plan\tresource_plan vmid=111 name=share initial_state=stopped hook_decision=none "
             "app_slug=trek app_version=5.2.2 decision=skip reason=no_updates_available\n"
             "meta\tresource_plan_complete\ttrue\n")
         result, steps, _ = self.invoke(FORGE_RESOURCE_PLAN_READY="true",
@@ -491,6 +500,48 @@ class ExactlyOnceTests(unittest.TestCase):
         for phase in ("pre-update", "update", "post-update"):
             self.assertEqual(sum(c["args"][-1:] == [phase] for c in calls
                                  if c["component"] in ("pre-hook", "custom", "post-hook")), 1)
+
+    def test_current_or_indeterminate_disabled_custom_hooks_do_not_run_with_packages(self):
+        self.add_hook("pre-update")
+        self.add_hook("post-update")
+        for decision in ("current", "unknown_disabled"):
+            with self.subTest(decision=decision):
+                self.calls_path.unlink(missing_ok=True)
+                plan = self.resource_plan()
+                lock = Path(plan["FORGE_LOCK_FILE"])
+                lock.write_text(lock.read_text().replace(
+                    "hook_decision=run",
+                    f"hook_decision={decision} app_slug=@local app_version=1.0"))
+                result, steps, _ = self.invoke(**plan)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("pre-hook", steps)
+                self.assertNotIn("custom", steps)
+                self.assertEqual(steps.count("os"), 1)
+                self.assertEqual(steps.count("backup"), 1)
+                self.assertEqual(steps.count("post-hook"), 1)
+
+    def test_master_disables_all_update_phases_even_when_packages_change(self):
+        self.add_hook("pre-update")
+        self.add_hook("post-update")
+        result, steps, _ = self.invoke(FORGE_TEST_CUSTOM_SCRIPTS="false")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(steps.count("os"), 1)
+        self.assertNotIn("pre-hook", steps)
+        self.assertNotIn("custom", steps)
+        self.assertNotIn("post-hook", steps)
+
+    def test_invalid_hook_decision_never_reaches_mutation(self):
+        plan = self.resource_plan()
+        lock = Path(plan["FORGE_LOCK_FILE"])
+        original = lock.read_text()
+        for change in ("", "hook_decision=invalid ", "hook_decision=current "):
+            with self.subTest(change=change):
+                lock.write_text(original.replace("hook_decision=run ", change))
+                self.calls_path.unlink(missing_ok=True)
+                result, steps, _ = self.invoke(**plan)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("backup", steps)
+                self.assertNotIn("custom", steps)
 
     def real_package_observations(self):
         # Replace just the package-measurement mock; the real orchestrator,

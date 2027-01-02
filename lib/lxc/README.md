@@ -113,16 +113,17 @@ The resource planner consumes this discovery result before dispatch, after the u
 
 ## Hooks
 
-When `RUN_HOOKS=true`, Forge discovers local regular `.sh` files under `HOOKS_DIR/<VMID>/<phase>/` before backup planning. The phases are `pre-update`, `update`, and `post-update`. Files are executed in lexical order inside the guest via Bash, after the protected same-run backup and permanent/temporary resource setup.
+When `RUN_UPDATE_HOOKS=true`, Forge discovers local regular `.sh` files under `HOOKS_DIR/<VMID>/<phase>/` before backup planning. The phases are `pre-update`, `update`, and `post-update`. Files are executed in lexical order inside the guest via Bash, after the protected same-run backup and permanent/temporary resource setup.
 
-Pre-update and update hooks run even if both built-in update stages are disabled. Post-update hooks run after update hooks only when package state or an application version actually changed during the built-in stages. Changes caused by hooks themselves do not trigger post-update hooks. Unverifiable built-in changes without any confirmed change fail the target when a post-update hook is configured, invoking the existing recovery policy instead of silently omitting a potentially required hook.
+Pre-update and update hooks are selected by the local version evidence and the configured unknown-version policy, even if both built-in update stages are disabled. The preflight freezes that decision in the locked plan; pending packages alone do not enable custom hooks for an up-to-date application. Post-update hooks run after update hooks only when package state or an application version actually changed during the built-in stages. Changes caused by hooks themselves do not trigger post-update hooks. Unverifiable built-in changes without any confirmed change fail the target when a post-update hook is configured, invoking the existing recovery policy instead of silently omitting a potentially required hook.
 
-A failed hook stops later stages and follows the existing recovery policy. Pre-update or update hooks justify a backup independently; post-update hooks alone do not. Target-specific files are not tracked in Git. See [the hooks guide](../../hooks.d/README.md).
+A failed hook stops later stages and follows the existing recovery policy. Planned pre-update or update hooks justify a backup independently; post-update hooks alone do not. Target-specific files are not tracked in Git. See [the hooks guide](../../hooks.d/README.md).
 
 Optional [local application detectors](../../hooks.d/README.md#custom-application-version-detection)
-are read-only and separate from these phases. They report the custom
-application's versions in check/preflight and final results without
-altering update-hook eligibility, backup or rollback policy.
+are read-only and separate from these phases, regardless of the update master
+switch. Their observations drive the custom update eligibility policy and
+report application versions in checks, preflight and final results without
+altering backup or rollback protections.
 
 
 ## Health check

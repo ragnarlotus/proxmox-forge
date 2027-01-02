@@ -89,7 +89,8 @@ The table below lists all supported keys and their shipped defaults. Local overr
 | `UPDATE_LXC_APPLICATION` | `true` | Boolean: `true` or `false` | Run the detected Community Scripts application updater. |
 | `UPDATE_LXC_IF_PACKAGES_UPDATE` | `true` | Boolean: `true` or `false` | Let pending package changes trigger the entire LXC workflow (default true). |
 | `UPDATE_LXC_IF_APPLICATION_UPDATE` | `true` | Boolean: `true` or `false` | Let pending application releases trigger the entire LXC workflow (default true). |
-| `RUN_HOOKS` | `true` | Boolean: `true` or `false` | Enable local update hooks and [read-only application detectors](../../hooks.d/README.md#custom-application-version-detection). |
+| `RUN_UPDATE_HOOKS` | `true` | Boolean: `true` or `false` | Master switch for all local update hook phases. Read-only application version detection is independent. |
+| `RUN_UPDATE_HOOKS_IF_VERSION_UNDETERMINED` | `true` | Boolean: `true` or `false` | Allow pre-update/update hooks when their local installed or available version cannot be determined (including absent detectors). |
 | `LXC_UPDATE_TEMP_CORES` | `0` | Integer 0–8192 | Temporarily raise an LXC's configured core limit to this minimum during its update; `0` disables this adjustment. |
 | `LXC_UPDATE_TEMP_MEMORY_MB` | `0` | Integer 0–1048576 | Temporarily raise an LXC's configured RAM limit to this minimum in MiB; `0` disables this adjustment. |
 | `HOOKS_DIR` | `"/opt/proxmox-forge/hooks.d"` | Absolute path | Absolute directory containing per-target hook phases and detection scripts. |
@@ -106,9 +107,9 @@ The table below lists all supported keys and their shipped defaults. Local overr
 
 Migration: remove any `NOTIFY_ONLY_ERRORS` override. To preserve its former errors-only behavior, set both `NOTIFY_MANUAL` and `NOTIFY_SCHEDULED` to `errors`; to preserve notifications for all outcomes, set both to `all`. The shipped policies intentionally differ between manual and scheduled runs. The master switch remains `EMAIL_NOTIFICATIONS`.
 
-Migration: replace any explicit `RUN_CUSTOM_SCRIPTS`/`CUSTOM_SCRIPTS_DIR` overrides with `RUN_HOOKS`/`HOOKS_DIR` and classify each old script according to [the hooks guide](../../hooks.d/README.md). Old config keys are rejected rather than silently ignored.
+Migration: rename explicit `RUN_HOOKS` overrides to `RUN_UPDATE_HOOKS`. Replace any older `RUN_CUSTOM_SCRIPTS`/`CUSTOM_SCRIPTS_DIR` overrides with `RUN_UPDATE_HOOKS`/`HOOKS_DIR` and classify each old script according to [the hooks guide](../../hooks.d/README.md). Old config keys are rejected rather than silently ignored.
 
-The two `UPDATE_LXC_IF_*_UPDATE` conditions are ORed, independently of which built-in stages are enabled. Both false preserves unconditional selection. Enabled pre-update/update hooks independently trigger the protected workflow. If an enabled check is indeterminate, Forge retains the protected update instead of silently missing changes. The gate is for LXCs, not the host. The application detector reuses a completed package-availability check for reviewed package-managed updaters and checks additional native update or migration conditions before declaring them current. See [LXC update availability](../lxc/README.md).
+The two `UPDATE_LXC_IF_*_UPDATE` conditions are ORed, independently of which built-in stages are enabled. Both false preserves unconditional selection. Eligible custom pre-update/update hooks independently trigger the protected workflow. Known current custom versions skip those hooks; indeterminate custom versions follow `RUN_UPDATE_HOOKS_IF_VERSION_UNDETERMINED` and do not affect package or built-in application policy. Indeterminate enabled built-in checks still retain the protected update. The gate is for LXCs, not the host. The application detector reuses a completed package-availability check for reviewed package-managed updaters and checks additional native update or migration conditions before declaring them current. See [LXC update availability](../lxc/README.md).
 
 ## Operational semantics
 

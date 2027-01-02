@@ -109,7 +109,7 @@ else:
 
     def gate(self, **env):
         return self.invoke(self.lib / "preflight/update-availability.sh", "111",
-                           "false", "true", "false", self.hooks,
+                           "false", "true", "false", self.hooks, "true",
                            "official true false sample", **env)
 
     def test_fallback_shared_by_report_gate_and_installed_only(self):
@@ -125,7 +125,7 @@ else:
         self.assertEqual(self.detector_args(), [[], ["1.0"]])
         result = self.gate()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "pending app_slug=sample app_version=1.0")
+        self.assertEqual(result.stdout.strip(), "pending hook_decision=disabled app_slug=sample app_version=1.0")
         self.assertEqual(self.detector_args(), [[], ["1.0"]])
         result = self.probe("version-only")
         self.assertEqual(result.stdout.strip(), "app_slug=sample app_version=1.0")
@@ -164,7 +164,7 @@ fi
         self.assertIn("app_version=1.0", result.stdout)
         self.assertEqual(self.detector_args(), [])
         gate = self.gate(**env)
-        self.assertEqual(gate.stdout.strip(), "current app_slug=sample app_version=1.0")
+        self.assertEqual(gate.stdout.strip(), "current hook_decision=disabled app_slug=sample app_version=1.0")
         # Failures to query the actual available version remain unknown.
         report = self.probe(**{**env, "TEST_REMOTE_SAMPLE": ""})
         self.assertEqual(report.returncode, 2, report.stdout + report.stderr)
@@ -184,7 +184,7 @@ fi
         self.assertEqual(result.stdout.strip(), "app_slug=sample app_version=1.0")
         self.assertEqual(self.detector_args(), [])
         result = self.gate(**env)
-        self.assertEqual(result.stdout.strip(), "pending app_slug=sample app_version=1.0")
+        self.assertEqual(result.stdout.strip(), "pending hook_decision=disabled app_slug=sample app_version=1.0")
         self.assertEqual(self.detector_args(), [])
         # If primary release evidence is actually missing, the fallback
         # can supply it without cancelling the component update.
@@ -195,20 +195,20 @@ fi
         self.assertEqual(self.detector_args(), [["1.0"]])
         self.script("available", 'printf "%s\\n" "$1"; exit 1\n')
         result = self.gate(**env)
-        self.assertEqual(result.stdout.strip(), "pending app_slug=sample app_version=1.0")
+        self.assertEqual(result.stdout.strip(), "pending hook_decision=disabled app_slug=sample app_version=1.0")
         self.assertEqual(self.detector_args(), [["1.0"]])
 
     def test_matching_fallback_is_current_for_both_consumers(self):
         self.script("available", 'printf "%s\\n" "$1"; exit 1\n')
         result = self.gate()
-        self.assertEqual(result.stdout.strip(), "current app_slug=sample app_version=1.0")
+        self.assertEqual(result.stdout.strip(), "current hook_decision=disabled app_slug=sample app_version=1.0")
         result = self.probe()
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertEqual(result.stdout.strip(), "app_slug=sample app_version=1.0")
         result = self.probe(TEST_OFFLINE="1")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertEqual(self.gate(TEST_OFFLINE="1").stdout.strip(),
-                         "current app_slug=sample app_version=1.0")
+                         "current hook_decision=disabled app_slug=sample app_version=1.0")
         apt_definition = "function update_script() {\n  apt-get update\n  apt-get upgrade -y\n}\n"
         for package in ("1", "2", "0"):
             # Independent package evidence does not hide verified version equality.

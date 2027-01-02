@@ -253,7 +253,7 @@ class ResultAggregationTests(unittest.TestCase):
         return {"FORGE_RESOURCE_PLAN_READY": "true", "FORGE_LOCK_FILE": str(path)}
 
     def plan_row(self, vmid, decision="ready", reason="not_community_scripts", state="running"):
-        base = f"resource_plan vmid={vmid} name=guest{vmid} initial_state={state} decision={decision} reason={reason}"
+        base = f"resource_plan vmid={vmid} name=guest{vmid} initial_state={state} hook_decision=none decision={decision} reason={reason}"
         if reason in ("insufficient_resources", "permanent_increase_authorized"):
             acpu, amem, adisk = (2, 4096, 8) if decision == "approved" else (0, 0, 0)
             base += (" current_cores=1 required_cores=2 current_memory_mb=2048 required_memory_mb=4096 "

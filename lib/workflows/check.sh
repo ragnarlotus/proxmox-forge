@@ -119,7 +119,7 @@ forge_check_run() {
     # authorize a migration here; retain the shared stable reference.
     if forge_os_discover "$vmid" "$name" &&
        routine="$(forge_discover_routine_report "$vmid" "${CONFIG[UPDATE_LXC_PACKAGES]}" \
-         "${CONFIG[UPDATE_LXC_APPLICATION]}" "${CONFIG[RUN_HOOKS]}" "${CONFIG[HOOKS_DIR]}")"; then
+         "${CONFIG[UPDATE_LXC_APPLICATION]}" "${CONFIG[RUN_UPDATE_HOOKS]}" "${CONFIG[HOOKS_DIR]}")"; then
       row="inspection=ok $routine os_status=$forge_os_status os_id=$forge_os_id os_from=$forge_os_from os_stable=$forge_os_stable os_target=$forge_os_target os_codename=$forge_os_codename os_reason=$forge_os_reason"
     else
       row="inspection=discovery_failed"

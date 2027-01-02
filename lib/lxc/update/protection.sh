@@ -7,6 +7,7 @@ load_update_authorization() {
   permanent_limits=()
   permanent_applied=false
   preflight_app_slug="" preflight_app_version="-" preflight_apt_index=""
+  preflight_hook_decision=none
   os_migration_planned=false
   os_result_before="-" os_result_after="-" os_result_target="-"
   os_result_started=false os_result_finalized=false
@@ -15,6 +16,7 @@ load_update_authorization() {
     source "$script_dir/resources/decisions.sh" || fail "resource decision helper is unavailable"
     forge_resource_load_plan && forge_resource_check_identity "$vmid" "$name" "$initial_state" ||
       fail "LXC $vmid changed identity or state after resource planning"
+    preflight_hook_decision="${FORGE_PLAN_HOOK_DECISION[$vmid]}"
     preflight_app_slug="${FORGE_PLAN_APP_SLUG[$vmid]}"
     preflight_app_version="${FORGE_PLAN_APP_VERSION[$vmid]}"
     preflight_apt_index="${FORGE_PLAN_APT_INDEX[$vmid]}"

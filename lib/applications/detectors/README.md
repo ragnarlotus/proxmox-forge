@@ -21,7 +21,7 @@ applies to both local and versioned detectors: the same arguments, strict
 single-token stdout, exit codes, timeouts and read-only requirements.
 There is no new config option. These versioned fallbacks belong to
 built-in Community Scripts discovery, not to the local hook phases;
-`RUN_HOOKS=false` does not disable them.
+`RUN_UPDATE_HOOKS=false` does not disable them (or local read-only detectors).
 
 Discovery precedence:
 
