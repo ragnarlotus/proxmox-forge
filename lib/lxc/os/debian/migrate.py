@@ -10,10 +10,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-from compatibility import (REVIEWED_PATHS, SOURCE_PATH, fields, assess,
-                           guest_evidence, installed_identity)
-from releases import VMID, major_version
-from release_sources import migrate_sources, inspect_sources
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from debian.compatibility import (REVIEWED_PATHS, SOURCE_PATH, fields, assess,
+                                  guest_evidence, installed_identity)
+from releases import VMID
+from debian.releases import major_version
+from debian.sources import migrate_sources, inspect_sources
 
 APT = ("env", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive",
        "APT_LISTCHANGES_FRONTEND=none", "NEEDRESTART_MODE=a", "UCF_FORCE_CONFFOLD=1",
@@ -274,9 +276,9 @@ def main(args):
         if fd < 3 or not guard or os.environ.get("FORGE_RESOURCE_PLAN_READY") != "true" or os.environ.get("FORGE_SCHEDULED_MODE") == "scheduled":
             raise MigrationError("migration authorization missing")
         subprocess.run(["bash", guard], pass_fds=(fd,), check=True)
-        decisions = str(Path(__file__).resolve().parents[1] / "resources/decisions.sh")
-        config = str(Path(__file__).resolve().parents[2] / "config/get.sh")
-        coverage = str(Path(__file__).resolve().parents[2] / "backup/lxc/migration-coverage.sh")
+        decisions = str(Path(__file__).resolve().parents[2] / "resources/decisions.sh")
+        config = str(Path(__file__).resolve().parents[3] / "config/get.sh")
+        coverage = str(Path(__file__).resolve().parents[3] / "backup/lxc/migration-coverage.sh")
         subprocess.run(["bash", "-c", r'''
 source "$1" && forge_resource_load_plan &&
 [[ "${FORGE_PLAN_DECISION[$2]:-}" != skip &&

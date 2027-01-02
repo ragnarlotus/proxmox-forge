@@ -85,9 +85,12 @@ Supersedes extending the historical application-specific native and reviewed ava
 
 > The current LXC update scope is APT-only. F054 means detecting APT as supported and rejecting unsupported package managers.
 
-### Package-manager organization (approved January 2027)
+### Package-manager and distribution organization (approved January 2027)
 
 - [x] **PKG01 — Shared package-manager domain:** relocate the existing APT module to `lib/package-managers/apt/` and update all consumers, fixtures and documentation without changing package, discovery or migration behavior. APT remains the only supported package manager.
+
+- [x] **Distribution module layout:** separate shared OS identity/discovery from Debian-specific release observations, compatibility and migration in `lib/lxc/os/debian/`. Keep the shared APT source parser and the guarded migration entry points; preserve the existing observation and authorization contracts.
+- [ ] **Ubuntu release discovery:** add an Ubuntu adapter for advisory release comparisons; migration authorization is a separate concern.
 
 ### Distribution release upgrade roadmap (approved December 2026)
 

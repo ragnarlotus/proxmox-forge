@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """OS01: exercise the release discovery CLI with isolated HTTPS metadata."""
 
-import importlib.util
 import os
 from pathlib import Path
 import subprocess
@@ -12,10 +11,9 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "lib/lxc/os/releases.py"
-SPEC = importlib.util.spec_from_file_location("forge_os_releases", SCRIPT)
-releases = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = releases
-SPEC.loader.exec_module(releases)
+sys.path.insert(0, str(SCRIPT.parent))
+from debian import releases  # noqa: E402
+
 
 STABLE = """Origin: Debian
 Label: Debian
@@ -53,7 +51,7 @@ class ReleaseParsingTests(unittest.TestCase):
         for failure in (subprocess.TimeoutExpired("curl", 12),
                         FileNotFoundError("curl")):
             with patch.object(releases.subprocess, "run", side_effect=failure):
-                self.assertEqual(releases.fetch_debian_stable(),
+                self.assertEqual(releases.fetch_stable(),
                                  (None, "metadata_unavailable"))
 
 
@@ -130,15 +128,21 @@ class ReleaseDiscoveryTests(unittest.TestCase):
         self.assertEqual(rows["105"]["stable_version"], "-")
 
     def test_run_local_reference_avoids_network_even_when_failed(self):
-        rows = self.rows(self.invoke("--reference", "13", "trixie", "metadata_available",
-                                     "100", "debian", "12"))
+        rows = self.rows(self.invoke("--reference", "debian", "13", "trixie", "metadata_available",
+                                     "100", "debian", "12", "101", "ubuntu", "24.04"))
         self.assertEqual(rows["100"]["target_version"], "13")
+        self.assertEqual(rows["101"]["os_release_status"], "unsupported")
+        self.assertEqual(rows["101"]["stable_version"], "-")
         self.assertFalse(self.calls.exists())
-        rows = self.rows(self.invoke("--reference", "-", "-", "metadata_unavailable",
+        rows = self.rows(self.invoke("--reference", "debian", "-", "-", "metadata_unavailable",
                                      "100", "debian", "12"))
         self.assertEqual(rows["100"]["reason"], "metadata_unavailable")
         self.assertFalse(self.calls.exists())
-        result = self.invoke("--reference", "13", "stable", "metadata_available",
+        result = self.invoke("--reference", "debian", "13", "stable", "metadata_available",
+                             "100", "debian", "12")
+        self.assertEqual(result.returncode, 2)
+        self.assertFalse(self.calls.exists())
+        result = self.invoke("--reference", "ubuntu", "24.04", "noble", "metadata_available",
                              "100", "debian", "12")
         self.assertEqual(result.returncode, 2)
         self.assertFalse(self.calls.exists())

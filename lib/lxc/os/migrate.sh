@@ -16,6 +16,6 @@ config_get || exit 1
    "${CONFIG[ROLLBACK_ON_FAILURE]}" == true &&
    "${CONFIG[HEALTH_CHECK]}" == true ]] || exit 2
 info="$(bash "$script_dir/../checks/get-info.sh" "$vmid" all "$target_record")" || exit $?
-exec python3 "$script_dir/migrate.py" "$vmid" "$backup" \
+exec python3 "$script_dir/debian/migrate.py" "$vmid" "$backup" \
   "${FORGE_PLAN_OS_FROM[$vmid]}" "${FORGE_PLAN_OS_TARGET[$vmid]}" "${FORGE_PLAN_OS_CODENAME[$vmid]}" \
   "$info" "${CONFIG[MIN_ROOT_DISK_FREE_MB]}" "${CONFIG[MIN_RAM_AVAILABLE_MB]}"

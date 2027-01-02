@@ -6,4 +6,4 @@ set -u
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 # The Python observer receives the already-inspected OS01 and LXC records and
 # effective capacity minimums. External guest commands do not inherit the lock.
-python3 "$script_dir/compatibility.py" "$@" 200>&-
+python3 "$script_dir/debian/compatibility.py" "$@" 200>&-
