@@ -195,7 +195,7 @@ class GuestProbeTests(unittest.TestCase):
         (self.root / "etc/os-release").write_text(
             'ID=debian\nVERSION_ID="12"\nVERSION_CODENAME=bookworm\n',
             encoding="utf-8")
-        module = ast.parse((SCRIPT.parent / "compatibility.py").read_text())
+        module = ast.parse((SCRIPT.parent / "debian/compatibility.py").read_text())
         self.probe = next(ast.literal_eval(node.value) for node in module.body
                           if isinstance(node, ast.Assign)
                           and any(isinstance(t, ast.Name) and t.id == "PROBE"

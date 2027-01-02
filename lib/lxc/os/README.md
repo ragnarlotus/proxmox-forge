@@ -2,11 +2,15 @@
 
 A distribution release upgrade changes the installed OS major version, unlike the existing APT package-update stage. It is independent of the Proxmox host's Debian version.
 
+## Distribution modules
+
+Shared inspection and dispatch live in `discovery.sh` and `releases.py`; `identity.py` parses installed identity independently of the distribution. The Debian-specific stable reference, release comparison, compatibility review, archive policy and migration implementation live in [`debian/`](debian/README.md). The guarded `compatibility.sh` and `migrate.sh` entry points and `plan.sh` preserve the existing Debian-only migration authorization and recovery contract. The internal batch reference handoff (`--reference OS_ID VERSION CODENAME REASON`) is explicitly scoped to a distribution. Ubuntu and other distributions remain unsupported for release discovery; routine APT updates are unaffected.
+
 ## OS01: read-only discovery
 
 `releases.py` is an internal observation helper, not a public Forge command. It accepts a batch of `VMID OS_ID OS_VERSION` triples from existing full LXC inspection (`checks/get-info.sh ... all`). Callers own guest selection and lifecycle. The helper does not execute `pct`, start guests, read host OS identity, change APT sources or install packages.
 
-The Debian adapter reads the official HTTPS `https://deb.debian.org/debian/dists/stable/Release` metadata. It checks the origin, label, suite, numeric version and codename and uses the major number, ignoring point-release differences. One invocation fetches metadata at most once, including when a fetch fails; no persistent cache or version mapping exists. Unsupported distributions and unknown installed OS/version do not trigger downloads. This is advisory discovery over HTTPS, not independent archive-signature verification or evidence of migration compatibility.
+The [Debian adapter](debian/releases.py) reads the official HTTPS `https://deb.debian.org/debian/dists/stable/Release` metadata. It checks the origin, label, suite, numeric version and codename and uses the major number, ignoring point-release differences. One invocation fetches metadata at most once, including when a fetch fails; no persistent cache or version mapping exists. Unsupported distributions and unknown installed OS/version do not trigger downloads. This is advisory discovery over HTTPS, not independent archive-signature verification or evidence of migration compatibility.
 
 For each VMID, it emits a space-delimited observation with `vmid`, `os_id`, `os_version`, `os_release_status`, `stable_version`, `stable_codename`, `target_version`, `target_codename` and `reason`. Unavailable fields are `-`; unknown installed evidence is `unknown`.
 

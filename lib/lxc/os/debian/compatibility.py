@@ -11,11 +11,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-from releases import VMID, major_version
-from identity import installed_identity
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "package-managers" / "apt"))
-from release_sources import inspect_sources  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from releases import VMID  # noqa: E402
+from identity import installed_identity  # noqa: E402
+from debian.releases import major_version  # noqa: E402
+from debian.sources import inspect_sources  # noqa: E402
 
 # Reviewed migration policy, distinct from dynamic stable-release discovery.
 # Future stable releases need their own release-note review before execution.

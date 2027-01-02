@@ -11,8 +11,8 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lib/lxc/os"))
-import migrate
-from release_sources import migrate_sources, UnsupportedSource
+from debian import migrate
+from debian.sources import migrate_sources, UnsupportedSource
 
 SOURCE = (
     "# bookworm comment\n"
@@ -36,6 +36,28 @@ PLAN = (
 
 
 class MigrationTests(unittest.TestCase):
+    def test_moved_entrypoint_revalidates_plan_and_archive_before_mutation(self):
+        env = {"FORGE_LOCK_FD": "200", "FORGE_RUNTIME_GUARD": "/fixture/guard",
+               "FORGE_RESOURCE_PLAN_READY": "true", "FORGE_SCHEDULED_MODE": "manual"}
+        args = ["103", "backups:backup/test.tar.zst", "12", "13", "trixie",
+                "vmid=103", "256", "128"]
+        with patch.dict(os.environ, env), patch.object(migrate.subprocess, "run") as run, \
+                patch.object(migrate, "migrate") as execute:
+            self.assertEqual(migrate.main(args), 0)
+            commands = [call.args[0] for call in run.call_args_list]
+            self.assertEqual(commands[0], ["bash", env["FORGE_RUNTIME_GUARD"]])
+            self.assertIn(str(ROOT / "lib/lxc/resources/decisions.sh"), commands[1])
+            self.assertIn(str(ROOT / "lib/config/get.sh"), commands[1])
+            self.assertEqual(commands[2], ["bash", str(ROOT / "lib/backup/lxc/migration-coverage.sh"),
+                                           args[0], args[1]])
+            self.assertTrue(all(call.kwargs["pass_fds"] == (200,) and call.kwargs["check"]
+                                for call in run.call_args_list))
+            execute.assert_called_once_with("103", "12", "13", "trixie", {"vmid": "103"}, 256, 128)
+            execute.reset_mock()
+            run.side_effect = [None, None, subprocess.CalledProcessError(42, commands[2])]
+            self.assertEqual(migrate.main(args), 42)
+            execute.assert_not_called()
+
     def test_identity_parser_handles_quoted_and_rejects_malformed_values(self):
         parser = ROOT / "lib/lxc/os/identity.py"
         valid = 'ID=debian\nVERSION_ID="13"\nVERSION_CODENAME=trixie\n'

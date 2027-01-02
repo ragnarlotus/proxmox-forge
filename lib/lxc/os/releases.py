@@ -2,111 +2,43 @@
 """Read-only release discovery using previously inspected LXC OS identity."""
 
 import re
-import subprocess
 import sys
-from dataclasses import dataclass
 
-DEBIAN_STABLE_URL = "https://deb.debian.org/debian/dists/stable/Release"
-VERSION = re.compile(r"([1-9][0-9]{0,2})(?:\.[0-9]{1,6})*")
+from debian import releases as debian
+
+VERSION = re.compile(r"[1-9][0-9]{0,2}(?:\.[0-9]{1,6})*")
 OS_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
-CODENAME = re.compile(r"[a-z][a-z0-9-]{0,63}")
 VMID = re.compile(r"[1-9][0-9]{0,8}")
+ADAPTERS = {"debian": debian}
 
 
-@dataclass(frozen=True)
-class Release:
-    major: int
-    codename: str
-
-
-def major_version(value):
-    match = VERSION.fullmatch(value)
-    return int(match.group(1)) if match else None
-
-
-def parse_debian_release(text):
-    """Validate metadata fields; never execute downloaded content."""
-    required = {"Origin", "Label", "Suite", "Version", "Codename"}
-    fields = {}
-    for line in text.splitlines():
-        if line.startswith((" ", "\t")) or not line:
-            continue
-        key, sep, value = line.partition(":")
-        if not sep:
-            raise ValueError("invalid Debian Release header")
-        if key in required:
-            if key in fields:
-                raise ValueError("duplicate Debian Release field")
-            fields[key] = value.strip()
-    if (set(fields) != required or fields["Origin"] != "Debian"
-            or fields["Label"] != "Debian" or fields["Suite"] != "stable"):
-        raise ValueError("not official stable Debian release metadata")
-    major = major_version(fields["Version"])
-    codename = fields["Codename"]
-    if (major is None or not CODENAME.fullmatch(codename)
-            or codename in {"stable", "oldstable", "oldoldstable", "testing",
-                            "unstable", "sid", "experimental"}):
-        raise ValueError("invalid stable Debian version or codename")
-    return Release(major, codename)
-
-
-def fetch_debian_stable():
-    """Fetch advisory release metadata over HTTPS with bounded transport."""
-    try:
-        result = subprocess.run(
-            ["curl", "-q", "--fail", "--silent", "--show-error", "--location",
-             "--connect-timeout", "3", "--max-time", "10",
-             "--max-filesize", "1048576", "--proto", "=https",
-             "--proto-redir", "=https", DEBIAN_STABLE_URL],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True,
-            encoding="utf-8", errors="strict", timeout=12, check=True,
-        )
-    except (OSError, subprocess.SubprocessError, UnicodeError):
-        return None, "metadata_unavailable"
-    try:
-        return parse_debian_release(result.stdout), "metadata_available"
-    except ValueError:
-        return None, "metadata_invalid"
-
-
-def discover(targets, reference=None):
-    """Report one observation per VMID; reuse an explicit run-local reference."""
-    stable, metadata_reason = reference or (None, "metadata_unavailable")
-    fetched = reference is not None
+def discover(targets, references=None):
+    """Report one observation per VMID; reuse up to one reference per distribution."""
+    references = dict(references or {})
     for vmid, os_id, version in targets:
-        installed = major_version(version)
-        reference = None
+        stable = None
+        adapter = ADAPTERS.get(os_id)
         if os_id == "unknown":
             status, reason = "unknown", "installed_os_unknown"
-        elif os_id != "debian":
+        elif adapter is None:
             status, reason = "unsupported", "distribution_not_supported"
-        elif installed is None:
+        elif not VERSION.fullmatch(version):
             status, reason = "unknown", "installed_version_unknown"
         else:
-            if not fetched:
-                stable, metadata_reason = fetch_debian_stable()
-                fetched = True
-            reference = stable
-            if stable is None:
-                status, reason = "unknown", metadata_reason
-            elif installed == stable.major:
-                status, reason = "current", "stable_major_installed"
-            elif installed > stable.major:
-                status, reason = "ahead", "installed_major_newer_than_stable"
-            elif installed + 1 == stable.major:
-                status, reason = "available", "next_stable_major"
-            else:
-                status, reason = "intermediate_required", "non_adjacent_major"
+            if os_id not in references:
+                references[os_id] = adapter.fetch_stable()
+            stable, metadata_reason = references[os_id]
+            status, reason = adapter.compare(version, stable, metadata_reason)
 
-        candidate = reference if status == "available" else None
+        candidate = stable if status == "available" else None
         yield {
             "vmid": vmid,
             "os_id": os_id,
             "os_version": version,
             "os_release_status": status,
-            "stable_version": str(reference.major) if reference else "-",
-            "stable_codename": reference.codename if reference else "-",
-            "target_version": str(candidate.major) if candidate else "-",
+            "stable_version": stable.version if stable else "-",
+            "stable_codename": stable.codename if stable else "-",
+            "target_version": candidate.version if candidate else "-",
             "target_codename": candidate.codename if candidate else "-",
             "reason": reason,
         }
@@ -125,38 +57,25 @@ def parse_targets(args):
         seen.add(vmid)
         if not OS_ID.fullmatch(os_id):
             os_id = "unknown"
-        if len(version) > 64 or major_version(version) is None:
+        if len(version) > 64 or not VERSION.fullmatch(version):
             version = "unknown"
         targets.append((vmid, os_id, version))
     return targets
 
 
-def parse_reference(version, codename, reason):
-    """Accept only a bounded previous discovery result (including failures)."""
-    if version == codename == "-" and reason in {"metadata_unavailable", "metadata_invalid"}:
-        return None, reason
-    if (re.fullmatch(r"[1-9][0-9]{0,2}", version)
-            and CODENAME.fullmatch(codename)
-            and codename not in {"stable", "oldstable", "oldoldstable", "testing",
-                                 "unstable", "sid", "experimental"}
-            and reason == "metadata_available"):
-        return Release(int(version), codename), reason
-    raise ValueError("invalid run-local stable reference")
-
-
 def main(args):
     try:
-        reference = None
+        references = {}
         if args[:1] == ["--reference"]:
-            if len(args) < 4:
-                raise ValueError("missing run-local stable reference")
-            reference = parse_reference(*args[1:4])
-            args = args[4:]
+            if len(args) < 5 or args[1] not in ADAPTERS:
+                raise ValueError("missing or unsupported run-local stable reference")
+            references[args[1]] = ADAPTERS[args[1]].parse_reference(*args[2:5])
+            args = args[5:]
         targets = parse_targets(args)
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
-    for observation in discover(targets, reference):
+    for observation in discover(targets, references):
         print(" ".join(f"{key}={value}" for key, value in observation.items()))
     return 0
 
