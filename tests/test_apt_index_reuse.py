@@ -108,8 +108,10 @@ esac
     def refresh(self, **extra):
         result = self.invoke(self.probe, "111", **extra)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertRegex(result.stdout.strip(), r"^apt_index=[0-9a-f]{64}:[0-9a-f]{64}$")
-        return result.stdout.strip().split("=", 1)[1]
+        first, counts = result.stdout.splitlines()
+        self.assertRegex(first, r"^apt_index=[0-9a-f]{64}:[0-9a-f]{64}$")
+        self.assertIn("apt_upgraded=1", counts)
+        return first.split("=", 1)[1]
 
     def updates(self):
         return [line for line in self.calls.read_text().splitlines()
@@ -153,10 +155,10 @@ esac
         self.assertEqual(failed.stdout, "")
         changed = self.invoke(self.probe, "111", TEST_CHANGE_DURING_REFRESH="true")
         self.assertEqual(changed.returncode, 0)
-        self.assertEqual(changed.stdout, "")
+        self.assertNotIn("apt_index=", changed.stdout)
         unsupported = self.invoke(self.probe, "111", TEST_CUSTOM_LISTS="/different/lists")
         self.assertEqual(unsupported.returncode, 0)
-        self.assertEqual(unsupported.stdout, "")
+        self.assertNotIn("apt_index=", unsupported.stdout)
 
     def test_no_or_invalid_evidence_preserves_existing_refresh(self):
         for args in ((), ("invalid",)):
@@ -182,8 +184,8 @@ EOF
                              "false", "true", "false", str(self.root / "hooks"),
                              "official true false example-os")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertRegex(result.stdout.strip(), r"^unknown apt_index=[0-9a-f]{64}:[0-9a-f]{64}$")
-        token = result.stdout.strip().split("=", 1)[1]
+        self.assertRegex(result.stdout.strip(), r"^unknown app_slug=example-os app_version=- apt_index=[0-9a-f]{64}:[0-9a-f]{64}$")
+        token = result.stdout.strip().rsplit("apt_index=", 1)[1]
         result = self.invoke(self.packages, "111", "apt", token)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.updates(), ["-o APT::Update::Error-Mode=any update"])

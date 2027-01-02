@@ -98,7 +98,7 @@ forge_app_local_observation() {
     return 0
   fi
   candidate="$(forge_app_detector_available "$vmid" "$directory" "$version")" || rc=$?
-  if [[ "$mode" == report && "$rc" == 0 ]]; then
+  if [[ "$rc" == 0 ]]; then
     printf ' app_candidate=%s' "$candidate"
   fi
   printf '\n'

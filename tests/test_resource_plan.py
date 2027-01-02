@@ -479,6 +479,17 @@ class ResourcePlanTests(unittest.TestCase):
         self.assertNotIn("apt_index", row)
         self.assertEqual(row["decision"], "ready")
 
+    def test_unknown_installed_version_keeps_confirmed_status_and_index(self):
+        self.config.write_text("UPDATE_LXC_IF_APPLICATION_UPDATE=true\n")
+        token = "a" * 64 + ":" + "b" * 64
+        for status, expected in (("current", "skip"), ("pending", "ready"), ("unknown", "ready")):
+            with self.subTest(status=status):
+                row = self.decisions(self.invoke(
+                    "100", PLAN_AVAILABILITY=f"{status} app_slug=trek app_version=- apt_index={token}"))[0]
+                self.assertEqual(row["decision"], expected)
+                self.assertEqual(row["app_version"], "-")
+                self.assertEqual(row["apt_index"], token)
+
     def test_one_launcher_read_for_pending_and_unconditional_paths(self):
         for availability in ("pending", "unknown", "hooks", "current"):
             with self.subTest(availability=availability):

@@ -95,7 +95,7 @@ class AptCommandTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual([call["args"] for call in calls],
                          [["-o", "APT::Update::Error-Mode=any", "update"],
-                          ["-s", "full-upgrade"], ["-s", "autoremove"]])
+                          ["-s", "full-upgrade"]])
         self.assertTrue(all(call["env"] == {"DEBIAN_FRONTEND": "noninteractive",
                                           "APT_LISTCHANGES_FRONTEND": None,
                                           "NEEDRESTART_MODE": None} for call in calls))

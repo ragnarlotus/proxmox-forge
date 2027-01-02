@@ -43,10 +43,20 @@ if [[ "$hooks" == true ]]; then
   esac
 fi
 if [[ "$packages" == true ]]; then
-  forge_discover_packages "$vmid" gate
+  forge_discover_packages "$vmid"
   case "$forge_package_status" in
     0) observe_local_installed; emit pending; exit 0 ;;
-    1) ;;
+    1)
+      if [[ "$forge_package_actions" == 1 ]]; then
+        observe_local_installed; emit pending; exit 0
+      fi
+      forge_discover_package_maintenance "$vmid"
+      case $? in
+        0) observe_local_installed; emit pending; exit 0 ;;
+        1) ;;
+        *) unknown=true ;;
+      esac
+      ;;
     *) unknown=true ;;
   esac
 fi

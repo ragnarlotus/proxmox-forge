@@ -97,25 +97,23 @@ def responses(args, *, head=OLD, tags="v1.0", local=LOCAL,
 
 
 class GitMechanismTests(unittest.TestCase):
-    def observe(self, script, *, report=False, **kwargs):
-        observation, candidate = {}, {}
+    def observe(self, script, **kwargs):
         with patch.object(releases, "guest", side_effect=lambda vmid, *args, **kw: responses(args, **kwargs)) as guest, \
                 patch.object(releases, "latest", return_value="v2.0") as latest:
-            state = releases.inspect("111", "unrelated-slug", releases.CURRENT, observation,
-                                     script=script, candidate=candidate, report=report)
-        return state, observation, candidate, guest, latest
+            state = releases.inspect("111", "unrelated-slug", releases.CURRENT, script=script)
+        return state.status, state.installed, state.candidate, guest, latest
 
     def test_literal_tag_advisory_and_annotated_commit(self):
         state, observed, candidate, guest, latest = self.observe(DIRECT)
         self.assertEqual(state, releases.PENDING)
-        self.assertEqual(observed, {"kind": "probe", "version": "v1.0"})
-        self.assertEqual(candidate, {"version": "v2.0"})
+        self.assertEqual(observed, "v1.0")
+        self.assertEqual(candidate, "v2.0")
         latest.assert_not_called()
         self.assertEqual(sum("ls-remote" in call.args for call in guest.call_args_list), 2)
         state, observed, candidate, guest, latest = self.observe(DIRECT, head=NEW, tags="v2.0")
         self.assertEqual(state, releases.CURRENT)
-        self.assertEqual(observed["version"], "v2.0")
-        self.assertEqual(candidate, {})
+        self.assertEqual(observed, "v2.0")
+        self.assertEqual(candidate, "-")
         self.assertEqual(sum("ls-remote" in call.args for call in guest.call_args_list), 1)
 
     def test_delegate_is_not_tied_to_application_or_exact_body(self):
@@ -125,41 +123,34 @@ class GitMechanismTests(unittest.TestCase):
         for local in (LOCAL, LOCAL.replace("report_error", "new_error_handler")):
             state, observed, candidate, guest, latest = self.observe(DELEGATED, local=local)
             self.assertEqual(state, releases.PENDING)
-            self.assertEqual(observed["version"], "v1.0")
-            self.assertEqual(candidate, {"version": "v2.0"})
+            self.assertEqual(observed, "v1.0")
+            self.assertEqual(candidate, "v2.0")
             latest.assert_called_once_with("org/project", "")
             self.assertIn("/opt/example/src/manage.sh", guest.call_args_list[2].args)
 
-    def test_matching_git_does_not_hide_unverified_maintenance(self):
-        for script in (DELEGATED, DIRECT.replace("header_info", "header_info\n  migrate_database")):
-            state, observed, candidate, _, _ = self.observe(script, head=NEW, tags="v2.0")
-            self.assertEqual(state, releases.UNKNOWN)
-            self.assertEqual(observed["version"], "v2.0")
-            self.assertEqual(candidate, {})
-
-    def test_report_equal_verified_checkout_is_current_despite_maintenance(self):
+    def test_equal_verified_checkout_is_current_despite_maintenance(self):
         for script in (DELEGATED, DIRECT.replace("header_info", "header_info\n  migrate_database")):
             state, observed, candidate, _, _ = self.observe(
-                script, report=True, head=NEW, tags="v2.0")
-            self.assertEqual((state, observed["version"], candidate),
-                             (releases.CURRENT, "v2.0", {}))
+                script, head=NEW, tags="v2.0")
+            self.assertEqual((state, observed, candidate),
+                             (releases.CURRENT, "v2.0", "-"))
             state, observed, candidate, _, _ = self.observe(
-                script, report=True, head="d" * 40, tags="")
-            self.assertEqual((state, observed["version"], candidate),
-                             (releases.UNKNOWN, "-", {}))
+                script, head="d" * 40, tags="")
+            self.assertEqual((state, observed, candidate),
+                             (releases.UNKNOWN, "-", "-"))
 
     def test_unverified_head_never_becomes_a_version_transition(self):
         state, observed, candidate, _, _ = self.observe(DELEGATED, head="d" * 40, tags="")
         self.assertEqual(state, releases.UNKNOWN)
-        self.assertEqual(observed["version"], "-")
-        self.assertEqual(candidate, {})
+        self.assertEqual(observed, "-")
+        self.assertEqual(candidate, "-")
         state, observed, candidate, _, _ = self.observe(DELEGATED, head="d" * 40, tags="", ancestor=True)
         self.assertEqual(state, releases.PENDING)
-        self.assertEqual(observed["version"], "-")
-        self.assertEqual(candidate, {})
+        self.assertEqual(observed, "-")
+        self.assertEqual(candidate, "-")
         state, observed, _, _, _ = self.observe(DELEGATED, head=NEW, tags="")
-        self.assertEqual(state, releases.UNKNOWN)
-        self.assertEqual(observed["version"], "v2.0")
+        self.assertEqual(state, releases.CURRENT)
+        self.assertEqual(observed, "v2.0")
 
     def test_installed_version_reuses_verified_tag_without_latest_request(self):
         with patch.object(releases, "guest", side_effect=lambda vmid, *args, **kw: responses(args)), \
@@ -175,38 +166,34 @@ class GitMechanismTests(unittest.TestCase):
             with self.subTest(kwargs=kwargs):
                 state, observed, candidate, guest, latest = self.observe(DELEGATED, **kwargs)
                 self.assertEqual(state, releases.UNKNOWN)
-                self.assertEqual(observed["version"], "-")
-                self.assertEqual(candidate, {})
+                self.assertEqual(observed, "-")
+                self.assertEqual(candidate, "-")
                 latest.assert_not_called()
                 self.assertFalse(any("ls-remote" in call.args for call in guest.call_args_list))
 
-    def test_report_matching_untagged_head_with_different_origin(self):
+    def test_matching_untagged_head_with_different_origin(self):
         for origin in ("https://github.com/old-owner/project.git",
                        "https://github.com/org/other.git", "ext::untrusted", ""):
             with self.subTest(origin=origin):
                 state, observed, candidate, guest, _ = self.observe(
-                    DELEGATED, report=True, head=NEW, tags="", origin=origin)
-                self.assertEqual((state, observed["version"], candidate),
-                                 (releases.CURRENT, "v2.0", {}))
+                    DELEGATED, head=NEW, tags="", origin=origin)
+                self.assertEqual((state, observed, candidate),
+                                 (releases.CURRENT, "v2.0", "-"))
                 self.assertFalse(any("get-url" in call.args for call in guest.call_args_list))
                 remote, = [call for call in guest.call_args_list if "ls-remote" in call.args]
                 self.assertIn("https://github.com/org/project.git", remote.args)
-                state, observed, candidate, _, _ = self.observe(
-                    DELEGATED, head=NEW, tags="", origin=origin)
-                self.assertEqual((state, observed["version"], candidate),
-                                 (releases.UNKNOWN, "v2.0", {}))
 
     def test_different_origin_requires_remote_commit_evidence(self):
         origin = "https://github.com/old-owner/project.git"
         state, observed, candidate, _, _ = self.observe(
-            DELEGATED, report=True, head=OLD, tags="v1.0", origin=origin)
-        self.assertEqual((state, observed["version"], candidate),
-                         (releases.PENDING, "v1.0", {"version": "v2.0"}))
+            DELEGATED, head=OLD, tags="v1.0", origin=origin)
+        self.assertEqual((state, observed, candidate),
+                         (releases.PENDING, "v1.0", "v2.0"))
         for tags in ("", "v1.0", "v2.0"):
             state, observed, candidate, _, _ = self.observe(
-                DELEGATED, report=True, head="d" * 40, tags=tags, origin=origin)
-            self.assertEqual((state, observed["version"], candidate),
-                             (releases.UNKNOWN, "-", {}))
+                DELEGATED, head="d" * 40, tags=tags, origin=origin)
+            self.assertEqual((state, observed, candidate),
+                             (releases.UNKNOWN, "-", "-"))
         with patch.object(releases, "guest", side_effect=lambda vmid, *args, **kw: responses(args, origin=origin)), \
                 patch.object(releases, "latest") as latest:
             self.assertEqual(releases.installed_version("111", "independent-name", DELEGATED), "v1.0")
@@ -221,22 +208,20 @@ class GitMechanismTests(unittest.TestCase):
                     git_releases.remote_commit("111", target, "v2.0", releases.guest, unqualified=True)
 
     def test_verified_local_version_survives_failed_latest(self):
-        observed = {}
         with patch.object(releases, "guest", side_effect=lambda vmid, *args, **kw: responses(args)), \
                 patch.object(releases, "latest", side_effect=subprocess.TimeoutExpired("curl", 10)):
-            with self.assertRaises(subprocess.TimeoutExpired):
-                releases.inspect("111", "sample", observation=observed, script=DELEGATED)
-        self.assertEqual(observed, {"kind": "probe", "version": "v1.0"})
+            result = releases.inspect("111", "sample", script=DELEGATED)
+        self.assertEqual(result, releases.VersionObservation(installed="v1.0"))
 
     def test_ambiguous_marker_does_not_trigger_false_pending(self):
         definition = ('if check_for_gh_release "sample" "org/one"; then\n'
                       'if check_for_gh_release "Sample" "org/two"; then')
-        observed, candidate = {}, {}
+
         with patch.object(releases, "marker") as marker, patch.object(releases, "latest") as latest:
-            self.assertEqual(releases.inspect("111", "sample", observation=observed,
-                                             script=definition, candidate=candidate), releases.UNKNOWN)
-            self.assertEqual(observed, {"kind": "marker", "version": "-"})
-            self.assertEqual(candidate, {})
+            version_observation = releases.inspect("111", "sample", script=definition)
+            self.assertEqual(version_observation.status, releases.UNKNOWN)
+            self.assertEqual(version_observation.installed, "-")
+            self.assertEqual(version_observation.candidate, "-")
             marker.assert_not_called()
             latest.assert_not_called()
 
@@ -245,5 +230,5 @@ class GitMechanismTests(unittest.TestCase):
                        DIRECT.replace("git -C", "printf '; git -C").replace("refs/tags/v2.0", "refs/tags/v2.0;'"),
                        DIRECT.replace("refs/tags/v2.0", "refs/tags/v2.0\n  git pull origin main")):
             with patch.object(releases, "guest") as guest:
-                self.assertEqual(releases.inspect("111", "sample", script=script), releases.UNKNOWN)
+                self.assertEqual(releases.inspect("111", "sample", script=script).status, releases.UNKNOWN)
                 guest.assert_not_called()

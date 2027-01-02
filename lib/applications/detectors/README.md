@@ -31,23 +31,21 @@ Discovery precedence:
    `installed.sh` fills only a missing installed version, including during
    fresh final or recovered-state observation.
 3. `available.sh` receives the best verified installed version (or `-`).
-   It may supply a compatible candidate when availability is indeterminate,
-   or when a report confirms pending work but lacks a primary candidate.
-   A valid generic candidate is never replaced. A confirmed generic no-op
-   is not rechecked.
+   It fills an indeterminate primary comparison, including when a
+   component has a confirmed update but the primary version is unresolved.
+   A verified generic comparison or candidate is never replaced.
 
-For the existing shared detector contract, a current claim requires a
-corroborated installed version and evidence that the whole built-in
-updater has no work (including other components or maintenance, where
-applicable). The report can accept a verified matching detector version
-independently of canonical definition availability or APT prerequisites;
-the protected gate still requires its original prerequisite evidence.
-If it can only compare one release, and other work cannot be excluded,
-return 2 rather than claiming current. A matching version does not erase
-confirmed pending work. For preflight it does not erase an unavailable
-canonical definition or unresolved application APT prerequisites. Additional/unverified launchers are not eligible for
-library availability. A failure, unsupported installation or ambiguous
-version remains unknown. No detector authorizes or performs an update.
+The available detector compares only its verified application version
+with the selected compatible release. Return 0 and the newer candidate,
+1 and the matching installed version when current, or 2 when the
+comparison cannot be established. Do not account for unrelated updater
+operations in this contract. Both check and preflight use the same result.
+A matching version does not erase confirmed pending component work;
+preflight separately evaluates package changes, required hooks and
+unknown conditions before deciding whether to skip.
+Additional/unverified launchers are not eligible for library availability.
+A failure, unsupported installation or ambiguous version remains unknown.
+No detector authorizes or performs an update.
 
 For a contribution, document the installation layout and version/update
 source being verified, use bounded read-only guest commands, and include
@@ -66,12 +64,11 @@ the ordinary Forge PR, review and self-update workflow.
 | `caddy` | Version reported by the installed Caddy executable, if the delegated updater does not identify a package. | Generic discovery only. |
 | `vaultwarden` | Main version from the supported executable paths; reject conflicting installations. | Generic discovery only. |
 | `immich` | Installed application manifest in the older source layout; reject an explicitly pending deployment. | Generic discovery only. |
-| `pihole` | Exact stable version tag of the official Core checkout. | A newer stable Core release for the verified default branch. |
+| `pihole` | Exact stable version tag of the official Core checkout. | Latest compatible stable Core release for the verified default branch, including equality. |
 
 Pi-hole's version command can refresh its on-disk cache, so neither
-detector calls it or its update checker. A matching Core release alone
-cannot rule out Web, FTL or maintenance updates. In that case availability
-remains indeterminate; the protected updater is not skipped. Web/FTL-only
-updates do not yield a misleading Core candidate. Docmost is covered by
-generic release-marker and source-project manifest detection and does not
-need a separate detector.
+detector calls it or its update checker. Core is the application version
+reported by this fallback. Equal versions confirm current Core for both consumers;
+they do not imply Web/FTL version equality. Web/FTL-only updates do not yield a misleading Core
+candidate. Docmost is covered by generic release-marker and source-project
+manifest detection and does not need a separate detector.

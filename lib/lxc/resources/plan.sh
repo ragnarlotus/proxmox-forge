@@ -130,7 +130,7 @@ for vmid in "${ids[@]}"; do
     # availability decision. Store it on the existing per-target plan row.
     if [[ "$availability" =~ ^(current|pending|unknown|hooks)\ app_slug=@local\ app_version=(-|v?[0-9][A-Za-z0-9._+~:-]{0,127})$ ]]; then
       availability="${BASH_REMATCH[1]}" app_slug=@local app_version="${BASH_REMATCH[2]}"
-    elif [[ "$availability" =~ ^(current|pending|unknown)\ app_slug=([a-z0-9_-]+)\ app_version=(v?[0-9][A-Za-z0-9._+~:-]{0,127})$ ]]; then
+    elif [[ "$availability" =~ ^(current|pending|unknown)\ app_slug=([a-z0-9_-]+)\ app_version=(-|v?[0-9][A-Za-z0-9._+~:-]{0,127})$ ]]; then
       availability="${BASH_REMATCH[1]}"
       if [[ "$app_slug" == "${BASH_REMATCH[2]}" ]]; then
         app_version="${BASH_REMATCH[3]}"

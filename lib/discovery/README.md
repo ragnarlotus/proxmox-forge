@@ -11,7 +11,7 @@ observations. The preflight gate consumes them in its existing order and can
 short-circuit on a positive observation, retaining the validated installed
 application version and reusable guest APT index evidence. Unknown evidence
 still prevents skipping a protected update. There is no second APT refresh
-when application availability depends on already inspected package evidence.
+when application availability depends on already inspected package evidence. Preflight evaluates additional package maintenance separately from the shared upgrade observation.
 
 `forge_discover_routine_report TARGET PACKAGES APPLICATION HOOKS HOOKS_DIR [LAUNCHER]`
 is an internal complete report over the same probes. `TARGET` is `host` or a
@@ -23,10 +23,10 @@ another enabled condition. The returned space-delimited observation contains:
 - `package_status`, `application_status`: `pending`, `current`, `unknown`, or
   `disabled`. A package report counts only simulated upgrades; removal-only
   maintenance does not establish available updates. A failed refresh or
-  invalid simulation cannot establish zero pending updates. In a check
-  report, matching verified primary application versions are current even
-  if the updater has other maintenance; preflight retains its stricter
-  whole-updater no-op decision. Missing release evidence remains unknown.
+  invalid simulation cannot establish zero pending updates. Matching
+  verified primary application versions are current for both check and
+  preflight even if the updater has other maintenance. Missing release
+  evidence remains unknown.
 - `apt_upgraded`, `apt_installed`, `apt_removed`, `apt_kept`: the validated
   summary of the planned upgrade operation, omitted if not established.
   These are not installed-package results.

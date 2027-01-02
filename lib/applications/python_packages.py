@@ -16,6 +16,8 @@ import tomllib
 
 from definition_shell import code_lines
 
+from observation import PENDING, CURRENT, UNKNOWN, VersionObservation
+
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 REQUIREMENT = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]{0,127})(?:\[([A-Za-z0-9_.,-]+)\])?\Z")
 VERSION = re.compile(r"[0-9][A-Za-z0-9._+~-]{0,127}\Z")
@@ -28,7 +30,6 @@ OPERATION = re.compile(
     r"(?<![A-Za-z0-9_-])(?:uv\s+(?:pip\s+(?:install|sync)|tool\s+(?:install|upgrade))"
     r"|uv\s+(?:sync|lock)\b|(?:pip[23]?(?:\.[0-9]+)?|python[23]?(?:\.[0-9]+)?\s+-m\s+pip)\s+install)\b"
 )
-PENDING, CURRENT, UNKNOWN = 0, 1, 2
 
 
 @dataclass(frozen=True)
@@ -371,56 +372,53 @@ def installed(vmid, target, guest, *, version_only=False):
     return records(guest(vmid, *command, *offline, timeout=30)), command if applicable else None
 
 
-def observe(vmid, evidence, observation, candidate, guest, *, version_only=False, report=False):
-    if observation is not None:
-        observation.update(kind="probe", version="-")
+def observe(vmid, evidence, guest, *, installed_only=False):
+    """Observe the selected distributions and the primary version once."""
     groups = {}
     for target in evidence.targets:
-        if version_only and target != evidence.primary:
+        if installed_only and target != evidence.primary:
             continue
         key = (target.manager, target.executable, target.interpreter,
                target.package if target.manager == "uv-tool" else "")
         groups.setdefault(key, []).append(target)
+    version = available = "-"
     pending = current = False
     for targets in sorted(groups.values(), key=lambda items: evidence.primary not in items):
         try:
-            packages, command = installed(vmid, targets[0], guest, version_only=version_only)
+            packages, command = installed(vmid, targets[0], guest, version_only=installed_only)
             selected = {}
             for target in targets:
                 item = packages.get(target.package)
                 if not item or not VERSION.fullmatch(item["version"]):
                     continue
-                if target == evidence.primary and observation is not None:
-                    observation["version"] = item["version"]
+                if target == evidence.primary:
+                    version = item["version"]
                 if target.update and not item.get("editable_project_location"):
                     selected[target.package] = target
-            if version_only or not selected or not command:
+            if installed_only or not selected or not command:
                 continue
             # Query only the updater's selected distributions, not hundreds of
-            # unrelated installed dependencies. The manager selects versions
-            # according to its own index, Python and platform rules.
+            # unrelated installed dependencies.
             exclusions = tuple(arg for name in packages if name not in selected for arg in ("--exclude", name))
             outdated = records(guest(vmid, *command, "--outdated", *exclusions, timeout=90))
             if set(outdated) - selected.keys():
                 continue
             for name, row in outdated.items():
-                target, version = selected[name], packages[name]["version"]
+                target, installed_version = selected[name], packages[name]["version"]
                 latest = row.get("latest_version")
-                if (row["version"] != version or not isinstance(latest, str)
-                        or not VERSION.fullmatch(latest) or latest == version
+                if (row["version"] != installed_version or not isinstance(latest, str)
+                        or not VERSION.fullmatch(latest) or latest == installed_version
                         or row.get("latest_filetype") not in ("wheel", "sdist")):
                     continue
                 pending = True
-                if target == evidence.primary and candidate is not None:
-                    candidate["version"] = latest
-            # pip's empty outdated list is not proof of equality: a
-            # distribution with no usable index release can be omitted too.
-            # In reports only, require affirmative --uptodate evidence of
-            # the primary distribution. uv does not provide this option.
+                if target == evidence.primary:
+                    available = latest
+            # An empty outdated listing can omit distributions without usable
+            # index releases too. pip provides affirmative equality evidence.
+            # uv does not expose an equivalent query.
             primary = evidence.primary
-            if (report and not pending and primary is not None and
-                    primary.manager in ("pip", "pip-module") and primary.package in selected
-                    and primary.package not in outdated):
+            if (primary in targets and primary.manager in ("pip", "pip-module")
+                    and primary.package in selected and primary.package not in outdated):
                 excluded = tuple(arg for name in packages if name != primary.package
                                  for arg in ("--exclude", name))
                 up_to_date = records(guest(vmid, *command, "--uptodate", *excluded, timeout=90))
@@ -428,9 +426,8 @@ def observe(vmid, evidence, observation, candidate, guest, *, version_only=False
                 current = (set(up_to_date) == {primary.package} and row is not None and
                            row["version"] == packages[primary.package]["version"] and
                            not row.get("editable_project_location"))
-            if pending and candidate is None:
-                return PENDING
+                if current:
+                    available = version
         except (ValueError, OSError, subprocess.SubprocessError, RecursionError):
             continue
-    # Matching package versions are not a protected-updater no-op.
-    return PENDING if pending else CURRENT if report and current else UNKNOWN
+    return VersionObservation(PENDING if pending else CURRENT if current else UNKNOWN, version, available)

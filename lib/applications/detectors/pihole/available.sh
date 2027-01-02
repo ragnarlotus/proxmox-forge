@@ -1,6 +1,6 @@
 #!/bin/bash
-# Only a newer stable Core release proves a primary candidate. Equal
-# Core versions do not prove that Web, FTL or updater maintenance is current.
+# Compare the verified installed Pi-hole Core version with its latest
+# stable release; report version evidence independently of updater policy.
 installed="${1:-}"
 [[ "$installed" =~ ^v[0-9]+(\.[0-9]+){1,2}$ && ${#installed} -le 128 ]] || exit 2
 checkout=/etc/.pihole
@@ -17,5 +17,9 @@ release="$(curl --fail --silent --show-error --connect-timeout 3 --max-time 10 \
   https://api.github.com/repos/pi-hole/pi-hole/releases/latest)" || exit 2
 candidate="$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name | strings' <<< "$release")" || exit 2
 [[ "$candidate" =~ ^v[0-9]+(\.[0-9]+){1,2}$ && ${#candidate} -le 128 ]] || exit 2
+if [[ "$installed" == "$candidate" ]]; then
+  printf '%s\n' "$candidate"
+  exit 1
+fi
 dpkg --compare-versions "${installed#v}" lt "${candidate#v}" || exit 2
 printf '%s\n' "$candidate"

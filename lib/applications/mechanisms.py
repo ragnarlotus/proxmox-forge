@@ -119,7 +119,7 @@ def identify(slug, script):
     """
     body = function_body(script, "update_script")
     git = git_releases.identify(script, body)
-    recognized_git = git.complete and sum(len(GIT_PULL.findall(line)) for line in script.splitlines()
+    recognized_git = git.target is not None and sum(len(GIT_PULL.findall(line)) for line in script.splitlines()
                                          if not line.lstrip().startswith("#")) == 1
     checks, release_unsupported, other = release_checks(script, recognized_git=recognized_git)
     python = python_packages.identify(slug, script, body, has_release_guards=bool(checks))
@@ -129,7 +129,7 @@ def identify(slug, script):
     debian_apt = identify_apt(slug, debian, checks)
     release_unsupported = release_unsupported or bool(ambiguous_markers(checks))
     unsupported = (release_unsupported or other or python.detected or node.detected or
-                   (git.detected and not git.complete))
+                   (git.detected and git.target is None and git.delegate is None))
     unsupported = unsupported or (apt.detected and bool(checks))
     primary = primary_marker(slug, checks, unsupported)
     installed = primary

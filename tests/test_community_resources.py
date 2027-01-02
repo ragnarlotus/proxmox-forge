@@ -188,7 +188,7 @@ class CommunityResourcesTests(unittest.TestCase):
              "1", "availability", "official true false trek"],
             env=env, capture_output=True, text=True)
         self.assertEqual(app.returncode, 0, app.stderr)
-        self.assertEqual(app.stdout.strip(), "app_slug=trek app_version=5.2.1")
+        self.assertEqual(app.stdout.strip(), "app_slug=trek app_version=5.2.1 app_candidate=v5.2.2")
         self.assert_resources(self.probe(launcher_record="official true false trek",
                                          FORGE_DEFINITION_CACHE=str(cache),
                                          PROBE_NETWORK_ERROR="1"), 2, 4096, 8)

@@ -26,31 +26,37 @@ forge_discover_hooks() {
 # must not conceal application availability in a report. Callers decide
 # whether they need further evidence after the first positive observation.
 forge_discover_packages() {
-  local target="$1" mode="$2" output rc
+  local target="$1" output rc
   forge_package_status=2
+  forge_package_actions=-
   forge_apt_index=""
   forge_package_counts=""
-  local -a arguments=("$target")
-  [[ "$mode" != report ]] || arguments+=(report)
-  output="$(bash "$forge_discovery_lib/apt/availability.sh" "${arguments[@]}")"
+  output="$(bash "$forge_discovery_lib/apt/availability.sh" "$target")"
   rc=$?
   case "$rc" in 0|1|2) forge_package_status="$rc" ;; esac
   local index_pattern='apt_index=([0-9a-f]{64}:[0-9a-f]{64})'
-  local count_pattern='apt_upgraded=[0-9]+ apt_installed=[0-9]+ apt_removed=[0-9]+ apt_kept=[0-9]+'
+  local count_pattern='(apt_upgraded=[0-9]+ apt_installed=[0-9]+ apt_removed=[0-9]+ apt_kept=[0-9]+) apt_actions=([01])'
   if [[ "$output" =~ ^$index_pattern$ ]]; then
     forge_apt_index="${BASH_REMATCH[1]}"
     output=""
-  elif [[ "$mode" == report && "$output" =~ ^$index_pattern$'\n' ]]; then
+  elif [[ "$output" =~ ^$index_pattern$'\n' ]]; then
     forge_apt_index="${BASH_REMATCH[1]}"
     output="${output#*$'\n'}"
   fi
-  if [[ "$mode" == report && "$forge_package_status" != 2 ]]; then
+  if [[ "$forge_package_status" != 2 ]]; then
     if [[ "$output" =~ ^$count_pattern$ ]]; then
-      forge_package_counts="$output"
+      forge_package_counts="${BASH_REMATCH[1]}"
+      forge_package_actions="${BASH_REMATCH[2]}"
     else
       forge_package_status=2
     fi
   fi
+}
+
+# Independent package maintenance observation. No index refresh or upgrade
+# comparison is repeated; callers request this only when applicable.
+forge_discover_package_maintenance() {
+  bash "$forge_discovery_lib/apt/availability.sh" "$1" maintenance
 }
 
 forge_discover_application() {
@@ -69,7 +75,7 @@ forge_discover_application() {
     [[ "$forge_package_status" != unchecked ]] || forge_apt_index="${BASH_REMATCH[2]#apt_index=}"
     output="${BASH_REMATCH[1]% }"
   fi
-  if [[ "$mode" == report && "$output" =~ ^(.*\ )?app_candidate=(v?[0-9][A-Za-z0-9._+~:-]{0,127})$ ]]; then
+  if [[ "$output" =~ ^(.*\ )?app_candidate=(v?[0-9][A-Za-z0-9._+~:-]{0,127})$ ]]; then
     forge_application_candidate="${BASH_REMATCH[2]}"
     output="${BASH_REMATCH[1]% }"
   fi
@@ -80,8 +86,7 @@ forge_discover_application() {
       forge_application_status=2
       forge_application_candidate=""
     fi
-  elif [[ "$output" =~ ^app_slug=[a-z0-9_-]+\ app_version=v?[0-9][A-Za-z0-9._+~:-]{0,127}$ ]] ||
-       [[ "$mode" == report && "$output" =~ ^app_slug=[a-z0-9_-]+\ app_version=-$ ]]; then
+  elif [[ "$output" =~ ^app_slug=[a-z0-9_-]+\ app_version=(-|v?[0-9][A-Za-z0-9._+~:-]{0,127})$ ]]; then
     forge_application_version="$output"
   else
     forge_application_candidate=""
@@ -115,7 +120,7 @@ forge_discover_routine_report() {
     esac
   fi
   if [[ "$packages" == true ]]; then
-    forge_discover_packages "$target" report
+    forge_discover_packages "$target"
     case "$forge_package_status" in
       0) package_status=pending ;;
       1) package_status=current ;;
@@ -123,7 +128,7 @@ forge_discover_routine_report() {
     esac
   fi
   if [[ "$application" == true || -n "$local_dir" ]]; then
-    forge_discover_application "$target" report "$launcher" "$local_dir"
+    forge_discover_application "$target" availability "$launcher" "$local_dir"
     case "$forge_application_status" in
       0) application_status=pending ;;
       1) application_status=current ;;

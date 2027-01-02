@@ -49,7 +49,11 @@ class AvailabilityTests(unittest.TestCase):
             helper = (apt / "availability.sh" if kind == "package"
                       else applications / "availability.sh")
             helper.write_text(
-                f'#!/bin/bash\nprintf "{kind}\\n" >> "$TEST_CALLS"\n'
+                '#!/bin/bash\n'
+                f'if [[ "{kind}" == package && "${{2:-}}" == maintenance ]]; then\n'
+                '  printf "maintenance\\n" >> "$TEST_CALLS"; exit "${TEST_MAINTENANCE_STATUS:-1}"\n'
+                'fi\n'
+                f'printf "{kind}\\n" >> "$TEST_CALLS"\n'
                 f'if [[ "{kind}" == application ]]; then\n'
                 '  printf "%s\\n" "$2" > "$TEST_CALLS.status"\n'
                 '  printf "%s\\n" "${TEST_APP_METADATA:-}"\n'
@@ -60,10 +64,15 @@ class AvailabilityTests(unittest.TestCase):
                 f'exit "$TEST_{kind.upper()}_STATUS"\n')
 
     def gate(self, packages, application, package_status=1, app_status=1, hooks=True,
-             metadata="", apt_metadata=""):
+             metadata="", apt_metadata="", maintenance_status=1, actions=None):
         calls = self.root / "calls"
         calls.unlink(missing_ok=True)
         (self.root / "calls.status").unlink(missing_ok=True)
+        if package_status in (0, 1):
+            if actions is None:
+                actions = int(package_status == 0)
+            counts = f"apt_upgraded={int(package_status == 0)} apt_installed=0 apt_removed=0 apt_kept=0 apt_actions={actions}"
+            apt_metadata = (apt_metadata + "\n" if apt_metadata else "") + counts
         result = subprocess.run(
             ["bash", str(self.preflight / "update-availability.sh"), "111",
              str(packages).lower(), str(application).lower(), str(hooks).lower(),
@@ -71,14 +80,15 @@ class AvailabilityTests(unittest.TestCase):
                                     "TEST_PACKAGE_STATUS": str(package_status),
                                     "TEST_APPLICATION_STATUS": str(app_status),
                                     "TEST_APP_METADATA": metadata,
-                                    "TEST_APT_METADATA": apt_metadata},
+                                    "TEST_APT_METADATA": apt_metadata,
+                                    "TEST_MAINTENANCE_STATUS": str(maintenance_status)},
             capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout.strip(), calls.read_text().splitlines() if calls.exists() else []
 
     def report(self, packages=True, application=True, hooks=True, package_status=0,
                app_status=0, metadata="app_slug=trek app_version=1.0 app_candidate=2.0",
-               apt_metadata="apt_upgraded=3 apt_installed=1 apt_removed=0 apt_kept=2"):
+               apt_metadata="apt_upgraded=3 apt_installed=1 apt_removed=0 apt_kept=2 apt_actions=1"):
         calls = self.root / "calls"
         calls.unlink(missing_ok=True)
         result = subprocess.run(
@@ -167,7 +177,16 @@ class AvailabilityTests(unittest.TestCase):
                                    metadata="app_slug=plex app_version=1.2 " + field)[0],
                          "pending app_slug=plex app_version=1.2 " + field)
         self.assertEqual(self.gate(True, True, apt_metadata="apt_index=invalid")[0],
-                         "current")
+                         "unknown")
+
+    def test_package_maintenance_is_independent_of_version_observation(self):
+        for state, expected in ((0, "pending"), (1, "current"), (2, "unknown")):
+            result, calls = self.gate(True, True, maintenance_status=state,
+                                      metadata="app_slug=trek app_version=1.0")
+            self.assertEqual(result.split()[0], expected)
+            self.assertEqual(calls, ["package", "maintenance"] + ([] if state == 0 else ["application"]))
+        result, calls = self.gate(True, True, actions=1)
+        self.assertEqual((result, calls), ("pending", ["package"]))
 
     def test_hooks_override_gate_except_conditional_post_update(self):
         post = self.hooks / "111" / "post-update"
@@ -310,10 +329,10 @@ class PackageProbeTests(unittest.TestCase):
 
     def probe(self, upgrade="0 upgraded, 0 newly installed, 0 to remove and 3 not upgraded.",
               remove="0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.",
-              refresh="0", audit=""):
+              refresh="0", audit="", operation="upgrade"):
         calls = self.root / "calls"
         calls.unlink(missing_ok=True)
-        result = subprocess.run(["bash", str(ROOT / "lib/apt/availability.sh"), "111"],
+        result = subprocess.run(["bash", str(ROOT / "lib/apt/availability.sh"), "111", operation],
                                 env={**self.env, "TEST_REFRESH": refresh, "TEST_AUDIT": audit,
                                      "TEST_UPGRADE": upgrade, "TEST_REMOVE": remove},
                                 capture_output=True, text=True)
@@ -345,7 +364,7 @@ class PackageProbeTests(unittest.TestCase):
                 calls.unlink(missing_ok=True)
                 result = subprocess.run(
                     ["bash", str(ROOT / "lib/applications/availability.sh"), "111",
-                     package_status, "report", "official true false os-example"],
+                     package_status, "availability", "official true false os-example"],
                     env={**self.env, "TEST_DEFINITION": definition, "TEST_REFRESH": "0",
                          "TEST_AUDIT": "", "TEST_UPGRADE": current, "TEST_REMOVE": current},
                     capture_output=True, text=True, timeout=15)
@@ -364,6 +383,7 @@ class PackageProbeTests(unittest.TestCase):
             'case "$*" in\n'
             '  *"dpkg-query -W "*"-- example") printf "ii \\texample\\t1.0\\n";;\n'
             '  *"test -f /etc/default/example") exit 0;;\n'
+            '  *"apt-cache policy -- example") printf "example:\n  Installed: 1.0\n  Candidate: 2.0\n";;\n'
             '  *"apt-get -s --with-new-pkgs upgrade") printf "%s\\n" "$TEST_APP_UPGRADE";;\n'))
         curl = self.root / "curl"
         curl.write_text('#!/bin/bash\nprintf "%s\\n200\\n" "$TEST_DEFINITION"\n')
@@ -377,7 +397,7 @@ class PackageProbeTests(unittest.TestCase):
                 calls.unlink(missing_ok=True)
                 result = subprocess.run(
                     ["bash", str(ROOT / "lib/applications/availability.sh"), "111",
-                     package_status, "report", "official true false example"],
+                     package_status, "availability", "official true false example"],
                     env={**self.env, "TEST_DEFINITION": script, "TEST_REFRESH": refresh,
                          "TEST_AUDIT": "", "TEST_UPGRADE": summary, "TEST_REMOVE": "",
                          "TEST_APP_UPGRADE": "Inst example [1.0] (2.0 repo)\n" + summary},
@@ -403,7 +423,7 @@ class PackageProbeTests(unittest.TestCase):
                 calls = self.root / "calls"
                 calls.unlink(missing_ok=True)
                 result = subprocess.run(
-                    ["bash", str(ROOT / "lib/apt/availability.sh"), "111", "report"],
+                    ["bash", str(ROOT / "lib/apt/availability.sh"), "111", "upgrade"],
                     env={**self.env, "TEST_REFRESH": "0", "TEST_AUDIT": "",
                          "TEST_UPGRADE": summary, "TEST_REMOVE": "unexpected"},
                     capture_output=True, text=True)
@@ -423,15 +443,20 @@ class PackageProbeTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("APT::Update::Error-Mode=any update", calls)
         self.assertIn("apt-get -s dist-upgrade", calls)
+        self.assertNotIn("apt-get -s autoremove", calls)
+        rc, calls = self.probe(operation="maintenance")
+        self.assertEqual(rc, 1)
         self.assertIn("apt-get -s autoremove", calls)
+        self.assertNotIn("APT::Update::Error-Mode=any update", calls)
 
-    def test_upgrade_install_remove_and_configuration_actions_are_pending(self):
+    def test_upgrade_counts_are_independent_of_other_package_actions(self):
         for summary in ("1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.",
                         "0 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.",
                         "0 upgraded, 0 newly installed, 1 to remove and 0 not upgraded.",
                         "0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\nConf pkg (1.0)"):
-            self.assertEqual(self.probe(upgrade=summary)[0], 0)
-        self.assertEqual(self.probe(remove="0 upgraded, 0 newly installed, 2 to remove and 0 not upgraded.")[0], 0)
+            self.assertEqual(self.probe(upgrade=summary)[0], 0 if summary.startswith("1 upgraded") else 1)
+        self.assertEqual(self.probe(operation="maintenance",
+                                    remove="0 upgraded, 0 newly installed, 2 to remove and 0 not upgraded.")[0], 0)
 
     def test_refresh_failure_unknown_summary_and_dpkg_issues_are_not_current(self):
         self.assertEqual(self.probe(refresh="100")[0], 2)
@@ -472,23 +497,18 @@ class ReleaseProbeTests(unittest.TestCase):
         self.assertIsNone(evidence.primary_marker)
         self.assertIsNone(evidence.installed_marker)
         self.assertFalse(evidence.requires_apt)
-        for candidate in (None, {}):
-            observed = {}
-            with patch.object(releases, "marker", return_value="1.2.3") as marker, \
-                    patch.object(releases, "latest", return_value="v1.2.3"):
-                self.assertEqual(releases.inspect("111", "example", observation=observed,
-                                                  script=script, candidate=candidate), releases.UNKNOWN)
-                marker.assert_called_once_with("111", "dependency")
-                self.assertEqual(observed, {"kind": "marker", "version": "-"})
-                with self.assertRaises(ValueError):
-                    releases.installed_version("111", "example", script)
-                self.assertEqual(marker.call_count, 1)
-            with patch.object(releases, "marker", return_value="1.2.3"), \
-                    patch.object(releases, "latest", return_value="v1.2.4"):
-                self.assertEqual(releases.inspect("111", "example", script=script,
-                                                  candidate=candidate), releases.PENDING)
-                if candidate is not None:
-                    self.assertEqual(candidate, {})
+        with patch.object(releases, "marker", return_value="1.2.3") as marker, \
+                patch.object(releases, "latest", return_value="v1.2.3"):
+            result = releases.inspect("111", "example", script=script)
+            self.assertEqual(result, releases.VersionObservation())
+            marker.assert_called_once_with("111", "dependency")
+            with self.assertRaises(ValueError):
+                releases.installed_version("111", "example", script)
+            self.assertEqual(marker.call_count, 1)
+        with patch.object(releases, "marker", return_value="1.2.3"), \
+                patch.object(releases, "latest", return_value="v1.2.4"):
+            result = releases.inspect("111", "example", script=script)
+            self.assertEqual(result, releases.VersionObservation(releases.PENDING))
 
     def test_legacy_marker_fallback_requires_no_unhandled_mechanism(self):
         self.assertEqual(mechanisms.identify("example", "# old definition").installed_marker,
@@ -502,62 +522,64 @@ class ReleaseProbeTests(unittest.TestCase):
         script = 'if check_for_gh_release "app" "org/app"; then'
         for installed, expected in (("1.2.3", releases.CURRENT),
                                     ("1.2.2", releases.PENDING),
-                                    ("pending", releases.PENDING)):
+                                    ("pending", releases.UNKNOWN)):
             with patch.object(releases, "marker", return_value=installed), \
                     patch.object(releases, "latest", return_value="v1.2.3"):
-                self.assertEqual(releases.inspect("111", "app", script=script), expected)
+                self.assertEqual(releases.inspect("111", "app", script=script).status, expected)
         with patch.object(releases, "marker", side_effect=ValueError("missing")):
-            self.assertEqual(releases.inspect("111", "app", script=script), releases.UNKNOWN)
+            self.assertEqual(releases.inspect("111", "app", script=script).status, releases.UNKNOWN)
 
     def test_release_inspection_exports_only_primary_installed_version(self):
         script = ('if check_for_gh_release "dependency" "org/dep"; then\n'
                   'if check_for_gh_release "app" "org/app"; then')
         for installed, status, version in (("1.2.2", releases.PENDING, "1.2.2"),
                                            ("1.2.3", releases.CURRENT, "1.2.3"),
-                                           ("pending", releases.PENDING, "-")):
-            observed = {}
+                                           ("pending", releases.UNKNOWN, "-")):
+
             with patch.object(releases, "marker", side_effect=["1.2.3", installed]) as marker, \
                     patch.object(releases, "latest", return_value="v1.2.3"):
-                self.assertEqual(releases.inspect("111", "app", observation=observed, script=script), status)
-                self.assertEqual(observed, {"kind": "marker", "version": version})
+                version_observation = releases.inspect("111", "app", script=script)
+                self.assertEqual(version_observation.status, status)
+                self.assertEqual(version_observation.installed, version)
                 self.assertEqual(marker.call_count, 2)
         with patch.object(releases, "marker", side_effect=["1.2.3", "1.2.2"]), \
                 patch.object(releases, "latest", side_effect=["v1.2.3", ValueError("offline")]):
-            observed = {}
-            self.assertEqual(releases.inspect("111", "app", observation=observed, script=script), releases.UNKNOWN)
-            self.assertEqual(observed, {"kind": "marker", "version": "1.2.2"})
 
-    def test_report_observes_primary_even_when_dependency_is_pending(self):
+            version_observation = releases.inspect("111", "app", script=script)
+            self.assertEqual(version_observation.status, releases.UNKNOWN)
+            self.assertEqual(version_observation.installed, "1.2.2")
+
+    def test_observes_primary_even_when_dependency_is_pending(self):
         script = ('if check_for_gh_release "dependency" "org/dep"; then\n'
                   'if check_for_gh_release "app" "org/app"; then')
-        observation, candidate = {}, {}
+
         with patch.object(releases, "marker", side_effect=["1.0", "2.1"]) as marker, \
                 patch.object(releases, "latest", side_effect=["v1.1", "v2.2"]) as latest:
-            self.assertEqual(releases.inspect("111", "app", observation=observation,
-                                              script=script, candidate=candidate), releases.PENDING)
-            self.assertEqual(candidate, {"version": "v2.2"})
-            self.assertEqual(observation, {"kind": "marker", "version": "2.1"})
+            version_observation = releases.inspect("111", "app", script=script)
+            self.assertEqual(version_observation.status, releases.PENDING)
+            self.assertEqual(version_observation.candidate, "v2.2")
+            self.assertEqual(version_observation.installed, "2.1")
             self.assertEqual(marker.call_count, 2)
             self.assertEqual(latest.call_count, 2)
         with patch.object(releases, "marker", return_value="pending"), \
                 patch.object(releases, "latest") as latest:
-            self.assertEqual(releases.inspect("111", "app", script=script, candidate={}),
-                             releases.UNKNOWN)
+            version_observation = releases.inspect("111", "app", script=script)
+            self.assertEqual(version_observation.status, releases.UNKNOWN)
             latest.assert_not_called()
         with patch.object(releases, "marker", return_value="1.0") as marker, \
                 patch.object(releases, "latest", return_value="v1.1"):
-            self.assertEqual(releases.inspect("111", "app", script=script), releases.PENDING)
-            self.assertEqual(marker.call_count, 1)
+            self.assertEqual(releases.inspect("111", "app", script=script).status, releases.PENDING)
+            self.assertEqual(marker.call_count, 2)
 
-    def test_report_does_not_infer_current_from_unresolved_primary_release_selector(self):
+    def test_does_not_infer_current_from_unresolved_primary_release_selector(self):
         for script in ('if check_for_gh_release "app" "org/app"; then\n'
                        'if check_for_gh_release "app" "$REPO"; then',
                        'if check_for_gh_release "app" "org/app"; then\n'
                        'if check_for_gh_release "app" "org/other"; then'):
             with self.subTest(script=script), patch.object(releases, "marker", return_value="1.0"), \
                     patch.object(releases, "latest", return_value="v1.0"):
-                self.assertEqual(releases.inspect("111", "app", script=script,
-                                                  candidate={}, report=True), releases.UNKNOWN)
+                version_observation = releases.inspect("111", "app", script=script)
+                self.assertEqual(version_observation.status, releases.UNKNOWN)
 
     def test_generic_marker_identity_is_shared_and_unambiguous(self):
         for slug, script, expected in (
@@ -572,12 +594,10 @@ class ReleaseProbeTests(unittest.TestCase):
                 ("sample", 'if check_for_gh_release "sample" "org/sample"; then\n'
                            'if check_for_gh_release "sample" "org/other"; then', None)):
             with self.subTest(script=script):
-                observed = {}
                 with patch.object(releases, "marker", return_value="1.2.3") as marker, \
                         patch.object(releases, "latest", return_value="v1.2.3") as latest:
-                    releases.inspect("111", slug, observation=observed, script=script)
-                    self.assertEqual(observed, {"kind": "marker",
-                                               "version": "1.2.3" if expected else "-"})
+                    version_observation = releases.inspect("111", slug, script=script)
+                    self.assertEqual(version_observation.installed, "1.2.3" if expected else "-")
                     marker.reset_mock()
                     latest.reset_mock()
                     if expected:
@@ -638,7 +658,7 @@ $STD apt upgrade -y
                         input=definition, capture_output=True, text=True)
                     self.assertEqual(result.returncode, 0 if expected else 1, result.stderr)
                     self.assertEqual(result.stdout, "")
-            self.assertEqual(releases.inspect("111", slug, 1, script=script), releases.UNKNOWN)
+            self.assertEqual(releases.inspect("111", slug, 1, script=script).status, releases.UNKNOWN)
 
 
 if __name__ == "__main__":
