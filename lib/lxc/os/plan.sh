@@ -62,6 +62,21 @@ forge_os_plan_review() {
   [[ "$mode" == manual ]] || return 0
   local os_dir="$script_dir/../os"
   forge_os_discover "$vmid" "$name" || return 1
+  # Ubuntu release discovery is advisory; only reviewed Debian paths can
+  # enter the protected migration planner or create an authorization record.
+  if [[ "$forge_os_id" == ubuntu ]]; then
+    case "$forge_os_status" in
+      available)
+        tr os.plan.ubuntu_available "vmid=$vmid" "name=$name" "from=$forge_os_from" \
+          "target=$forge_os_target" "codename=$forge_os_codename" >&2 || return 1 ;;
+      intermediate_required)
+        tr os.plan.ubuntu_intermediate "vmid=$vmid" "name=$name" "from=$forge_os_from" \
+          "stable=$forge_os_stable" >&2 || return 1 ;;
+      unknown)
+        tr os.plan.ubuntu_unknown "vmid=$vmid" "name=$name" >&2 || return 1 ;;
+    esac
+    return 0
+  fi
   info="$forge_os_info"
   candidate="$forge_os_release"
   from="$forge_os_from"
@@ -79,6 +94,7 @@ forge_os_plan_review() {
       forge_os_plan_notice unknown "$vmid" "$name" - - - "$forge_os_reason" - || return 1
       return 0 ;;
   esac
+  [[ "$forge_os_id" == debian ]] || return 0
   target="$forge_os_target"
   codename="$forge_os_codename"
 

@@ -32,7 +32,7 @@ elif kind == "info":
     vmid = args[0]
     if states[vmid] != "running" or args[1] != "all":
         sys.exit(98)
-    os_id = os.environ.get("PLAN_OS_ID", "ubuntu")
+    os_id = os.environ.get("PLAN_OS_ID", "alpine")
     version = os.environ.get("PLAN_OS_VERSION", "24.04")
     print(f"type=lxc vmid={vmid} name=guest{vmid} state=running template=false "
           f"os_id={os_id} os_version={version} package_manager=apt dpkg_audit=clean "
@@ -47,6 +47,10 @@ elif kind == "curl":
         sys.exit(0)
     if os.environ.get("PLAN_METADATA_FAIL") == "yes":
         sys.exit(22)
+    if args[-1].startswith("https://changelogs.ubuntu.com/meta-release"):
+        print("Dist: noble\nVersion: 24.04.5 LTS\nSupported: 1\n\n"
+              "Dist: resolute\nVersion: 26.04.1 LTS\nSupported: 1")
+        sys.exit(0)
     print("Origin: Debian\nLabel: Debian\nSuite: stable\nVersion: 13.2\nCodename: trixie")
 elif kind == "requirements":
     vmid = args[0]
@@ -267,6 +271,30 @@ class ResourcePlanTests(unittest.TestCase):
             self.assertEqual(result.stdout.splitlines(), [expected, expected])
             self.assertEqual([call[0] for call in self.calls()], ["info", "curl", "info"])
 
+    def test_ubuntu_advisory_retains_routine_noop_and_never_authorizes_migration(self):
+        self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=true\n")
+        result = self.invoke("100", "111", PLAN_OS_ID="ubuntu", PLAN_OS_VERSION="24.04",
+                             PLAN_AVAILABILITY="current")
+        rows = self.decisions(result)
+        self.assertEqual([r["decision"] for r in rows], ["skip", "skip"])
+        self.assertFalse(any(r.get("os_decision") == "approved" for r in rows))
+        self.assertIn("Ubuntu 24.04 → 26.04 (resolute) available", result.stderr)
+        self.assertIn("Forge does not perform Ubuntu release upgrades", result.stderr)
+        self.assertNotIn("Authorize", result.stderr)
+        self.assertFalse(any(c[0] == "pct" and c[1] == "exec" and
+                             "apt-config shell" in c[-1] for c in self.calls()))
+        self.assertEqual(sum(c[0] == "curl" and "changelogs.ubuntu.com" in c[-1]
+                             for c in self.calls()), 2)
+        self.assert_restored()
+        result = self.invoke("100", "111", PLAN_OS_ID="ubuntu", PLAN_OS_VERSION="24.04",
+                             PLAN_AVAILABILITY="current", PLAN_METADATA_FAIL="yes")
+        self.assertEqual([r["decision"] for r in self.decisions(result)], ["skip", "skip"])
+        self.assertIn("Could not determine Ubuntu release availability", result.stderr)
+        self.assertNotIn("Authorize", result.stderr)
+        self.assertEqual(sum(c[0] == "curl" and "changelogs.ubuntu.com" in c[-1]
+                             for c in self.calls()), 2)
+        self.assert_restored()
+
     def test_os_approval_bypasses_routine_skip_and_reuses_stable(self):
         self.config.write_text("UPDATE_LXC_IF_PACKAGES_UPDATE=true\n")
         result = self.invoke("111", "100", answers="y\nn\n", PLAN_OS_ID="debian",
@@ -335,7 +363,7 @@ class ResourcePlanTests(unittest.TestCase):
         self.assertEqual([r["decision"] for r in self.decisions(result)], ["ready", "ready"])
         self.assertEqual(sum(c[0] == "curl" for c in self.calls()), 1)
         self.assertIn("  LXC 100 (guest100): OS migration not authorized:\n"
-                      "  - Could not retrieve Debian stable release metadata.\n"
+                      "  - Could not retrieve OS release metadata.\n"
                       "  - Routine package and application updates remain unaffected.\n",
                       result.stderr)
         self.assertNotIn("metadata_unavailable", result.stderr)

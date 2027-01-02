@@ -5,32 +5,37 @@ import re
 import sys
 
 from debian import releases as debian
+from ubuntu import releases as ubuntu
 
 VERSION = re.compile(r"[1-9][0-9]{0,2}(?:\.[0-9]{1,6})*")
 OS_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 VMID = re.compile(r"[1-9][0-9]{0,8}")
-ADAPTERS = {"debian": debian}
+ADAPTERS = {"debian": debian, "ubuntu": ubuntu}
 
 
 def discover(targets, references=None):
     """Report one observation per VMID; reuse up to one reference per distribution."""
     references = dict(references or {})
     for vmid, os_id, version in targets:
-        stable = None
+        stable = candidate = None
+        reference_fields = {}
         adapter = ADAPTERS.get(os_id)
         if os_id == "unknown":
             status, reason = "unknown", "installed_os_unknown"
         elif adapter is None:
             status, reason = "unsupported", "distribution_not_supported"
-        elif not VERSION.fullmatch(version):
+        elif not adapter.valid_version(version):
             status, reason = "unknown", "installed_version_unknown"
         else:
             if os_id not in references:
                 references[os_id] = adapter.fetch_stable()
-            stable, metadata_reason = references[os_id]
-            status, reason = adapter.compare(version, stable, metadata_reason)
-
-        candidate = stable if status == "available" else None
+            reference, metadata_reason = references[os_id]
+            status, reason, stable, candidate = adapter.observe(version, reference, metadata_reason)
+            data, extra = adapter.reference_fields(reference)
+            reference_fields = {
+                "reference_data": data, "reference_extra": extra,
+                "reference_reason": metadata_reason,
+            }
         yield {
             "vmid": vmid,
             "os_id": os_id,
@@ -41,6 +46,7 @@ def discover(targets, references=None):
             "target_version": candidate.version if candidate else "-",
             "target_codename": candidate.codename if candidate else "-",
             "reason": reason,
+            **reference_fields,
         }
 
 

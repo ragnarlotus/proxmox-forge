@@ -24,6 +24,10 @@ def major_version(value):
     return int(match.group(1)) if match else None
 
 
+def valid_version(version):
+    return major_version(version) is not None
+
+
 def parse_debian_release(text):
     """Validate metadata fields; never execute downloaded content."""
     required = {"Origin", "Label", "Suite", "Version", "Codename"}
@@ -93,3 +97,12 @@ def parse_reference(version, codename, reason):
             and reason == "metadata_available"):
         return Release(int(version), codename), reason
     raise ValueError("invalid run-local stable reference")
+
+
+def observe(version, reference, metadata_reason):
+    status, reason = compare(version, reference, metadata_reason)
+    return status, reason, reference, reference if status == "available" else None
+
+
+def reference_fields(reference):
+    return (reference.version, reference.codename) if reference else ("-", "-")

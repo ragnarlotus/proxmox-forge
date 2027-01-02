@@ -10,7 +10,7 @@ sys.path.insert(0, str(LIB / "i18n"))
 from translate import tr  # noqa: E402
 
 sys.path.insert(0, str(LIB / "discovery"))
-from check_records import has_updates, incomplete, warning_codes  # noqa: E402
+from check_records import OS_NAMES, has_updates, incomplete, warning_codes  # noqa: E402
 
 
 def cells(row):
@@ -26,7 +26,7 @@ def cells(row):
             app = tr("check.application.available")
     os_release = ""
     if row["os_status"] == "available":
-        os_release = f"Debian {row['os_from']} → {row['os_target']} ({row['os_codename']})"
+        os_release = f"{OS_NAMES[row['os_id']]} {row['os_from']} → {row['os_target']} ({row['os_codename']})"
     return row["vmid"], row["name"], packages, app, os_release
 
 
@@ -80,7 +80,8 @@ def render(rows, width=120):
     if warnings:
         lines.extend(("", tr("check.warnings")))
         for row, code in warnings:
-            reason = tr("check.warning." + code, stable=row.get("os_stable", "-"))
+            reason = tr("check.warning." + code, stable=row.get("os_stable", "-"),
+                        distribution=OS_NAMES.get(row.get("os_id"), ""))
             if code == "os_unknown":
                 key = "os.plan.reason." + row["os_reason"]
                 detail = tr(key)

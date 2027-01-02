@@ -8,7 +8,7 @@ Forge is a command-line tool that checks for available updates and safely update
 
 - **System updates:** update APT packages on the host and in LXC containers, with optional removal of unused packages.
 - **Application updates:** use the installed Community Scripts updater to update supported LXC applications.
-- **Update discovery:** list pending package and application updates and Debian release candidates without installing them.
+- **Update discovery:** list pending package and application updates and Debian/Ubuntu release candidates without installing them.
 - **Distribution upgrades:** upgrade eligible Debian containers to the next supported major release, with explicit authorization and protected recovery.
 - **Target selection:** update the host, individual containers or all eligible targets. Explicitly selected stopped containers may be started temporarily and are returned to their original state.
 - **Backup and recovery:** create host configuration backups and LXC recovery archives using existing Proxmox backup jobs. Eligible LXC failures can trigger automatic restoration.
@@ -53,7 +53,7 @@ forge lxc check all
 forge lxc check 103 105
 ```
 
-Only targets with confirmed available updates appear in the report. Warnings are listed separately, including incomplete observations. Debian release candidates still require compatibility and recovery checks before migration.
+Only targets with confirmed available updates appear in the report. Warnings are listed separately, including incomplete observations. Debian release candidates still require compatibility and recovery checks before migration; Ubuntu release discovery is advisory only.
 
 To request an email, use `forge check all --notify` with email notifications enabled. Configure the independent daily [check timer](systemd/README.md#daily-advisory-check-and-notifications-chk04) to receive reports automatically, without installing updates.
 
